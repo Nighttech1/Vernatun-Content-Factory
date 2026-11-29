@@ -1,0 +1,27 @@
+name: Prepare offline Reels ASR kit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-offline-asr:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install build prerequisites on ephemeral runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential ffmpeg espeak-ng curl
+      - name: Build pinned offline kit and run Russian smoke test
+        run: bash shared/skills/reel-dialogue-transcription/build_offline_kit.sh "$RUNNER_TEMP/vernatun-asr-bundle.tar.gz"
+      - name: Upload reusable kit (no private media)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vernatun-asr-linux-x86_64
+          path: |
+            ${{ runner.temp }}/vernatun-asr-bundle.tar.gz
+            ${{ runner.temp }}/vernatun-asr-bundle.tar.gz.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
