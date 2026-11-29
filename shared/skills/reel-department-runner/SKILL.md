@@ -99,3 +99,6 @@ Use `shared/skills/reel-final-art-direction/SKILL.md` immediately after a real f
 
 ## Meme Hunter amendment 2026-11-29
 For meme or cinematic audio requests, execute reel-meme-hunter after researcher and before scriptwriter; read shared/skills/reel-meme-hunting/SKILL.md. Audio-first concepts are valid: use a verified source and propose an original funny overlay, with precise audio timing and rights status. Footage editor and editor confirm usable rights, art director checks actual sound/text timing. Preserve all gates, no automatic external media downloads, dashboard delivery or publication. If no separate agent runtime exists, disclose sequential role pass.
+
+## Mandatory dialogue gate (29.11.2026)
+For dialogue reels, footage-editor owns ASR preflight and timestamped take map via shared/skills/reel-dialogue-transcription/SKILL.md; rough-cutter verifies actual spoken question/answer sequence. Require DIALOGUE_VERIFIED and VO_READY (when owner voiceover is required) before final export. Missing runtime or unverifiable dialogue is a blocker, not permission to guess. No unauthorized cloud uploads or paid services.
