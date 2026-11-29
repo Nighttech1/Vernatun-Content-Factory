@@ -49,5 +49,36 @@
   "armenian": {
     "family": "Noto Sans Armenian",
     "reason": "Glanz contains no Armenian glyphs"
+  },
+  "typography_system": {
+    "approved_on": "2026-11-29",
+    "primary_accent": {
+      "family": "MV-WEEKEND",
+      "file_name": "MV-WEEKEND.otf",
+      "source": "owner-provided mv-weekend.zip",
+      "asset_status": "runtime availability and redistribution rights must be verified"
+    },
+    "secondary_text": {
+      "family": "AA Logotyper",
+      "style": "Regular",
+      "file_name": "AA Logotyper.otf",
+      "source": "owner-provided aa logotyper.zip",
+      "asset_status": "runtime availability and redistribution rights must be verified"
+    },
+    "tertiary_editorial": {
+      "family": "Glanz",
+      "style": "Regular",
+      "asset": "shared/brand/fonts/Glanz.otf",
+      "italic_asset": "shared/brand/fonts/Glanz-Italic.otf"
+    },
+    "default_comedy_reel": [
+      "secondary_text",
+      "primary_accent"
+    ],
+    "default_editorial": "tertiary_editorial",
+    "armenian_fallback": "Noto Sans Armenian",
+    "accent_preset": "#FFD330",
+    "silent_fallback_allowed": false,
+    "legacy_primary_note": "Existing primary field remains the Glanz asset for backward-compatible editorial/carousel renderers; role-specific Reel typography is defined in typography_system."
   }
 }
