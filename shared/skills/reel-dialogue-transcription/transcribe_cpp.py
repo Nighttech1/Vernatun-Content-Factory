@@ -13,7 +13,10 @@ MODEL_SHA = "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
 
 def digest(p):
     with p.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        h = hashlib.sha256()
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+        return h.hexdigest()
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
@@ -47,6 +50,8 @@ def main():
     if not a.sources:
         p.error("Specify source paths")
     a.out.mkdir(parents=True, exist_ok=True)
+    if (a.out/"index.json").exists():
+        raise FileExistsError(a.out/"index.json")
     index = []
     with tempfile.TemporaryDirectory(prefix="vernatun-asr-") as temp:
         for i, src in enumerate(a.sources):
@@ -55,8 +60,8 @@ def main():
             wav = Path(temp) / f"{i}.wav"
             stem = a.out / f"{i:02d}_{src.stem}"
             for extension in (".srt", ".txt", ".json"):
-                if stem.with_suffix(extension).exists():
-                    raise FileExistsError(stem.with_suffix(extension))
+                if Path(str(stem)+extension).exists():
+                    raise FileExistsError(Path(str(stem)+extension))
             subprocess.run(["ffmpeg","-nostdin","-v","error","-i",str(src),"-map","0:a:0","-vn","-ar","16000","-ac","1","-c:a","pcm_s16le",str(wav)],check=True)
             subprocess.run([str(cli),"-m",str(model),"-f",str(wav),"-l",a.language,"-t",str(a.threads),"-otxt","-osrt","-oj","-of",str(stem)],check=True)
             # whisper-cli appends extensions to the supplied prefix.
