@@ -19,7 +19,7 @@ An additional **mandatory** gate after reel-finisher produced a real MP4, before
 1. Hook in 0–2 seconds and readable without sound; first second carries context, curiosity or visual surprise.
 2. Single central joke, comprehensible to someone outside Vernatun, culturally respectful and not over-explained.
 3. Comedy rhythm: setup → escalation → contrast/twist → reaction → hard stop. Preserve deliberate awkward pause; delete dead time that doesn't build expectation.
-4. Typography exactly approved: **Bebas Neue for Reels**, verified actual font file/runtime, not merely visual similarity. Hook/captions hierarchy, orthography, Cyrillic/Armenian glyphs, flag/emoji and safe areas.
+4. Typography exactly approved: **approved typography system (MV Weekend accent, AA Logotyper ordinary text, Glanz editorial)**, verified actual font file/runtime, not merely visual similarity. Hook/captions hierarchy, orthography, Cyrillic/Armenian glyphs, flag/emoji and safe areas.
 5. Overlays do not obscure faces, hands, joke, dance or play. No opaque stripe covering embedded captions; clean source or properly temporally reviewed removal.
 6. Motion has a purpose; start/end/easing/anchor are consistent. No unmotivated whip/zoom, stutter, flash, warped masks, discontinuity, fake 3D or busy transitions.
 7. Sound: owner-supplied track starts at exact requested offset, remains ONE continuous musical bed across picture cuts; spoken dialogue audible, no clipping and no abruptly missing/restarted beat.
