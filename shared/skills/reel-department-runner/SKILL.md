@@ -46,6 +46,7 @@ no-other-chats instructions; saving a card does not launch or deliver to a chat.
 | Phase | Specialist mask | Required artifact | Lead acceptance gate |
 |---|---|---|---|
 | 1. Intake/research | `reel-researcher` | topic, audience, relevant scout signals and source notes (Mode A); owner intent (Mode B) | topic is in brand bounds; evidence is separated from opinion |
+| 1a. Meme/audio discovery | `reel-meme-hunter` | Video reactions, movie/TV audio excerpts, source cards, original text hooks, rights status | Required for meme/audio requests; optional SKIP with reason otherwise; no unlicensed assets enter production |
 | 2. Rationale/script | `reel-scriptwriter` | short rationale brief, audience promise, script by role/time/action/scene/environment, hook 0–2s, one CTA | script is shootable, truthful, brand-safe and timed |
 | 3. Footage intake | `reel-footage-editor` | inventory of owner files, audio, permissions, usable ranges and missing shots | all used footage is supplied/authorized; missing essential shot is flagged |
 | 4. Rough cut/captions | `reel-rough-cutter` | first assembly, cut list, transcript/subtitle file, timecodes | story is coherent, captions match speech and are readable |
@@ -95,3 +96,6 @@ At the end of each run, the lead reviews failures/rework and proposes a precise 
 
 ## Mandatory creative QA amendment 2026-11-21
 Use `shared/skills/reel-final-art-direction/SKILL.md` immediately after a real finisher render and before the existing editor. The final art director inspects the entire exported MP4 including audio, brand typography (Bebas Neue), visual composition, hook, punchline, subtitles and continuity, and files defects with timecode and responsible role. REWORK never goes directly to the owner: fix the failing role, re-render, repeat the art gate, then editor. If actual separate agents unavailable, use explicitly disclosed sequential role passes, not claimed independent review. Follow current 4K/60 spec from department README; old 1080p-only defaults are superseded. Curated skills: `shared/skills/reel-motion-research-playbook/SKILL.md`; external installations remain optional and unverified.
+
+## Meme Hunter amendment 2026-11-29
+For meme or cinematic audio requests, execute reel-meme-hunter after researcher and before scriptwriter; read shared/skills/reel-meme-hunting/SKILL.md. Audio-first concepts are valid: use a verified source and propose an original funny overlay, with precise audio timing and rights status. Footage editor and editor confirm usable rights, art director checks actual sound/text timing. Preserve all gates, no automatic external media downloads, dashboard delivery or publication. If no separate agent runtime exists, disclose sequential role pass.
