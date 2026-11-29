@@ -14,12 +14,12 @@ description: Единый бренд-композитор обоих проек�
 - Работает детерминированно, без генерации текста и логотипа в AI-фоне.
 
 ## Типографика
-- Главный шрифт Vernatun: **Glanz Regular 400**.
+- Утверждённая тройка по design.md: **MV Weekend** для цветных акцентов, **AA Logotyper Regular** для обычных титров и субтитров, **Glanz Regular 400** для редакционной эстетики, каруселей и анонсов.
 - Канонический asset: `shared/brand/fonts/Glanz.otf`.
 - Машиночитаемый контракт: `shared/brand/fonts/vernatun-fonts.json`.
-- Заголовки, hook и CTA: `font-family: "Glanz"; font-weight: 400`.
+- Для юмористических Reels использовать AA Logotyper + MV Weekend; для существующих редакционных макетов и каруселей Glanz Regular. Точные роли — в typography_system контракта.
 - Даты и подзаголовки: та же семья, вес `400`.
-- Montserrat допустим только как служебный sans-serif; он не заменяет primary.
+- Montserrat допустим только как служебный sans-serif; он не заменяет утверждённые гарнитуры.
 - Фирменный logo wordmark не перенабирается: используется утверждённый asset.
 - Армянский: Noto Sans Armenian.
 - Использование системного шрифта или silent fallback как primary = FAIL с кодом `FONT_PRIMARY_MISSING`.
