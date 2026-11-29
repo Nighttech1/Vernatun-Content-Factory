@@ -41,3 +41,6 @@ For each approved concept prepare **one** owner-facing story/shot table. Hook <=
 - Hard gates: user-specified script, one owner-facing table, Gemini/Veo prompt after script approval, MV Weekend / AA Logotyper / Glanz (по ролям в brand/design.md) exact Reels hook font, no crude stripe over burned subtitles, user music continuous from exact offset, 4K 60 FPS delivery with non-native source honestly marked, Drive output link verified. Never call a preview publication-ready.
 - Before invoking runtimes: inspect `ffmpeg -version`, `node -v`, `npx remotion --version` / `npx hyperframes doctor` **only in permitted environment**; check actual configs/lockfiles; network installer, subscriptions, VPS deploy, cloud GPU and publication require separate approval.
 - Art-director verdict `ACCEPT` then existing editor verdict `ACCEPT` then owner sees final file for approval. This order is mandatory.
+
+## Local official HyperFrames reference archive (30.11.2026)
+Read shared/vendor/hyperframes-reference/README.md and only the relevant archived sections (motion, captions, types/vertical, review). This is a partial upstream Apache-licensed reference snapshot, not executable installation. Run shared/skills/reel-runtime-preflight/preflight.py before motion work; never run upstream telemetry, auto-install or cloud rendering without approval.
