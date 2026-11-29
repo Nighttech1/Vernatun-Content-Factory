@@ -104,3 +104,6 @@
 
 ## Диалоговые Reels — ASR gate (29.11.2026)
 До выбора диалоговых дублей reel-footage-editor проходит preflight по shared/skills/reel-dialogue-transcription/SKILL.md, затем расшифровывает доступные записи и передаёт reel-rough-cutter проверяемую таблицу реплик и таймкодов. Rough-cutter сверяет вопросы и ответы с реальной речью. Reel-lead требует DIALOGUE_VERIFIED и, если нужен записанный внутренний голос, VO_READY перед финальным экспортом. При ASR_RUNTIME_MISSING использовать разрешённую альтернативу, не заявлять о готовности. Публикация и отправка медиа сторонним ASR-сервисам требуют отдельного согласования.
+
+## Mandatory runtime preflight (30.11.2026)
+Before production use shared/skills/reel-runtime-preflight/SKILL.md and preflight.py. Ordinary Reels/carousels do not require GitHub Actions. FFmpeg smoke tests, offline ASR verification for dialogue, optional HyperFrames/Remotion actual render tests; yt-dlp is an optional research tool only. Record exact blockers; never claim a documentation import is a functioning runtime. Do not launch Actions without separate authorization.
