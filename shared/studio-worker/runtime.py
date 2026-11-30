@@ -1,0 +1,218 @@
+"""Local process supervision and subscription-only inference for the studio."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import tempfile
+import threading
+import time
+
+
+MESSAGES = {
+    "invalid_job": "Некорректное задание или привязка файла к карточке.",
+    "invalid_result": "Результат не прошёл проверку контракта этапа.",
+    "auth_required": "Войдите через ChatGPT под отдельным пользователем Content Worker.",
+    "model_unavailable": "Модель временно недоступна. Исполнитель повторит попытку в пределах лимита.",
+    "quota": "Достигнут лимит подписки ChatGPT. Повторите после восстановления лимита.",
+    "timeout": "Превышено отведённое этапу время.",
+    "sandbox_unavailable": "Изоляция исполнителя не прошла проверку. Требуется проверка установки.",
+    "engine_unavailable": "Требуемый движок или его модель недоступны.",
+    "waiting_material": "Для этапа нужен исходник, расшифровка или результат предыдущего этапа.",
+    "approval_required": "Для передачи нужен принятый мастер с совпадающей контрольной суммой.",
+    "cancelled": "Задание отменено.",
+    "disk_space": "Недостаточно места на монтажном томе.",
+    "interrupted": "Исполнение было прервано. Исходники сохранены.",
+    "worker_error": "Сбой исполнителя. Проверьте состояние сервиса и повторите задание.",
+}
+
+
+class Failure(Exception):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(MESSAGES[code])
+
+
+def read_json(path, limit=2_000_000):
+    if path.is_symlink() or not stat.S_ISREG(path.stat().st_mode) or path.stat().st_size > limit:
+        raise Failure("invalid_job")
+    with path.open("rb") as file:
+        return json.load(file)
+
+
+def atomic_json(path, value):
+    fd, tmp = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf8") as file:
+            os.fchmod(file.fileno(), 0o640)
+            json.dump(value, file, ensure_ascii=False, allow_nan=False)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(tmp, path)
+        sync_dir(path.parent)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def checked_file(base, *parts):
+    path = base
+    for part in parts:
+        if not isinstance(part, str) or not part or part in (".", "..") or "/" in part or "\0" in part:
+            raise Failure("invalid_job")
+        path = path / part
+        if path.is_symlink():
+            raise Failure("invalid_job")
+    if not path.is_file():
+        raise Failure("waiting_material")
+    return path
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def run(argv, cwd, guard, *, data=b"", env=None, timeout=120, error="engine_unavailable"):
+    """Drain both pipes concurrently, bounding resident output even for verbose encoders."""
+    clean = env or {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
+    stdout, stderr = bytearray(), bytearray()
+    def drain(pipe, buf):
+        with pipe:
+            while chunk := pipe.read(32768):
+                buf.extend(chunk)
+                if len(buf) > 2_000_000:
+                    del buf[:-2_000_000]
+
+    with tempfile.TemporaryFile() as stdin:
+        stdin.write(data)
+        stdin.seek(0)
+        try:
+            child = subprocess.Popen(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     cwd=cwd, env=clean, start_new_session=True, close_fds=True)
+        except OSError as exc:
+            raise Failure(error) from exc
+        threads = [threading.Thread(target=drain, args=pair, daemon=True)
+                   for pair in [(child.stdout, stdout), (child.stderr, stderr)]]
+        for thread in threads:
+            thread.start()
+        try:
+            end = time.monotonic() + timeout
+            while child.poll() is None:
+                guard()
+                if time.monotonic() >= end:
+                    raise Failure("timeout")
+                time.sleep(0.15)
+        finally:
+            # Include grandchildren even when the original command has already exited.
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            child.wait()
+            for thread in threads:
+                thread.join(timeout=3)
+    return child.returncode, bytes(stdout), bytes(stderr)
+
+
+def checked_run(*args, error="engine_unavailable", **kwargs):
+    rc, out, _ = run(*args, error=error, **kwargs)
+    if rc:
+        raise Failure(error)
+    return out
+
+
+def subscription_env(home):
+    if (home.is_symlink() or not home.is_dir() or home.stat().st_uid != os.getuid()
+            or home.stat().st_mode & 0o077 or not home.is_absolute()):
+        raise Failure("auth_required")
+    env = {"CODEX_HOME": str(home), "HOME": str(home.parent), "LANG": "C.UTF-8",
+            "PATH": "/usr/local/bin:/usr/bin:/bin"}
+    proxy = os.environ.get("STUDIO_CODEX_PROXY")
+    if proxy:
+        from urllib.parse import urlsplit
+        try:
+            url = urlsplit(proxy)
+            valid = (url.scheme in ("http", "https") and url.hostname in ("127.0.0.1", "::1")
+                     and url.port and not url.username and not url.password
+                     and not url.path.strip("/") and not url.query and not url.fragment)
+        except ValueError:
+            valid = False
+        if not valid:
+            raise Failure("sandbox_unavailable")
+        env.update(HTTP_PROXY=proxy, HTTPS_PROXY=proxy, NO_PROXY="localhost,127.0.0.1,::1")
+    return env
+
+
+def model_json(work, prompt, guard, *, images=(), schema=None, public_search=False):
+    binary = os.environ.get("STUDIO_CODEX_BIN", "/usr/local/bin/codex")
+    home = Path(os.environ.get("CODEX_HOME", "/var/lib/vernatun-worker-private/codex"))
+    env = subscription_env(home)
+    if work.is_relative_to(home) or home.is_relative_to(work):
+        raise Failure("sandbox_unavailable")
+    rc, out, err = run([binary, "login", "status"], work, guard, env=env, timeout=15)
+    if rc or b"logged in using chatgpt" not in (out + err).lower():
+        raise Failure("auth_required")
+
+    # The native sandbox must deny arbitrary host reads, including CLI credentials.
+    # Probe the installed binary with this same configuration before inference.
+    config = [
+        'default_permissions="studio"', 'permissions.studio.filesystem={":minimal"="read",":workspace_roots"="read"}',
+        'permissions.studio.network.enabled=false', 'approval_policy="never"',
+        'forced_login_method="chatgpt"', 'model_provider="openai"', ('web_search="live"' if public_search else 'web_search="disabled"'),
+        'shell_environment_policy.inherit="none"', 'mcp_servers={}',
+    ]
+    opts = [arg for item in config for arg in ("-c", item)]
+    with tempfile.NamedTemporaryFile(dir=work.parent) as private, tempfile.NamedTemporaryFile(dir=work) as visible:
+        # An unsupported profile, missing namespace, or permissive successful run all fail closed.
+        probe = ['sandbox', *opts, '-P', 'studio', '-C', str(work), '--', '/bin/sh', '-c',
+                 'test -r "$1" && ! test -r "$2" && ! test -r "$3"', 'probe', visible.name, private.name, str(home / "auth.json")]
+        checked_run([binary, *probe], work, guard, env=env, timeout=30, error="sandbox_unavailable")
+
+    with tempfile.TemporaryDirectory(dir=work.parent) as control:
+        final = Path(control) / "response.json"
+        argv = [binary, 'exec', '--strict-config', '--ignore-user-config', '--ignore-rules',
+                '--skip-git-repo-check', '--ephemeral', *opts, '-C', str(work), '-o', str(final)]
+        for feature in ('shell_tool', 'unified_exec', 'apps', 'plugins', 'image_generation',
+                        'browser_use', 'computer_use', 'multi_agent'):
+            argv += ['--disable', feature]
+        model = os.environ.get("STUDIO_CODEX_MODEL")
+        if model:
+            argv += ['--model', model]
+        if schema:
+            schema_file = Path(control) / 'schema.json'
+            atomic_json(schema_file, schema)
+            argv += ['--output-schema', str(schema_file)]
+        for image in images:
+            argv += ['--image', str(image)]
+        rc, out, err = run([*argv, '-'], work, guard, env=env, data=prompt.encode(),
+                           timeout=int(os.environ.get("STUDIO_MODEL_TIMEOUT", "600")))
+        if rc:
+            diagnostic = (err + out).lower()
+            if any(x in diagnostic for x in (b"rate limit", b"usage limit", b"quota", b"429 too many")):
+                raise Failure("quota")
+            if any(x in diagnostic for x in (b"unauthorized", b"401", b"log in again", b"refresh_token")):
+                raise Failure("auth_required")
+            if any(x in diagnostic for x in (b"unknown feature", b"unexpected argument", b"invalid config", b"unknown field")):
+                raise Failure("sandbox_unavailable")
+            raise Failure("model_unavailable")
+        try:
+            result = read_json(final)
+        except (OSError, ValueError) as exc:
+            raise Failure("invalid_result") from exc
+        if not isinstance(result, dict):
+            raise Failure("invalid_result")
+        return result

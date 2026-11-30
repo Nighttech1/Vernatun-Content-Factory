@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -42,7 +43,8 @@ def main():
     if manifest.get("whisper-cli") != digest(cli):
         raise SystemExit("CLI hash mismatch; reject kit")
     # The kit must come from our reviewed build; hashes alone are not signatures.
-    cli.chmod(cli.stat().st_mode | 0o100)
+    if not os.access(cli, os.X_OK):
+        raise SystemExit("Provision whisper-cli with executable permissions before mounting the kit")
     subprocess.run([str(cli), "--help"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     if a.preflight:
         print(json.dumps({"status":"OFFLINE_CLI_AND_MODEL_VERIFIED","note":"Actual speech test still required"}))

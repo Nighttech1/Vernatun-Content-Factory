@@ -1,0 +1,46 @@
+[Unit]
+Description=Vernatun Content Factory production worker
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/vernatun-media/worker/current/shared/studio-worker/worker.py
+
+[Service]
+Type=simple
+User=vernatun-worker
+Group=vernatun-studio
+UMask=0027
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=CODEX_HOME=/var/lib/vernatun-worker-private/codex
+Environment=STUDIO_PRODUCTION_ROOT=/var/lib/vernatun-content
+Environment=STUDIO_SCRATCH=/var/lib/vernatun-worker-private/attempts
+EnvironmentFile=-/etc/vernatun-content-worker.env
+WorkingDirectory=/opt/vernatun-media/worker/current
+ExecStart=/usr/bin/python3 -B /opt/vernatun-media/worker/current/shared/studio-worker/worker.py
+Restart=on-failure
+RestartSec=8
+KillMode=control-group
+TimeoutStopSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vernatun-content /var/lib/vernatun-worker-private
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+Nice=10
+CPUQuota=125%
+MemoryHigh=700M
+MemoryMax=950M
+TasksMax=96
+LimitNOFILE=2048
+LimitCORE=0
+SyslogIdentifier=vernatun-content-worker
+
+[Install]
+WantedBy=multi-user.target

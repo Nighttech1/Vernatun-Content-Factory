@@ -1,0 +1,2124 @@
+{
+  "schemaVersion": 1,
+  "files": [
+    "projects/vernatun/brand/design.md",
+    "projects/vernatun/cmo/content-responsibility.md",
+    "shared/rules/pipeline-gate.md",
+    "shared/rules/approve-loop.md"
+  ],
+  "assets": [
+    "projects/vernatun/brand/assets/vernatun-logo-dark.png",
+    "projects/vernatun/brand/assets/vernatun-logo-light.png",
+    "shared/brand/fonts/Glanz.otf",
+    "shared/brand/fonts/vernatun-fonts.json"
+  ],
+  "roles": {
+    "art-director": "projects/vernatun/.claude/agents/art-director.md",
+    "carousel-lead": "projects/vernatun/.claude/agents/carousel-lead.md",
+    "designer": "projects/vernatun/.claude/agents/designer.md",
+    "editor": "projects/vernatun/.claude/agents/editor.md",
+    "finish-art-director": "projects/vernatun/.claude/agents/finish-art-director.md",
+    "image-lead": "projects/vernatun/.claude/agents/image-lead.md",
+    "reel-art-director-final": "projects/vernatun/.claude/agents/reel-art-director-final.md",
+    "reel-finisher": "projects/vernatun/.claude/agents/reel-finisher.md",
+    "reel-footage-editor": "projects/vernatun/.claude/agents/reel-footage-editor.md",
+    "reel-interstitial-designer": "projects/vernatun/.claude/agents/reel-interstitial-designer.md",
+    "reel-lead": "projects/vernatun/.claude/agents/reel-lead.md",
+    "reel-log-keeper": "projects/vernatun/.claude/agents/reel-log-keeper.md",
+    "reel-meme-hunter": "projects/vernatun/.claude/agents/reel-meme-hunter.md",
+    "reel-motion-designer": "projects/vernatun/.claude/agents/reel-motion-designer.md",
+    "reel-researcher": "projects/vernatun/.claude/agents/reel-researcher.md",
+    "reel-rough-cutter": "projects/vernatun/.claude/agents/reel-rough-cutter.md",
+    "reel-scriptwriter": "projects/vernatun/.claude/agents/reel-scriptwriter.md",
+    "reel-transition-editor": "projects/vernatun/.claude/agents/reel-transition-editor.md",
+    "scriptwriter-article": "projects/vernatun/.claude/agents/scriptwriter-article.md",
+    "scriptwriter-carousel": "projects/vernatun/.claude/agents/scriptwriter-carousel.md",
+    "scriptwriter-youtube": "projects/vernatun/.claude/agents/scriptwriter-youtube.md",
+    "telegram-graphics-bake": "projects/vernatun/.claude/agents/telegram-graphics-bake.md",
+    "telegram-graphics-lead": "projects/vernatun/.claude/agents/telegram-graphics-lead.md",
+    "telegram-graphics-scriptwriter": "projects/vernatun/.claude/agents/telegram-graphics-scriptwriter.md",
+    "video-producer": "projects/vernatun/.claude/agents/video-producer.md",
+    "youtube-cartoon": "projects/vernatun/.claude/agents/youtube-cartoon.md"
+  },
+  "formats": [
+    {
+      "id": "custom-reels",
+      "label": "Снятые Reels клуба",
+      "moduleIds": [
+        "custom-reels"
+      ],
+      "lead": "reel-lead",
+      "department": "reel",
+      "files": [
+        "projects/vernatun/departments/reel/README.md",
+        "shared/pipelines/reel/README.md",
+        "shared/skills/reel-department-runner/SKILL.md"
+      ],
+      "constraints": [
+        "Разбор референса и поиск мемов запускаются по задаче. Проверенные метрики сопровождай источником; гипотезы помечай.",
+        "До чернового монтажа согласуй сценарий и раскадровку. DIALOGUE_VERIFIED обязателен для диалогов; недостающий голос запроси у владельца.",
+        "Следуй сценарию и принятой версии дизайна. Мастер 9:16 MP4 H.264/AAC 2160×3840 60 FPS; апскейл и интерполяцию явно обозначай.",
+        "Десять пунктов арт-проверки с полным прослушиванием и просмотром, отдельный редакторский проход, согласование владельцем именно этой версии. После исправления повтори проверки по новому хешу."
+      ],
+      "fullMode": true,
+      "fullStages": [
+        "reel_script",
+        "reel_storyboard",
+        "reel_transcription",
+        "reel_rough_cut",
+        "reel_motion",
+        "reel_render",
+        "reel_art_review",
+        "reel_delivery"
+      ],
+      "stages": [
+        {
+          "id": "reel_reference_analysis",
+          "label": "Разобрать референс",
+          "roles": [
+            "reel-researcher"
+          ],
+          "skills": [
+            "shared/skills/reel-reference-analysis/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "joke",
+              "label": "Центральная шутка",
+              "kind": "text"
+            },
+            {
+              "key": "mechanism",
+              "label": "Механизм распространения",
+              "kind": "text"
+            },
+            {
+              "key": "hook",
+              "label": "Хук",
+              "kind": "text"
+            },
+            {
+              "key": "editing",
+              "label": "Монтажные приёмы",
+              "kind": "text"
+            },
+            {
+              "key": "sound",
+              "label": "Звук и музыка",
+              "kind": "text"
+            },
+            {
+              "key": "visuals",
+              "label": "Визуальное оформление",
+              "kind": "text"
+            },
+            {
+              "key": "adaptation",
+              "label": "Адаптация для клуба",
+              "kind": "text"
+            },
+            {
+              "key": "verifiedStats",
+              "label": "Подтверждённая статистика",
+              "kind": "statistics",
+              "optional": true
+            }
+          ],
+          "requires": [],
+          "approval": false,
+          "optional": true,
+          "files": [
+            "projects/vernatun/departments/reel/designs/README.md"
+          ]
+        },
+        {
+          "id": "reel_meme_search",
+          "label": "Найти мемы и аудиореплики",
+          "roles": [
+            "reel-meme-hunter"
+          ],
+          "skills": [
+            "shared/skills/reel-meme-hunting/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "candidates",
+              "label": "Кандидаты, ссылки, таймкоды и права",
+              "kind": "candidates"
+            },
+            {
+              "key": "rationale",
+              "label": "Обоснование выбора",
+              "kind": "text"
+            }
+          ],
+          "requires": [],
+          "approval": false,
+          "optional": true
+        },
+        {
+          "id": "reel_script",
+          "label": "Написать сценарий",
+          "roles": [
+            "reel-scriptwriter"
+          ],
+          "skills": [
+            "веб/.claude/skills/reels-scriptwriter/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "title",
+              "label": "Название",
+              "kind": "text"
+            },
+            {
+              "key": "hook",
+              "label": "Текст хука",
+              "kind": "text"
+            },
+            {
+              "key": "script",
+              "label": "Краткий сценарий",
+              "kind": "text"
+            },
+            {
+              "key": "participants",
+              "label": "Участники",
+              "kind": "list"
+            },
+            {
+              "key": "props",
+              "label": "Реквизит",
+              "kind": "list"
+            },
+            {
+              "key": "caption",
+              "label": "Подпись к публикации",
+              "kind": "text"
+            }
+          ],
+          "requires": [],
+          "approval": true
+        },
+        {
+          "id": "reel_storyboard",
+          "label": "Собрать раскадровку",
+          "roles": [
+            "reel-scriptwriter",
+            "reel-motion-designer"
+          ],
+          "skills": [
+            "shared/skills/reel-motion-design/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "storyboard",
+              "label": "Сценарий и раскадровка",
+              "kind": "storyboard"
+            },
+            {
+              "key": "geminiPrompt",
+              "label": "Промпт Gemini / Veo",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "reel_script"
+          ],
+          "approval": true
+        },
+        {
+          "id": "reel_transcription",
+          "label": "Распознать речь и разметить дубли",
+          "roles": [
+            "reel-footage-editor"
+          ],
+          "skills": [
+            "shared/skills/reel-dialogue-transcription/SKILL.md",
+            "shared/skills/reel-runtime-preflight/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "transcript",
+              "label": "Реплики с таймкодами",
+              "kind": "json"
+            }
+          ],
+          "requires": [],
+          "approval": false
+        },
+        {
+          "id": "reel_rough_cut",
+          "label": "Собрать черновой монтаж",
+          "roles": [
+            "reel-footage-editor",
+            "reel-rough-cutter"
+          ],
+          "skills": [
+            "shared/skills/reel-dialogue-transcription/SKILL.md",
+            "shared/skills/reel-ffmpeg/SKILL.md",
+            "shared/skills/vernatun-reel-editing-craft/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "edit",
+              "label": "Монтажный лист",
+              "kind": "edit"
+            },
+            {
+              "key": "master",
+              "label": "Мастер MP4",
+              "kind": "mp4"
+            },
+            {
+              "key": "masterSha256",
+              "label": "SHA-256 рендера",
+              "kind": "sha256",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "reel_storyboard",
+            "reel_transcription"
+          ],
+          "approval": false
+        },
+        {
+          "id": "reel_motion",
+          "label": "Добавить моушн и переходы",
+          "roles": [
+            "reel-motion-designer",
+            "reel-interstitial-designer",
+            "reel-transition-editor"
+          ],
+          "skills": [
+            "shared/skills/reel-motion-design/SKILL.md",
+            "shared/skills/reel-motion-research-playbook/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "edit",
+              "label": "Монтажный лист",
+              "kind": "edit"
+            },
+            {
+              "key": "master",
+              "label": "Мастер MP4",
+              "kind": "mp4"
+            },
+            {
+              "key": "masterSha256",
+              "label": "SHA-256 рендера",
+              "kind": "sha256",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "reel_rough_cut"
+          ],
+          "approval": false
+        },
+        {
+          "id": "reel_render",
+          "label": "Отрендерить мастер",
+          "roles": [
+            "reel-finisher"
+          ],
+          "skills": [
+            "shared/skills/reel-runtime-preflight/SKILL.md",
+            "shared/skills/reel-ffmpeg/SKILL.md",
+            "shared/skills/reel-quality-enhancement/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "edit",
+              "label": "Монтажный лист",
+              "kind": "edit"
+            },
+            {
+              "key": "master",
+              "label": "Мастер MP4",
+              "kind": "mp4"
+            },
+            {
+              "key": "qa",
+              "label": "Техническая проверка",
+              "kind": "json"
+            },
+            {
+              "key": "masterSha256",
+              "label": "SHA-256 рендера",
+              "kind": "sha256",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "reel_motion"
+          ],
+          "approval": false
+        },
+        {
+          "id": "reel_art_review",
+          "label": "Провести художественную и редакторскую проверку",
+          "roles": [
+            "reel-art-director-final",
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/reel-final-art-direction/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "masterSha256",
+              "label": "SHA-256 проверенного мастера",
+              "kind": "sha256"
+            },
+            {
+              "key": "artVerdict",
+              "label": "Художественная приёмка",
+              "kind": "verdict"
+            },
+            {
+              "key": "editorVerdict",
+              "label": "Редакторская приёмка",
+              "kind": "verdict"
+            },
+            {
+              "key": "checklist",
+              "label": "Десять проверок",
+              "kind": "checklist"
+            },
+            {
+              "key": "findings",
+              "label": "Замечания и ответственные",
+              "kind": "findings"
+            },
+            {
+              "key": "renderJobId",
+              "label": "Версия рендера",
+              "kind": "uuid",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "reel_render"
+          ],
+          "approval": true
+        },
+        {
+          "id": "reel_revision",
+          "label": "Исправить замечания к мастеру",
+          "roles": [
+            "reel-lead",
+            "reel-rough-cutter",
+            "reel-motion-designer",
+            "reel-finisher"
+          ],
+          "skills": [
+            "shared/skills/reel-ffmpeg/SKILL.md",
+            "shared/skills/reel-final-art-direction/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "edit",
+              "label": "Монтажный лист",
+              "kind": "edit"
+            },
+            {
+              "key": "master",
+              "label": "Мастер MP4",
+              "kind": "mp4"
+            },
+            {
+              "key": "qa",
+              "label": "Техническая проверка",
+              "kind": "json"
+            },
+            {
+              "key": "masterSha256",
+              "label": "SHA-256 рендера",
+              "kind": "sha256",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "reel_render"
+          ],
+          "approval": false,
+          "optional": true
+        },
+        {
+          "id": "reel_delivery",
+          "label": "Передать принятую версию",
+          "roles": [
+            "reel-log-keeper",
+            "reel-lead"
+          ],
+          "skills": [
+            "shared/skills/reel-department-runner/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "masterSha256",
+              "label": "SHA-256 одобренной версии",
+              "kind": "sha256"
+            },
+            {
+              "key": "caption",
+              "label": "Подпись к публикации",
+              "kind": "text"
+            },
+            {
+              "key": "master",
+              "label": "Мастер MP4",
+              "kind": "mp4"
+            },
+            {
+              "key": "delivery",
+              "label": "Проверенная доставка в Drive",
+              "kind": "receipt",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "reel_art_review"
+          ],
+          "approval": false
+        }
+      ],
+      "acceptsBackground": false
+    },
+    {
+      "id": "carousel-engine",
+      "label": "Карусели Instagram",
+      "moduleIds": [
+        "carousel-engine",
+        "carousel-4-5",
+        "carousel"
+      ],
+      "lead": "carousel-lead",
+      "department": "carousel",
+      "files": [
+        "projects/vernatun/departments/carousel/README.md",
+        "shared/pipelines/carousel/OPERATOR-RUNBOOK.md",
+        "shared/pipelines/carousel/README.md",
+        "shared/pipelines/carousel/bake/README.md"
+      ],
+      "constraints": [
+        "Хеши принятых фонов, фирменный логотип и mobile-safe зоны обязательны. Канонический экспорт Chromium, отдельный PNG каждого слайда; fallback разрешён лишь как preview."
+      ],
+      "fullMode": true,
+      "fullStages": [
+        "carousel_script",
+        "carousel_art_direction",
+        "carousel_backgrounds",
+        "carousel_bake",
+        "carousel_review"
+      ],
+      "stages": [
+        {
+          "id": "carousel_script",
+          "label": "Утвердить тексты слайдов",
+          "roles": [
+            "scriptwriter-carousel",
+            "carousel-lead"
+          ],
+          "skills": [
+            "shared/skills/carousel-storycraft/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "slides",
+              "label": "Тексты слайдов и CTA",
+              "kind": "rows"
+            },
+            {
+              "key": "copy",
+              "label": "Пять слайдов по три фразы на трёх языках",
+              "kind": "carouselCopy"
+            },
+            {
+              "key": "cta",
+              "label": "Текст финального слайда",
+              "kind": "text"
+            }
+          ],
+          "requires": [],
+          "approval": true
+        },
+        {
+          "id": "carousel_art_direction",
+          "label": "Спроектировать сцены",
+          "roles": [
+            "art-director"
+          ],
+          "skills": [
+            "shared/skills/carousel-visual-design/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "scenes",
+              "label": "Сцены и текстовые зоны",
+              "kind": "rows"
+            },
+            {
+              "key": "layout",
+              "label": "Позиции карточек и цвет плашек",
+              "kind": "carouselLayout"
+            }
+          ],
+          "requires": [
+            "carousel_script"
+          ],
+          "approval": false
+        },
+        {
+          "id": "carousel_backgrounds",
+          "label": "Подготовить и проверить фоны",
+          "roles": [
+            "designer",
+            "art-director"
+          ],
+          "skills": [
+            "shared/skills/carousel-visual-design/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "backgrounds",
+              "label": "Принятые фоны",
+              "kind": "images"
+            },
+            {
+              "key": "evidence",
+              "label": "Проверка фонов",
+              "kind": "text"
+            },
+            {
+              "key": "artVerdict",
+              "label": "Предварительная арт-приёмка",
+              "kind": "verdict"
+            },
+            {
+              "key": "backgroundHashes",
+              "label": "Проверенные PNG по порядку",
+              "kind": "hashes",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "carousel_art_direction"
+          ],
+          "approval": true,
+          "engine": "Исходные PNG и визуальная проверка"
+        },
+        {
+          "id": "carousel_bake",
+          "label": "Сверстать и экспортировать слайды",
+          "roles": [
+            "finish-art-director"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "slides",
+              "label": "Слайды 1080×1350 по порядку",
+              "kind": "images"
+            },
+            {
+              "key": "manifest",
+              "label": "Протокол Chromium",
+              "kind": "json"
+            },
+            {
+              "key": "outputHashes",
+              "label": "SHA-256 композитов",
+              "kind": "hashes",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "carousel_backgrounds"
+          ],
+          "approval": false,
+          "engine": "Локальный Chromium · 1080×1350"
+        },
+        {
+          "id": "carousel_review",
+          "label": "Проверить композиты и тексты",
+          "roles": [
+            "art-director",
+            "editor",
+            "carousel-lead"
+          ],
+          "skills": [
+            "shared/skills/carousel-visual-design/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "artVerdict",
+              "label": "Решение арт-директора",
+              "kind": "verdict"
+            },
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Наблюдения и версия материала",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "carousel_bake"
+          ],
+          "approval": true,
+          "engine": "Просмотр фактических PNG"
+        }
+      ],
+      "acceptsBackground": true,
+      "inputHint": "Локальный бейк типа 1 использует семь PNG 1080×1350 в порядке слайдов и код из плана V-ГГГГММ-CAR-NN в брифе. На обложке и финале уже должны быть утверждённые хук и CTA."
+    },
+    {
+      "id": "aesthetic-graphics",
+      "label": "Полезные картинки и инфографика",
+      "moduleIds": [
+        "aesthetic-graphics",
+        "infographics"
+      ],
+      "lead": "image-lead",
+      "department": "image",
+      "files": [
+        "projects/vernatun/departments/image/README.md",
+        "shared/pipelines/image/README.md"
+      ],
+      "constraints": [
+        "Проверь достоверность каждого факта и иерархию информации.",
+        "Используй утверждённый логотип клуба. Проверь типографику и итоговый PNG на экране телефона."
+      ],
+      "fullMode": true,
+      "fullStages": [
+        "aesthetic_graphics_copy",
+        "aesthetic_graphics_design",
+        "aesthetic_graphics_bake",
+        "aesthetic_graphics_review"
+      ],
+      "stages": [
+        {
+          "id": "aesthetic_graphics_copy",
+          "label": "Подготовить текст и композицию",
+          "roles": [
+            "image-lead",
+            "art-director"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "copy",
+              "label": "Точный текст",
+              "kind": "text"
+            },
+            {
+              "key": "layout",
+              "label": "Композиция",
+              "kind": "text"
+            },
+            {
+              "key": "facts",
+              "label": "Проверенные факты и источники",
+              "kind": "rows"
+            }
+          ],
+          "requires": [],
+          "approval": true
+        },
+        {
+          "id": "aesthetic_graphics_design",
+          "label": "Создать изображение и проверить композицию",
+          "roles": [
+            "designer",
+            "art-director"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "background",
+              "label": "Изображение",
+              "kind": "png"
+            },
+            {
+              "key": "evidence",
+              "label": "Арт-приёмка",
+              "kind": "text"
+            },
+            {
+              "key": "artVerdict",
+              "label": "Предварительная арт-приёмка",
+              "kind": "verdict"
+            },
+            {
+              "key": "backgroundHashes",
+              "label": "Проверенные PNG по порядку",
+              "kind": "hashes",
+              "source": "worker"
+            },
+            {
+              "key": "tone",
+              "label": "Цвет букв фирменного локапа",
+              "kind": "tone"
+            }
+          ],
+          "requires": [
+            "aesthetic_graphics_copy"
+          ],
+          "approval": true,
+          "engine": "Исходные PNG и визуальная проверка"
+        },
+        {
+          "id": "aesthetic_graphics_bake",
+          "label": "Собрать фирменный оригинал",
+          "roles": [
+            "finish-art-director"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "image",
+              "label": "Фирменный оригинал",
+              "kind": "png"
+            },
+            {
+              "key": "outputHashes",
+              "label": "SHA-256 композитов",
+              "kind": "hashes",
+              "source": "worker"
+            },
+            {
+              "key": "source",
+              "label": "Исходник композита",
+              "kind": "html",
+              "source": "worker"
+            },
+            {
+              "key": "manifest",
+              "label": "Манифест сборки",
+              "kind": "json",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "aesthetic_graphics_design"
+          ],
+          "approval": false,
+          "engine": "Локальный Chromium · 1080×1350"
+        },
+        {
+          "id": "aesthetic_graphics_review",
+          "label": "Проверить итоговую карточку",
+          "roles": [
+            "art-director",
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "artVerdict",
+              "label": "Решение арт-директора",
+              "kind": "verdict"
+            },
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Наблюдения и версия материала",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "aesthetic_graphics_bake"
+          ],
+          "approval": true,
+          "engine": "Просмотр фактических PNG"
+        }
+      ],
+      "acceptsBackground": true,
+      "inputHint": "Загрузите один оригинальный PNG 1080×1350 с согласованным текстом и свободным местом под логотип справа сверху. Проверьте изображение перед брендированием."
+    },
+    {
+      "id": "posters",
+      "label": "Афиши встреч",
+      "moduleIds": [
+        "posters"
+      ],
+      "lead": "telegram-graphics-lead",
+      "department": "telegram-graphics",
+      "files": [
+        "projects/vernatun/departments/telegram-graphics/README.md",
+        "shared/pipelines/telegram-graphics/README.md",
+        "projects/vernatun/departments/telegram-graphics/templates/meeting-schedule-poster.html"
+      ],
+      "constraints": [
+        "Проверь подтверждённые дату, время, место встречи и CTA в брифе.",
+        "Используй утверждённый логотип клуба. Проверь типографику и итоговый PNG на экране телефона."
+      ],
+      "fullMode": true,
+      "fullStages": [
+        "posters_copy",
+        "posters_design",
+        "posters_bake",
+        "posters_review"
+      ],
+      "stages": [
+        {
+          "id": "posters_copy",
+          "label": "Подготовить текст и композицию",
+          "roles": [
+            "telegram-graphics-lead",
+            "telegram-graphics-scriptwriter"
+          ],
+          "skills": [
+            "shared/skills/telegram-graphics/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "copy",
+              "label": "Точный текст",
+              "kind": "text"
+            },
+            {
+              "key": "layout",
+              "label": "Композиция",
+              "kind": "text"
+            },
+            {
+              "key": "facts",
+              "label": "Проверенные факты и источники",
+              "kind": "rows"
+            }
+          ],
+          "requires": [],
+          "approval": true
+        },
+        {
+          "id": "posters_design",
+          "label": "Создать изображение и проверить композицию",
+          "roles": [
+            "designer",
+            "art-director"
+          ],
+          "skills": [
+            "shared/skills/telegram-graphics/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "background",
+              "label": "Изображение",
+              "kind": "png"
+            },
+            {
+              "key": "evidence",
+              "label": "Арт-приёмка",
+              "kind": "text"
+            },
+            {
+              "key": "artVerdict",
+              "label": "Предварительная арт-приёмка",
+              "kind": "verdict"
+            },
+            {
+              "key": "backgroundHashes",
+              "label": "Проверенные PNG по порядку",
+              "kind": "hashes",
+              "source": "worker"
+            },
+            {
+              "key": "tone",
+              "label": "Цвет букв фирменного локапа",
+              "kind": "tone"
+            }
+          ],
+          "requires": [
+            "posters_copy"
+          ],
+          "approval": true,
+          "engine": "Исходные PNG и визуальная проверка"
+        },
+        {
+          "id": "posters_bake",
+          "label": "Собрать фирменный оригинал",
+          "roles": [
+            "telegram-graphics-bake"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "image",
+              "label": "Фирменный оригинал",
+              "kind": "png"
+            },
+            {
+              "key": "outputHashes",
+              "label": "SHA-256 композитов",
+              "kind": "hashes",
+              "source": "worker"
+            },
+            {
+              "key": "source",
+              "label": "Исходник композита",
+              "kind": "html",
+              "source": "worker"
+            },
+            {
+              "key": "manifest",
+              "label": "Манифест сборки",
+              "kind": "json",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "posters_design"
+          ],
+          "approval": false,
+          "engine": "Локальный Chromium · 1080×1350"
+        },
+        {
+          "id": "posters_review",
+          "label": "Проверить итоговую карточку",
+          "roles": [
+            "art-director",
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "artVerdict",
+              "label": "Решение арт-директора",
+              "kind": "verdict"
+            },
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Наблюдения и версия материала",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "posters_bake"
+          ],
+          "approval": true,
+          "engine": "Просмотр фактических PNG"
+        }
+      ],
+      "acceptsBackground": true,
+      "inputHint": "Загрузите один оригинальный PNG 1080×1350 с согласованным текстом и свободным местом под логотип справа сверху. Проверьте изображение перед брендированием."
+    },
+    {
+      "id": "word-cards",
+      "label": "Карточки слов",
+      "moduleIds": [
+        "word-cards"
+      ],
+      "lead": "image-lead",
+      "department": "image",
+      "files": [
+        "projects/vernatun/departments/image/README.md",
+        "shared/pipelines/image/README.md"
+      ],
+      "constraints": [
+        "Сверь армянское написание, произношение, перевод и пример употребления с источником.",
+        "Используй утверждённый логотип клуба. Проверь типографику и итоговый PNG на экране телефона."
+      ],
+      "fullMode": true,
+      "fullStages": [
+        "word_cards_copy",
+        "word_cards_design",
+        "word_cards_bake",
+        "word_cards_review"
+      ],
+      "stages": [
+        {
+          "id": "word_cards_copy",
+          "label": "Подготовить текст и композицию",
+          "roles": [
+            "image-lead",
+            "art-director"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "copy",
+              "label": "Точный текст",
+              "kind": "text"
+            },
+            {
+              "key": "layout",
+              "label": "Композиция",
+              "kind": "text"
+            },
+            {
+              "key": "facts",
+              "label": "Проверенные факты и источники",
+              "kind": "rows"
+            }
+          ],
+          "requires": [],
+          "approval": true
+        },
+        {
+          "id": "word_cards_design",
+          "label": "Создать изображение и проверить композицию",
+          "roles": [
+            "designer",
+            "art-director"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "background",
+              "label": "Изображение",
+              "kind": "png"
+            },
+            {
+              "key": "evidence",
+              "label": "Арт-приёмка",
+              "kind": "text"
+            },
+            {
+              "key": "artVerdict",
+              "label": "Предварительная арт-приёмка",
+              "kind": "verdict"
+            },
+            {
+              "key": "backgroundHashes",
+              "label": "Проверенные PNG по порядку",
+              "kind": "hashes",
+              "source": "worker"
+            },
+            {
+              "key": "tone",
+              "label": "Цвет букв фирменного локапа",
+              "kind": "tone"
+            }
+          ],
+          "requires": [
+            "word_cards_copy"
+          ],
+          "approval": true,
+          "engine": "Исходные PNG и визуальная проверка"
+        },
+        {
+          "id": "word_cards_bake",
+          "label": "Собрать фирменный оригинал",
+          "roles": [
+            "finish-art-director"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "image",
+              "label": "Фирменный оригинал",
+              "kind": "png"
+            },
+            {
+              "key": "outputHashes",
+              "label": "SHA-256 композитов",
+              "kind": "hashes",
+              "source": "worker"
+            },
+            {
+              "key": "source",
+              "label": "Исходник композита",
+              "kind": "html",
+              "source": "worker"
+            },
+            {
+              "key": "manifest",
+              "label": "Манифест сборки",
+              "kind": "json",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "word_cards_design"
+          ],
+          "approval": false,
+          "engine": "Локальный Chromium · 1080×1350"
+        },
+        {
+          "id": "word_cards_review",
+          "label": "Проверить итоговую карточку",
+          "roles": [
+            "art-director",
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "artVerdict",
+              "label": "Решение арт-директора",
+              "kind": "verdict"
+            },
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Наблюдения и версия материала",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "word_cards_bake"
+          ],
+          "approval": true,
+          "engine": "Просмотр фактических PNG"
+        }
+      ],
+      "acceptsBackground": true,
+      "inputHint": "Загрузите один оригинальный PNG 1080×1350 с согласованным текстом и свободным местом под логотип справа сверху. Проверьте изображение перед брендированием."
+    },
+    {
+      "id": "site-articles",
+      "label": "SEO-статьи для сайта",
+      "moduleIds": [
+        "site-articles"
+      ],
+      "lead": "scriptwriter-article",
+      "department": "article",
+      "files": [
+        "projects/vernatun/departments/article/README.md",
+        "shared/pipelines/article/README.md",
+        "projects/vernatun/departments/article/SEO-PLAYBOOK.md",
+        "projects/vernatun/articles/DELIVERY.md"
+      ],
+      "constraints": [
+        "Передавай редактору проверяемые источники. Отдельно сохрани формат канала и CTA. Задача студии заканчивается одобренным контентом."
+      ],
+      "fullMode": true,
+      "fullStages": [
+        "seo_brief",
+        "seo_draft",
+        "seo_review"
+      ],
+      "stages": [
+        {
+          "id": "seo_brief",
+          "label": "Подготовить структуру",
+          "roles": [
+            "scriptwriter-article"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/article.md"
+          ],
+          "outputs": [
+            {
+              "key": "audience",
+              "label": "Аудитория",
+              "kind": "text"
+            },
+            {
+              "key": "outline",
+              "label": "Структура",
+              "kind": "rows"
+            }
+          ],
+          "requires": [],
+          "approval": false
+        },
+        {
+          "id": "seo_draft",
+          "label": "Написать статью",
+          "roles": [
+            "scriptwriter-article"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/article.md"
+          ],
+          "outputs": [
+            {
+              "key": "title",
+              "label": "Заголовок",
+              "kind": "text"
+            },
+            {
+              "key": "body",
+              "label": "Текст статьи",
+              "kind": "text"
+            },
+            {
+              "key": "cta",
+              "label": "Призыв к действию",
+              "kind": "text"
+            },
+            {
+              "key": "sources",
+              "label": "Проверенные источники",
+              "kind": "list"
+            },
+            {
+              "key": "description",
+              "label": "Метаописание",
+              "kind": "text"
+            },
+            {
+              "key": "slug",
+              "label": "Адрес статьи",
+              "kind": "text"
+            },
+            {
+              "key": "internalLinks",
+              "label": "Внутренние ссылки",
+              "kind": "list"
+            },
+            {
+              "key": "document",
+              "label": "Оригинал статьи",
+              "kind": "markdown",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "seo_brief"
+          ],
+          "approval": false
+        },
+        {
+          "id": "seo_review",
+          "label": "Проверить факты, текст и CTA",
+          "roles": [
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/review.md"
+          ],
+          "outputs": [
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Обоснование",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "seo_draft"
+          ],
+          "approval": true
+        }
+      ],
+      "acceptsBackground": false
+    },
+    {
+      "id": "tg-articles",
+      "label": "Статьи для Telegram",
+      "moduleIds": [
+        "tg-articles"
+      ],
+      "lead": "scriptwriter-article",
+      "department": "article",
+      "files": [
+        "projects/vernatun/departments/article/README.md",
+        "shared/pipelines/article/README.md",
+        "projects/vernatun/departments/article/SEO-PLAYBOOK.md",
+        "shared/pipelines/article/tg-article-setup.md"
+      ],
+      "constraints": [
+        "Передавай редактору проверяемые источники. Отдельно сохрани формат канала и CTA. Задача студии заканчивается одобренным контентом."
+      ],
+      "fullMode": true,
+      "fullStages": [
+        "tg_brief",
+        "tg_draft",
+        "tg_review"
+      ],
+      "stages": [
+        {
+          "id": "tg_brief",
+          "label": "Подготовить структуру",
+          "roles": [
+            "scriptwriter-article"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/article.md"
+          ],
+          "outputs": [
+            {
+              "key": "audience",
+              "label": "Аудитория",
+              "kind": "text"
+            },
+            {
+              "key": "outline",
+              "label": "Структура",
+              "kind": "rows"
+            }
+          ],
+          "requires": [],
+          "approval": false
+        },
+        {
+          "id": "tg_draft",
+          "label": "Написать статью",
+          "roles": [
+            "scriptwriter-article"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/article.md"
+          ],
+          "outputs": [
+            {
+              "key": "title",
+              "label": "Заголовок",
+              "kind": "text"
+            },
+            {
+              "key": "body",
+              "label": "Текст статьи",
+              "kind": "text"
+            },
+            {
+              "key": "cta",
+              "label": "Призыв к действию",
+              "kind": "text"
+            },
+            {
+              "key": "sources",
+              "label": "Проверенные источники",
+              "kind": "list"
+            },
+            {
+              "key": "document",
+              "label": "Оригинал статьи",
+              "kind": "markdown",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "tg_brief"
+          ],
+          "approval": false
+        },
+        {
+          "id": "tg_review",
+          "label": "Проверить факты, текст и CTA",
+          "roles": [
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/review.md"
+          ],
+          "outputs": [
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Обоснование",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "tg_draft"
+          ],
+          "approval": true
+        }
+      ],
+      "acceptsBackground": false
+    },
+    {
+      "id": "youtube",
+      "label": "Видео для YouTube",
+      "moduleIds": [
+        "youtube"
+      ],
+      "lead": "video-producer",
+      "department": "youtube",
+      "files": [
+        "projects/vernatun/departments/youtube/README.md",
+        "shared/pipelines/youtube/README.md"
+      ],
+      "constraints": [
+        "Длинный выпуск, таймкоды глав, описание, теги и обложка.",
+        "Перед выдачей версии проверь права на материалы, полный звук и видео."
+      ],
+      "fullMode": false,
+      "fullStages": [
+        "youtube_script",
+        "youtube_cover",
+        "youtube_produce",
+        "youtube_review"
+      ],
+      "stages": [
+        {
+          "id": "youtube_script",
+          "label": "Подготовить сценарий и план",
+          "roles": [
+            "scriptwriter-youtube"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/youtube.md"
+          ],
+          "outputs": [
+            {
+              "key": "title",
+              "label": "Название",
+              "kind": "text"
+            },
+            {
+              "key": "script",
+              "label": "Сценарий",
+              "kind": "text"
+            },
+            {
+              "key": "shots",
+              "label": "План съёмки и монтажа",
+              "kind": "rows"
+            }
+          ],
+          "requires": [],
+          "approval": true
+        },
+        {
+          "id": "youtube_cover",
+          "label": "Подготовить обложку",
+          "roles": [
+            "art-director",
+            "designer",
+            "finish-art-director"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "cover",
+              "label": "Обложка",
+              "kind": "png"
+            },
+            {
+              "key": "description",
+              "label": "Описание",
+              "kind": "text"
+            },
+            {
+              "key": "tags",
+              "label": "Теги",
+              "kind": "list"
+            }
+          ],
+          "requires": [
+            "youtube_script"
+          ],
+          "approval": false,
+          "availability": "planning-only",
+          "availabilityNote": "Для выпуска этого формата нужен подключённый исполнитель соответствующего видеопайплайна. Сценарий и план доступны."
+        },
+        {
+          "id": "youtube_produce",
+          "label": "Собрать видео",
+          "roles": [
+            "video-producer"
+          ],
+          "skills": [
+            "shared/skills/reel-ffmpeg/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "master",
+              "label": "Мастер MP4",
+              "kind": "mp4"
+            },
+            {
+              "key": "productionNotes",
+              "label": "Источники и монтаж",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "youtube_cover"
+          ],
+          "approval": false,
+          "availability": "planning-only",
+          "availabilityNote": "Для выпуска этого формата нужен подключённый исполнитель соответствующего видеопайплайна. Сценарий и план доступны."
+        },
+        {
+          "id": "youtube_review",
+          "label": "Проверить видео и звук",
+          "roles": [
+            "art-director",
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/review.md"
+          ],
+          "outputs": [
+            {
+              "key": "artVerdict",
+              "label": "Решение арт-директора",
+              "kind": "verdict"
+            },
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Наблюдения и версия материала",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "youtube_produce"
+          ],
+          "approval": true,
+          "availability": "planning-only",
+          "availabilityNote": "Для выпуска этого формата нужен подключённый исполнитель соответствующего видеопайплайна. Сценарий и план доступны."
+        }
+      ],
+      "acceptsBackground": false
+    },
+    {
+      "id": "custom-info-video",
+      "label": "Информационное видео",
+      "moduleIds": [
+        "custom-info-video"
+      ],
+      "lead": "video-producer",
+      "department": "youtube",
+      "files": [
+        "projects/vernatun/departments/youtube/README.md",
+        "shared/pipelines/youtube/README.md"
+      ],
+      "constraints": [
+        "Разъясняющий оригинальный материал. Проверь тезисы и источники.",
+        "Перед выдачей версии проверь права на материалы, полный звук и видео."
+      ],
+      "fullMode": false,
+      "fullStages": [
+        "custom_info_video_script",
+        "custom_info_video_cover",
+        "custom_info_video_produce",
+        "custom_info_video_review"
+      ],
+      "stages": [
+        {
+          "id": "custom_info_video_script",
+          "label": "Подготовить сценарий и план",
+          "roles": [
+            "scriptwriter-youtube"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/youtube.md"
+          ],
+          "outputs": [
+            {
+              "key": "title",
+              "label": "Название",
+              "kind": "text"
+            },
+            {
+              "key": "script",
+              "label": "Сценарий",
+              "kind": "text"
+            },
+            {
+              "key": "shots",
+              "label": "План съёмки и монтажа",
+              "kind": "rows"
+            }
+          ],
+          "requires": [],
+          "approval": true
+        },
+        {
+          "id": "custom_info_video_cover",
+          "label": "Подготовить обложку",
+          "roles": [
+            "art-director",
+            "designer",
+            "finish-art-director"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "cover",
+              "label": "Обложка",
+              "kind": "png"
+            },
+            {
+              "key": "description",
+              "label": "Описание",
+              "kind": "text"
+            },
+            {
+              "key": "tags",
+              "label": "Теги",
+              "kind": "list"
+            }
+          ],
+          "requires": [
+            "custom_info_video_script"
+          ],
+          "approval": false,
+          "availability": "planning-only",
+          "availabilityNote": "Для выпуска этого формата нужен подключённый исполнитель соответствующего видеопайплайна. Сценарий и план доступны."
+        },
+        {
+          "id": "custom_info_video_produce",
+          "label": "Собрать видео",
+          "roles": [
+            "video-producer"
+          ],
+          "skills": [
+            "shared/skills/reel-ffmpeg/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "master",
+              "label": "Мастер MP4",
+              "kind": "mp4"
+            },
+            {
+              "key": "productionNotes",
+              "label": "Источники и монтаж",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "custom_info_video_cover"
+          ],
+          "approval": false,
+          "availability": "planning-only",
+          "availabilityNote": "Для выпуска этого формата нужен подключённый исполнитель соответствующего видеопайплайна. Сценарий и план доступны."
+        },
+        {
+          "id": "custom_info_video_review",
+          "label": "Проверить видео и звук",
+          "roles": [
+            "art-director",
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/review.md"
+          ],
+          "outputs": [
+            {
+              "key": "artVerdict",
+              "label": "Решение арт-директора",
+              "kind": "verdict"
+            },
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Наблюдения и версия материала",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "custom_info_video_produce"
+          ],
+          "approval": true,
+          "availability": "planning-only",
+          "availabilityNote": "Для выпуска этого формата нужен подключённый исполнитель соответствующего видеопайплайна. Сценарий и план доступны."
+        }
+      ],
+      "acceptsBackground": false
+    },
+    {
+      "id": "custom-clips-to-reels",
+      "label": "Нарезки из длинного видео",
+      "moduleIds": [
+        "custom-clips-to-reels"
+      ],
+      "lead": "reel-lead",
+      "department": "reel",
+      "files": [
+        "projects/vernatun/departments/reel/README.md",
+        "shared/pipelines/reel/README.md"
+      ],
+      "constraints": [
+        "Исходное длинное видео обязательно. Укажи точные монтажные границы; сохрани смысл реплик.",
+        "Перед выдачей версии проверь права на материалы, полный звук и видео."
+      ],
+      "fullMode": false,
+      "fullStages": [
+        "custom_clips_to_reels_script",
+        "custom_clips_to_reels_produce",
+        "custom_clips_to_reels_review"
+      ],
+      "stages": [
+        {
+          "id": "custom_clips_to_reels_script",
+          "label": "Подготовить сценарий и план",
+          "roles": [
+            "reel-footage-editor"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/reel.md"
+          ],
+          "outputs": [
+            {
+              "key": "title",
+              "label": "Название",
+              "kind": "text"
+            },
+            {
+              "key": "script",
+              "label": "Сценарий",
+              "kind": "text"
+            },
+            {
+              "key": "shots",
+              "label": "План съёмки и монтажа",
+              "kind": "rows"
+            }
+          ],
+          "requires": [],
+          "approval": true
+        },
+        {
+          "id": "custom_clips_to_reels_produce",
+          "label": "Собрать видео",
+          "roles": [
+            "reel-rough-cutter"
+          ],
+          "skills": [
+            "shared/skills/reel-ffmpeg/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "master",
+              "label": "Мастер MP4",
+              "kind": "mp4"
+            },
+            {
+              "key": "productionNotes",
+              "label": "Источники и монтаж",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "custom_clips_to_reels_script"
+          ],
+          "approval": false,
+          "availability": "planning-only",
+          "availabilityNote": "Для выпуска этого формата нужен подключённый исполнитель соответствующего видеопайплайна. Сценарий и план доступны."
+        },
+        {
+          "id": "custom_clips_to_reels_review",
+          "label": "Проверить видео и звук",
+          "roles": [
+            "reel-art-director-final",
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/review.md"
+          ],
+          "outputs": [
+            {
+              "key": "artVerdict",
+              "label": "Решение арт-директора",
+              "kind": "verdict"
+            },
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Наблюдения и версия материала",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "custom_clips_to_reels_produce"
+          ],
+          "approval": true,
+          "availability": "planning-only",
+          "availabilityNote": "Для выпуска этого формата нужен подключённый исполнитель соответствующего видеопайплайна. Сценарий и план доступны."
+        }
+      ],
+      "acceptsBackground": false
+    },
+    {
+      "id": "cartoon-reels",
+      "label": "Мульт-Reels",
+      "moduleIds": [
+        "cartoon-reels"
+      ],
+      "lead": "reel-lead",
+      "department": "reel",
+      "files": [
+        "projects/vernatun/departments/reel/README.md",
+        "shared/pipelines/reel/README.md"
+      ],
+      "constraints": [
+        "Сохрани 2D-стиль, очередность сцен и согласованный образ персонажей.",
+        "Перед выдачей версии проверь права на материалы, полный звук и видео."
+      ],
+      "fullMode": false,
+      "fullStages": [
+        "cartoon_reels_script",
+        "cartoon_reels_produce",
+        "cartoon_reels_review"
+      ],
+      "stages": [
+        {
+          "id": "cartoon_reels_script",
+          "label": "Подготовить сценарий и план",
+          "roles": [
+            "reel-scriptwriter"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/reel.md"
+          ],
+          "outputs": [
+            {
+              "key": "title",
+              "label": "Название",
+              "kind": "text"
+            },
+            {
+              "key": "script",
+              "label": "Сценарий",
+              "kind": "text"
+            },
+            {
+              "key": "shots",
+              "label": "План съёмки и монтажа",
+              "kind": "rows"
+            }
+          ],
+          "requires": [],
+          "approval": true
+        },
+        {
+          "id": "cartoon_reels_produce",
+          "label": "Собрать видео",
+          "roles": [
+            "youtube-cartoon"
+          ],
+          "skills": [
+            "shared/skills/reel-ffmpeg/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "master",
+              "label": "Мастер MP4",
+              "kind": "mp4"
+            },
+            {
+              "key": "productionNotes",
+              "label": "Источники и монтаж",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "cartoon_reels_script"
+          ],
+          "approval": false,
+          "availability": "planning-only",
+          "availabilityNote": "Для выпуска этого формата нужен подключённый исполнитель соответствующего видеопайплайна. Сценарий и план доступны."
+        },
+        {
+          "id": "cartoon_reels_review",
+          "label": "Проверить видео и звук",
+          "roles": [
+            "reel-art-director-final",
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/review.md"
+          ],
+          "outputs": [
+            {
+              "key": "artVerdict",
+              "label": "Решение арт-директора",
+              "kind": "verdict"
+            },
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Наблюдения и версия материала",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "cartoon_reels_produce"
+          ],
+          "approval": true,
+          "availability": "planning-only",
+          "availabilityNote": "Для выпуска этого формата нужен подключённый исполнитель соответствующего видеопайплайна. Сценарий и план доступны."
+        }
+      ],
+      "acceptsBackground": false
+    },
+    {
+      "id": "heygen-reels",
+      "label": "Reels с аватаром",
+      "moduleIds": [
+        "heygen-reels",
+        "heygen-avatar"
+      ],
+      "lead": "reel-lead",
+      "department": "reel",
+      "files": [
+        "projects/vernatun/departments/reel/README.md",
+        "shared/pipelines/reel/README.md"
+      ],
+      "constraints": [
+        "Используй только разрешённый исходник аватара и голоса. Интеграция HeyGen и оплаченная генерация требуют отдельной авторизации. При отсутствии исходника сообщи о блокере.",
+        "Перед выдачей версии проверь права на материалы, полный звук и видео."
+      ],
+      "fullMode": false,
+      "fullStages": [
+        "heygen_reels_script",
+        "heygen_reels_produce",
+        "heygen_reels_review"
+      ],
+      "stages": [
+        {
+          "id": "heygen_reels_script",
+          "label": "Подготовить сценарий и план",
+          "roles": [
+            "reel-scriptwriter"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/reel.md"
+          ],
+          "outputs": [
+            {
+              "key": "title",
+              "label": "Название",
+              "kind": "text"
+            },
+            {
+              "key": "script",
+              "label": "Сценарий",
+              "kind": "text"
+            },
+            {
+              "key": "shots",
+              "label": "План съёмки и монтажа",
+              "kind": "rows"
+            }
+          ],
+          "requires": [],
+          "approval": true
+        },
+        {
+          "id": "heygen_reels_produce",
+          "label": "Собрать видео",
+          "roles": [
+            "video-producer"
+          ],
+          "skills": [
+            "shared/skills/reel-ffmpeg/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "master",
+              "label": "Мастер MP4",
+              "kind": "mp4"
+            },
+            {
+              "key": "productionNotes",
+              "label": "Источники и монтаж",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "heygen_reels_script"
+          ],
+          "approval": false,
+          "availability": "planning-only",
+          "availabilityNote": "Для выпуска этого формата нужен подключённый исполнитель соответствующего видеопайплайна. Сценарий и план доступны."
+        },
+        {
+          "id": "heygen_reels_review",
+          "label": "Проверить видео и звук",
+          "roles": [
+            "reel-art-director-final",
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/marketing-methods/modules/review.md"
+          ],
+          "outputs": [
+            {
+              "key": "artVerdict",
+              "label": "Решение арт-директора",
+              "kind": "verdict"
+            },
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Наблюдения и версия материала",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "heygen_reels_produce"
+          ],
+          "approval": true,
+          "availability": "planning-only",
+          "availabilityNote": "Для выпуска этого формата нужен подключённый исполнитель соответствующего видеопайплайна. Сценарий и план доступны."
+        }
+      ],
+      "acceptsBackground": false
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+import type { ProductionAsset, ProductionCard, ProductionJob, ProductionLink, ProductionRole } from "@/lib/studio-production/server-contract";
+
+export const productionApi = "/api/studio-production";
+
+export class ProductionError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export async function productionRequest<T>(path: string, init: RequestInit = {}, csrf?: string): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (typeof init.body === "string") headers.set("Content-Type", "application/json");
+  if (csrf) headers.set("X-Growth-CSRF", csrf);
+  const response = await fetch(productionApi + path, { ...init, headers, cache: "no-store", credentials: "same-origin" });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ProductionError(response.status, data?.message || data?.error || `Ошибка сервера (${response.status})`);
+  return data as T;
+}
+
+export function errorText(error: unknown) {
+  return error instanceof Error ? error.message : "Не удалось связаться со студией.";
+}
+
+export function privateMediaUrl(raw: unknown) {
+  if (typeof raw !== "string" || typeof window === "undefined") return undefined;
+  try {
+    const url = new URL(raw, window.location.origin);
+    if (url.origin === window.location.origin && url.pathname.startsWith(productionApi + "/")) return url.href;
+  } catch { /* Invalid artifact metadata has no link. */ }
+  return undefined;
+}
+
+export function driveUrl(raw: unknown) {
+  if (typeof raw !== "string") return undefined;
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "https:" && url.hostname === "drive.google.com" && !url.username && !url.password) return url.href;
+  } catch { /* A delivery without a verified URL stays local. */ }
+  return undefined;
+}
+
+export type Role = ProductionRole;
+export type Stage = { id: string; label: string; requires: string[]; outputs: {key: string; label: string; kind: string}[]; approval?: boolean; engine?: string; availability?: string; availabilityNote?: string };
+export type Format = {id: string; label: string; moduleIds: string[]; stages: Stage[]; fullMode: boolean; acceptsBackground?: boolean};
+export type Asset = ProductionAsset;
+export type Card = ProductionCard;
+export type LinkRef = ProductionLink;
+export type Job = ProductionJob;
+export type CardSummary = Pick<Card, "id" | "title">;
+
+export function fileSize(size: number) {
+  return size >= 1024 * 1024 * 1024 ? `${(size / 1024 ** 3).toFixed(2)} ГБ` : `${(size / 1024 ** 2).toLocaleString("ru-RU", {maximumFractionDigits: 2})} МБ`;
+}
+
+export const statusLabel: Record<string, string> = {
+  waiting_approval: "Ожидает согласования", queued: "В очереди", running: "В работе", retrying: "Повторная попытка", succeeded: "Готово", failed: "Ошибка",
+  cancelled: "Остановлено", waiting_material: "Ожидает материал",
+};
+
+export function activeJob(job: Job) {
+  return ["queued", "running", "retrying"].includes(job.status);
+}

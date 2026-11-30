@@ -1,0 +1,97 @@
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import media
+from delivery import deliver
+
+
+class StudioMediaTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.job = self.base / "job"
+        self.inputs = self.job / "inputs"
+        self.out = self.job / "output"
+        self.inputs.mkdir(parents=True)
+        self.out.mkdir()
+        self.src = self.inputs / "source.mp4"
+
+    def manifest(self, **changes):
+        meta = {"id": "shot", "path": self.src.name, "name": "source.mp4", "role": "video", "sha256": media.sha(self.src)}
+        media.dump(self.job / "assets.json", [{**meta, **changes}])
+
+    def test_original_hash_and_exclusion(self):
+        self.src.write_bytes(b"fixture")
+        for overrides in ({"name": "IMG_4702.MOV"}, {"sha256": "0" * 64}, {"path": "../outside"}):
+            self.manifest(**overrides)
+            with self.assertRaises(ValueError):
+                media.verified_assets(self.job)
+        self.manifest()
+        self.assertEqual(media.verified_assets(self.job)["shot"]["file"], self.src)
+
+    def test_render_decodes_and_qa_uses_real_master(self):
+        subprocess.run(["ffmpeg", "-v", "error", "-threads", "1", "-f", "lavfi", "-i",
+                        "testsrc2=size=180x320:rate=30:duration=1.6", "-f", "lavfi", "-i",
+                        "sine=frequency=330:duration=1.6", "-c:v", "libx264", "-threads", "1",
+                        "-c:a", "aac", self.src], check=True)
+        self.manifest()
+        edit = {"clips": [{"assetId": "shot", "start": .1, "end": 1.3, "zoom": 1.1}], "width": 360, "height": 640}
+        rows = media.load(self.job / "assets.json")
+        rows += [{**rows[0], "id": role, "role": role, "rights": "fixture"} for role in ("music", "voice")]
+        media.dump(self.job / "assets.json", rows)
+        edit.update({"hook": {"text": "Проверка", "start": 0, "end": .6},
+                     "voice": {"assetId": "voice", "start": .1}, "music": {"assetId": "music", "start": 0}})
+        media.dump(self.job / "edit.json", edit)
+        with patch.dict("os.environ", {"STUDIO_HOOK_FONT": str(media.SHARED / "brand/fonts/Glanz.otf")}):
+            with tempfile.TemporaryDirectory(dir=self.out) as scratch:
+                rendered = media.render(self.job, self.out, Path(scratch))
+        with tempfile.TemporaryDirectory(dir=self.out) as scratch:
+            qa = media.quality(self.out, Path(scratch), None)
+        self.assertEqual(rendered["sha256"], qa["sha256"])
+        self.assertEqual(qa["asr"]["status"], "ASR_RUNTIME_MISSING")
+        self.assertEqual(qa["fps"], 30)
+        self.assertEqual(qa["transfer"], "bt709")
+        self.assertEqual(len(qa["frames"]), 3)
+        self.assertIsNotNone(qa["signals"]["meanDb"])
+
+    def test_delivery_requires_exact_approvals_and_remote_download(self):
+        master = self.out / "master.mp4"
+        master.write_bytes(b"private mock master")
+        digest = media.sha(master)
+        stamps = self.base / "approval.json"
+        config = self.base / "config.json"
+        creds = self.base / "rclone.conf"
+        creds.write_text("[archive]\ntype = drive\n")
+        media.dump(config, {"remote": "archive", "outputFolderId": "outputid", "rcloneConfig": str(creds)})
+        doc = {"sha256": digest, "cardId": "card_1", "versionId": "v2", "ownerApproved": True, "artApproved": True}
+        media.dump(stamps, doc)
+        with self.assertRaisesRegex(ValueError, "Approval"):
+            deliver(self.job, stamps, config)
+        media.dump(stamps, {**doc, "editorApproved": True})
+        objects = {}
+        def fake_drive(args, timeout):
+            if "lsjson" in args:
+                return json.dumps([{"ID": "driveid", "Name": n, "Size": len(b)} for n, b in objects.items()])
+            a, b = args[-2:]
+            if isinstance(a, Path):
+                objects[b.split(":", 1)[1]] = a.read_bytes()
+            else:
+                Path(b).write_bytes(objects[a.split(":", 1)[1]])
+            return ""
+        with patch("delivery.run", side_effect=fake_drive):
+            first = deliver(self.job, stamps, config)
+            second = deliver(self.job, stamps, config)
+            self.assertEqual(first, second)
+            self.assertTrue(first["downloadVerified"])
+            objects[first["fileName"]] = b"x" * master.stat().st_size
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                deliver(self.job, stamps, config)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -30,6 +30,7 @@ export function GlowButton({
   return (
     <motion.button
       type={type}
+      tabIndex={disabled ? -1 : 0}
       disabled={disabled}
       whileHover={disabled || reduceMotion ? undefined : { scale: 1.02 }}
       whileTap={disabled || reduceMotion ? undefined : { scale: 0.97 }}
@@ -57,23 +58,21 @@ export function GlowButton({
         aria-hidden
         className="pointer-events-none absolute -inset-2 rounded-xl bg-[radial-gradient(ellipse_at_center,rgba(37,99,235,0.38),rgba(212,163,89,0.14)_48%,transparent_72%)] opacity-80 blur-md"
       />
-      {!reduceMotion ? (
-        <motion.span
+      <motion.span
           aria-hidden
-          className="pointer-events-none absolute inset-y-0 w-1/3 skew-x-12 bg-gradient-to-r from-transparent via-white/22 to-transparent"
+          className="motion-reduce:hidden pointer-events-none absolute inset-y-0 w-1/3 skew-x-12 bg-gradient-to-r from-transparent via-white/22 to-transparent"
           initial={false}
           animate={
-            hovered
+            hovered && !reduceMotion
               ? { x: ["-140%", "280%"], opacity: [0, 1, 0] }
               : { x: "-140%", opacity: 0 }
           }
           transition={
-            hovered
+            hovered && !reduceMotion
               ? { duration: 0.7, ease: "easeOut" }
               : { duration: 0.15 }
           }
-        />
-      ) : null}
+      />
       <span className="relative z-[1]">{children}</span>
     </motion.button>
   );

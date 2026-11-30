@@ -1,0 +1,236 @@
+import { spawn } from "node:child_process";
+import { constants, type ReadStream } from "node:fs";
+import { open, realpath } from "node:fs/promises";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { z } from "zod";
+import { getWorkspaceAuth, issueSession, readWorkspaceJson, requireWorkspaceMutation, requireWorkspaceOrigin, revokeSession, type OwnerSessionStore, SESSION_COOKIE } from "@/lib/growth-center/workspace-auth";
+import { WorkspaceError } from "@/lib/growth-center/workspace-store";
+
+export const CHUNK = 768 * 1024;
+const slug = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const noStore = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
+const supported = ["video/mp4", "video/quicktime", "video/webm", "video/x-matroska", "video/x-msvideo", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a", "audio/ogg", "audio/webm", "audio/flac", "audio/aac", "image/png", "application/octet-stream"] as const;
+const fileLabel = z.string().trim().min(1).max(200).regex(/^[^/\\\x00-\x1f\x7f]+$/);
+const note = z.string().max(12000);
+const links = z.array(z.object({ url: z.string().max(2000).refine(value => {
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" && !u.username && !u.password && !u.port &&
+      /(^|\.)(instagram\.com|tiktok\.com|youtube\.com|youtu\.be)$/.test(u.hostname);
+  } catch { return false; }
+}), comment: note.default("") }).strict()).max(32);
+const card = z.object({ title: z.string().trim().min(1).max(240), brief: note.default(""), links: links.default([]) }).strict();
+const upload = z.object({
+  name: fileLabel, size: z.number().int().min(1).max(8 * 1024 ** 3), mime: z.enum(supported),
+  role: z.enum(["reference", "footage", "voice", "music", "background"]), comment: note.default(""), rights: z.string().max(2000).optional(),
+}).strict();
+const job = z.object({ type: z.string().regex(slug), notes: note.default(""), requestId: z.string().uuid() }).strict();
+const command = z.object({
+  action: z.enum(["cancel", "retry", "approveScript", "approveFinal"]), requestId: z.string().uuid(), notes: note.default(""),
+}).strict();
+const action = z.union([command, z.object({
+  action: z.literal("confirmPlayback"), requestId: z.string().uuid(), renderJobId: z.string().uuid(), masterSha256: z.string().regex(/^[0-9a-f]{64}$/),
+  artAccepted: z.literal(true), editorAccepted: z.literal(true), notes: note.default(""),
+}).strict()]);
+const sessionStore: OwnerSessionStore = {
+  async findSession(id) { const result = await store("findSession", { id }); return result.session as Awaited<ReturnType<OwnerSessionStore["findSession"]>>; },
+  async addSession(session) { await store("addSession", { session }); },
+  async revokeSession(id) { await store("revokeSession", { id }); },
+};
+const studioEnv = () => ({
+  NODE_ENV: process.env.NODE_ENV, OWNER_LOGIN_SCOPE: "studio", GROWTH_ADMIN_SECRET: process.env.STUDIO_ADMIN_SECRET ?? process.env.GROWTH_ADMIN_SECRET,
+  GROWTH_ALLOWED_ORIGIN: process.env.STUDIO_ALLOWED_ORIGIN ?? process.env.GROWTH_ALLOWED_ORIGIN,
+});
+function authRequest(request: Request) {
+  const headers = new Headers(request.headers);
+  const cookie = (headers.get("cookie") || "").split(";").map(s => s.trim()).find(s => s.startsWith("studio_production_session="));
+  headers.set("cookie", cookie ? cookie.replace("studio_production_session=", SESSION_COOKIE + "=") : "");
+  return new Request(request.url, { headers });
+}
+function fail(code: string, status: number): never { throw new WorkspaceError(code, status); }
+function json(data: unknown, extra: HeadersInit = {}) { return Response.json(data, { headers: { ...noStore, ...extra } }); }
+async function body<T>(request: Request, schema: z.ZodType<T>) {
+  const result = schema.safeParse(await readWorkspaceJson(request));
+  if (!result.success) fail("invalid_parameters", 422);
+  return result.data;
+}
+const messages: Record<string, string> = {
+  authentication_required: "Войдите как владелец Студии.", invalid_credentials: "Ключ владельца не принят.",
+  workspace_auth_not_configured: "Не настроен вход владельца на сервере.", csrf_forbidden: "Обновите сессию владельца.",
+  invalid_parameters: "Проверьте поля карточки или файла.", limit_reached: "Недостаточно свободного места или достигнут лимит Студии.",
+  offset_conflict: "Позиция загрузки изменилась. Продолжите с подтверждённого байта.", invalid_media: "Файл не распознан как поддерживаемое видео или аудио.",
+  probe_unavailable: "ffprobe на сервере недоступен.", job_not_ready: "Сначала завершите предыдущий этап и согласование.",
+  music_rights_required: "Укажите разрешение на использование музыки.",
+  engine_unavailable: "Для этого этапа монтажный движок ещё не подключён.", job_already_active: "У карточки уже есть активное задание.",
+  master_not_approved: "Скачивание мастера откроется после утверждения проверенной версии.",
+  not_found: "Запись не найдена.", id_conflict: "Этот идентификатор уже используется.", studio_unavailable: "Сервер Студии временно недоступен.",
+};
+export async function handleStudio(request: Request, parts: string[]) {
+  try {
+    if (parts.length === 1 && parts[0] === "session") return await session(request);
+    if (request.method === "GET" || request.method === "HEAD") {
+      const auth = await getWorkspaceAuth(authRequest(request), studioEnv(), sessionStore);
+      if (!auth.authenticated) fail(auth.configured ? "authentication_required" : "workspace_auth_not_configured", auth.configured ? 401 : 503);
+    } else { await requireWorkspaceMutation(authRequest(request), studioEnv(), sessionStore); }
+    return await dispatch(request, parts);
+  } catch (error) {
+    const code = error instanceof WorkspaceError ? error.code : "studio_unavailable";
+    return Response.json({ error: code, message: messages[code] || "Операция Студии не выполнена." },
+      { status: error instanceof WorkspaceError ? error.status : 503, headers: noStore });
+  }
+}
+const cookieScope = (cookie: string) => cookie.replace(SESSION_COOKIE + "=", "studio_production_session=").replace("Path=/api/growth-workspace", "Path=/api/studio-production");
+async function session(request: Request) {
+  if (request.method === "GET") {
+    const { authenticated, configured, csrfToken } = await getWorkspaceAuth(authRequest(request), studioEnv(), sessionStore);
+    return json({ authenticated, configured, csrfToken });
+  }
+  if (request.method === "POST") {
+    requireWorkspaceOrigin(request, studioEnv());
+    const { secret } = await body(request, z.object({ secret: z.string().min(1).max(1024) }).strict());
+    const result = await issueSession(authRequest(request), secret, studioEnv(), sessionStore);
+    return json({ authenticated: true, csrfToken: result.csrfToken }, { "Set-Cookie": cookieScope(result.cookie) });
+  }
+  if (request.method === "DELETE") return json({ authenticated: false }, { "Set-Cookie": cookieScope(await revokeSession(authRequest(request), studioEnv(), sessionStore)) });
+  fail("not_found", 404);
+}
+
+const root = () => path.resolve(process.env.STUDIO_PRODUCTION_ROOT || "/var/lib/vernatun-content");
+async function store(op: string, params: Record<string, unknown> = {}) {
+  return new Promise<Record<string, unknown>>((resolve, reject) => {
+    // Explicit child environment excludes app credentials. Only this trusted script can be launched.
+    const child = spawn("python3", [path.join(process.cwd(), "scripts/studio-production-store.py")], {
+      env: { NODE_ENV: process.env.NODE_ENV, PATH: process.env.PATH, STUDIO_PRODUCTION_ROOT: root(), STUDIO_REPO_ROOT: process.env.STUDIO_REPO_ROOT || path.resolve(".."),
+        STUDIO_QUOTA_BYTES: process.env.STUDIO_QUOTA_BYTES, STUDIO_MIN_FREE_BYTES: process.env.STUDIO_MIN_FREE_BYTES },
+      stdio: ["pipe", "pipe", "ignore"], timeout: op === "append" || op === "uploadStatus" ? 900000 : 180000,
+    });
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    child.stdout.on("data", (chunk: Buffer) => {
+      bytes += chunk.length;
+      if (bytes > 6 * 1024 ** 2) child.kill();
+      else chunks.push(chunk);
+    });
+    child.on("error", reject);
+    child.stdin.on("error", () => { /* exit handles subprocess failure */ });
+    child.on("close", status => {
+      try {
+        if (status !== 0) throw new Error("storage");
+        const result = JSON.parse(Buffer.concat(chunks).toString());
+        if (result.error) throw new WorkspaceError(result.error, result.status);
+        resolve(result);
+      } catch (error) { reject(error); }
+    });
+    child.stdin.end(JSON.stringify({ op, ...params }));
+  });
+}
+async function chunkBody(req: Request) {
+  const size = Number(req.headers.get("Content-Length"));
+  if (size > CHUNK) fail("body_too_large", 413);
+  const reader = req.body?.getReader();
+  if (!reader) fail("invalid_parameters", 422);
+  let total = 0;
+  const chunks: Uint8Array[] = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > CHUNK) { await reader.cancel(); fail("body_too_large", 413); }
+    chunks.push(value);
+  }
+  if (!total) fail("invalid_parameters", 422);
+  return Buffer.concat(chunks).toString("base64");
+}
+
+async function dispatch(req: Request, p: string[]) {
+  const method = req.method;
+  if (p.length === 1 && p[0] === "catalog" && method === "GET") return json(await store("catalog"));
+  if (p[0] !== "cards") fail("not_found", 404);
+  if (p.length === 1) {
+    if (method === "GET") return json(await store("cards", { format: new URL(req.url).searchParams.get("format") || "" }));
+    if (method === "POST") return json(await store("create", await body(req, card.extend({
+      id: z.string().regex(slug).optional(), format: z.string().regex(slug).default("custom-reels"),
+    }))));
+  }
+  if (!slug.test(p[1] || "")) fail("not_found", 404);
+  const cardId = p[1];
+  if (p.length === 2) {
+    if (method === "GET") return json(await store("card", { cardId }));
+    if (method === "PATCH") return json(await store("update", { cardId, fields: await body(req, card.partial()) }));
+  }
+  if (p[2] === "uploads" && p.length === 3 && method === "POST") return json(await store("upload", { cardId, ...await body(req, upload) }));
+  const id = p[3];
+  if (p[2] === "uploads" && p.length === 4 && uuid.test(id)) {
+    if (method === "GET") return json(await store("uploadStatus", { cardId, id }));
+    if (method === "PATCH") {
+      const offset = req.headers.get("Upload-Offset") || "";
+      if (!/^\d{1,11}$/.test(offset)) fail("invalid_parameters", 422);
+      return json(await store("append", { cardId, id, offset: Number(offset), bytes: await chunkBody(req) }));
+    }
+  }
+  if (p[2] === "jobs" && method === "POST") {
+    if (p.length === 3) return json(await store("job", { cardId, ...await body(req, job) }));
+    if (p.length === 4 && uuid.test(id)) return json(await store("action", { cardId, id, ...await body(req, action) }));
+  }
+  if (["GET", "HEAD"].includes(method) && uuid.test(id || "")) {
+    const isAsset = p[2] === "assets" && p.length === 4;
+    const isArtifact = p[2] === "jobs" && p[4] === "artifacts" && p.length === 6 && fileLabel.safeParse(p[5]).success;
+    if (isAsset || isArtifact) {
+      const info = await store("file", { cardId, id, name: isAsset ? null : p[5], download: new URL(req.url).searchParams.has("download") });
+      return sendFile(req, info);
+    }
+  }
+  fail("not_found", 404);
+}
+
+async function sendFile(req: Request, info: Record<string, unknown>) {
+  const target = path.resolve(root(), String(info.relative));
+  const base = await realpath(root());
+  if (!target.startsWith(base + path.sep) || await realpath(target) !== target) fail("not_found", 404);
+  const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  let stream: ReadStream | undefined;
+  try {
+    const st = await file.stat();
+    if (!st.isFile() || st.nlink !== 1 || await realpath("/proc/self/fd/" + file.fd) !== target) fail("not_found", 404);
+    const size = st.size;
+    let start = 0, end = size - 1;
+    const range = req.headers.get("Range");
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (!match || !(match[1] || match[2])) return new Response(null, { status: 416, headers: { ...noStore, "Content-Range": "bytes */" + size } });
+      if (match[1]) { start = Number(match[1]); end = match[2] ? Math.min(end, Number(match[2])) : end; }
+      else start = Math.max(0, size - Number(match[2]));
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start < 0)
+        return new Response(null, { status: 416, headers: { ...noStore, "Content-Range": "bytes */" + size } });
+    }
+    const mime = String(info.mime);
+    const inline = (/^(video|audio)\/[a-z0-9.+-]+$/.test(mime) || mime === "image/png") && !new URL(req.url).searchParams.has("download");
+    const encoded = encodeURIComponent(String(info.name)).replace(/['()*]/g, c => "%" + c.charCodeAt(0).toString(16));
+    const headers: Record<string, string> = {
+      ...noStore, "Content-Type": inline ? mime : "application/octet-stream", "Content-Length": String(end - start + 1),
+      "Accept-Ranges": "bytes", "Cross-Origin-Resource-Policy": "same-origin", "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Content-Disposition": (inline ? "inline" : "attachment") + "; filename*=UTF-8''" + encoded,
+    };
+    if (range) headers["Content-Range"] = "bytes " + start + "-" + end + "/" + size;
+    if (req.method !== "HEAD" && size) stream = file.createReadStream({ start, end, autoClose: true });
+    return new Response(stream ? Readable.toWeb(stream) as ReadableStream : null, { status: range ? 206 : 200, headers });
+  } finally { if (!stream) await file.close(); }
+}
+
+let scheduler: ReturnType<typeof setInterval> | undefined;
+export function startProductionScheduler() {
+  if (scheduler || !process.env.STUDIO_PRODUCTION_ROOT) return;
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try { await store("pump"); }
+    catch { console.warn("Очередь Студии временно недоступна."); }
+    finally { running = false; }
+  };
+  void tick();
+  scheduler = setInterval(() => { void tick(); }, 10000);
+  scheduler.unref();
+}

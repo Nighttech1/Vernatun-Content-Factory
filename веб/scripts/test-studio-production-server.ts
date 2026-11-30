@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { handleStudio } from "../lib/studio-production/server";
+import type { ProductionCard, ProductionJob } from "../lib/studio-production/server-contract";
+
+async function test() {
+  const root = await mkdtemp(path.join(os.tmpdir(), "vernatun-studio-"));
+  const origin = "http://localhost:3100";
+  Object.assign(process.env, {
+    STUDIO_PRODUCTION_ROOT: root, STUDIO_REPO_ROOT: path.resolve(".."), STUDIO_MIN_FREE_BYTES: "0",
+    STUDIO_ADMIN_SECRET: "studio-" + randomUUID(), STUDIO_ALLOWED_ORIGIN: origin,
+  });
+  delete process.env.GROWTH_ADMIN_SECRET;
+  let cookie = "", csrf = "";
+  async function req(method: string, endpoint: string, input?: unknown, headers: Record<string, string> = {}) {
+    const parts = endpoint.split("?")[0].split("/");
+    const raw = input instanceof Uint8Array;
+    const body = raw ? new Uint8Array(input).buffer : input ? JSON.stringify(input) : undefined;
+    return handleStudio(new Request(origin + "/api/studio-production/" + endpoint, { method,
+      headers: { Origin: origin, "Content-Type": raw ? "application/octet-stream" : "application/json", Cookie: cookie, "X-Growth-CSRF": csrf, ...headers }, body,
+    }), parts.map(decodeURIComponent));
+  }
+  async function ok(method: string, ep: string, body?: unknown) {
+    const res = await req(method, ep, body);
+    const data = await res.json();
+    assert.equal(res.status, 200, ep + " " + JSON.stringify(data).slice(0,250));
+    return data;
+  }
+  const base = "cards/test-reel";
+  async function detail(): Promise<ProductionCard> { return ok("GET", base); }
+  const mutate = (job: ProductionJob, action: string, extra: object = {}) => ok("POST",base + "/jobs/" + job.id, { action, requestId:randomUUID(),...extra });
+  async function terminal(j: ProductionJob, result: Record<string, unknown> = {}, artifacts: {name:string;mimeType:string}[] = []) {
+    await mkdir(path.join(root,"results"),{recursive:true});
+    await writeFile(path.join(root,"results",j.id + ".json"), JSON.stringify({jobId:j.id,cardId:"test-reel",type:j.type,status:"succeeded",result:{data:result},artifacts}));
+  }
+  try {
+    assert.equal((await req("GET","cards")).status,401);
+    assert.equal((await ok("GET","session")).configured,true);
+    const login = await req("POST","session",{secret:process.env.STUDIO_ADMIN_SECRET});
+    assert.equal(login.status,200);
+    cookie = login.headers.get("Set-Cookie")!.split(";")[0];
+    csrf = (await login.json()).csrfToken;
+    assert(cookie.startsWith("studio_production_session="));
+    assert.equal((await ok("GET","session")).authenticated,true);
+    assert.equal((await req("POST","cards", {title:"x"}, {"X-Growth-CSRF":"x"})).status,403);
+    assert.equal((await req("POST","cards",{title:"x"},{Origin:"https://elsewhere.test"})).status,403);
+    assert.equal((await req("POST","cards",{title:"x",id:"../escape"})).status,422);
+    await ok("POST","cards",{id:"test-reel",title:"Сценарий"});
+    await ok("POST","cards",{id:"test-reel",title:"Сценарий"});
+    assert.equal((await req("POST","cards",{id:"test-reel",title:"Другой заголовок"})).status,409);
+    assert.equal((await ok("GET","cards?format=custom-reels")).cards.length,1);
+    assert.equal((await req("PATCH",base,{links:[{url:"https://instagram.com.not-allowed.example/abc"}]})).status,422);
+    const wav = Buffer.alloc(44 + 48000);
+    wav.write("RIFF"); wav.writeUInt32LE(wav.length-8,4); wav.write("WAVEfmt ",8);
+    wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(24000,24);
+    wav.writeUInt32LE(48000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write("data",36);wav.writeUInt32LE(wav.length-44,40);
+    const meta = {name:"voice.wav",size:wav.length,mime:"audio/wav",role:"voice"};
+    assert.equal((await req("POST",base+"/uploads",{...meta,role:"music"})).status,422);
+    const upload = await ok("POST",base+"/uploads",meta);
+    const u = base + "/uploads/" + upload.id;
+    assert.equal((await req("PATCH",u,wav.subarray(0,10),{"Upload-Offset":"7"})).status,409);
+    assert.equal((await req("PATCH",u,wav.subarray(0,256),{"Upload-Offset":"0"})).status,200);
+    assert.equal((await req("PATCH",u,wav.subarray(0,256),{"Upload-Offset":"0"})).status,200);
+    assert.equal((await ok("GET",u)).offset,256);
+    assert.equal((await req("PATCH",u,wav.subarray(256),{"Upload-Offset":"256"})).status,200);
+    const uploaded = await ok("GET",u);
+    assert.equal(uploaded.asset.sha256,createHash("sha256").update(wav).digest("hex"));
+    assert.equal(uploaded.asset.metadata.audioCodec,"pcm_s16le");
+    assert.equal(uploaded.asset.metadata.duration,1);
+    process.env.STUDIO_QUOTA_BYTES = "60000";
+    assert.equal((await req("POST",base+"/uploads",meta)).status,507);
+    delete process.env.STUDIO_QUOTA_BYTES;
+    const a = base+"/assets/"+upload.id;
+    const range = await req("GET",a,undefined,{Range:"bytes=0-3"});
+    assert.equal(range.status,206); assert.equal(await range.text(),"RIFF");
+    assert.equal((await req("HEAD",a)).headers.get("Content-Length"),String(wav.length));
+    assert.equal((await req("GET",a,undefined,{Range:"bytes=999999999-"})).status,416);
+    const wrong = await ok("POST",base+"/uploads",{...meta,size:3});
+    assert.equal((await req("PATCH",base+"/uploads/"+wrong.id,new Uint8Array([1,2,3]),{"Upload-Offset":"0"})).status,422);
+    assert.equal((await ok("GET",base)).assets.length,1);
+
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XkXcAAAAASUVORK5CYII=", "base64");
+    const bg = await ok("POST",base+"/uploads",{name:"фон.png",size:png.length,mime:"image/png",role:"background"});
+    assert.equal((await req("PATCH",base+"/uploads/"+bg.id,png,{"Upload-Offset":"0"})).status,200);
+    const bgReady = await ok("GET",base+"/uploads/"+bg.id);
+    assert.equal(bgReady.asset.metadata.width,1);
+    assert.equal(bgReady.asset.mime,"image/png");
+    assert.equal((await req("HEAD",base+"/assets/"+bg.id)).headers.get("Content-Type"),"image/png");
+
+    const command = {type:"full",requestId:randomUUID()};
+    const ids = await Promise.all([ok("POST",base+"/jobs",command),ok("POST",base+"/jobs",command)]);
+    assert.equal(ids[0].id,ids[1].id);
+    let card = await detail();
+    assert.equal(card.jobs.filter(j=>j.type==="reel_script").length,1);
+    const sha = createHash("sha256").update("preview").digest("hex");
+    let render: ProductionJob | undefined;
+    for (const kind of ["reel_script","reel_storyboard","reel_transcription","reel_rough_cut","reel_motion","reel_render","reel_art_review"]) {
+      const current = card.jobs.find(j=>j.type === kind)!;
+      assert(current,kind);
+      const queued = JSON.parse(await readFile(path.join(root,"queue",current.id+".json"),"utf8"));
+      assert.equal(queued.context.formatId,"custom-reels");
+      if (kind==="reel_render") {
+        render = current;
+        await mkdir(path.join(root,"jobs",current.id,"output"),{recursive:true});
+        await writeFile(path.join(root,"jobs",current.id,"output","master.mp4"),"preview");
+        await terminal(current,{masterSha256:sha},[{name:"master.mp4",mimeType:"video/mp4"}]);
+      } else if (kind==="reel_art_review") {
+        const review = {masterSha256:sha,renderJobId:render!.id,requiresPlayback:true,modelArtVerdict:"ACCEPT",modelEditorVerdict:"ACCEPT",artVerdict:"BLOCKED",editorVerdict:"BLOCKED",findings:[]};
+        await terminal(current,review);
+        const endpoint=base+"/jobs/"+current.id;
+        assert.equal((await req("POST",endpoint,{action:"approveFinal",requestId:randomUUID()})).status,409);
+        const fileUrl=base+"/jobs/"+render!.id+"/artifacts/master.mp4";
+        assert.equal((await req("GET",fileUrl+"?download=1")).status,403);
+        assert.equal(await (await req("GET",fileUrl)).text(),"preview");
+        assert.equal((await req("POST",endpoint,{action:"confirmPlayback",requestId:randomUUID(),renderJobId:render!.id,masterSha256:"0".repeat(64),artAccepted:true,editorAccepted:true})).status,409);
+        await mutate(current,"confirmPlayback",{renderJobId:render!.id,masterSha256:sha,artAccepted:true,editorAccepted:true});
+        assert.equal((await req("GET",fileUrl+"?download=1")).status,403);
+        await mutate(current,"approveFinal");
+        assert.match((await req("HEAD",fileUrl+"?download=1")).headers.get("Content-Disposition")! ,/^attachment/);
+      } else await terminal(current);
+      if (["reel_script","reel_storyboard"].includes(kind)) {
+        assert.equal((await detail()).jobs.find(j=>j.type==="full")?.status,"waiting_approval");
+        await mutate(current,"approveScript");
+      }
+      card = await detail();
+    }
+    const delivery = card.jobs.find(j=>j.type==="reel_delivery")!;
+    assert(delivery);
+    const snapshot=JSON.parse(await readFile(path.join(root,"queue",delivery.id+".json"),"utf8"));
+    assert.equal(snapshot.context.playbackApproval.masterSha256,sha);
+    assert.equal(snapshot.context.approvedRenderJobId,render!.id);
+    await terminal(delivery);
+    assert.equal((await detail()).jobs.find(j=>j.type==="full")!.status,"succeeded");
+    const another = await ok("POST",base+"/jobs",{type:"reel_reference_analysis",requestId:randomUUID()});
+    const attempt = (await detail()).jobs.find(j=>j.id===another.id)!;
+    await mutate(attempt,"cancel");
+    assert.equal(JSON.parse(await readFile(path.join(root,"cancel",attempt.id+".json"),"utf8")).jobId,attempt.id);
+    await mkdir(path.join(root,"failed"),{recursive:true});
+    await writeFile(path.join(root,"failed",attempt.id+".json"),JSON.stringify({jobId:attempt.id,cardId:"test-reel",type:attempt.type,status:"cancelled"}));
+    const replacement = await mutate(attempt,"retry"); assert.notEqual(replacement.id,attempt.id);
+    const masterPath = path.join(root,"jobs",render!.id,"output","master.mp4");
+    await rm(masterPath); await symlink("/etc/hosts",masterPath);
+    assert.equal((await req("GET",base+"/jobs/"+render!.id+"/artifacts/master.mp4")).status,404);
+    await ok("DELETE","session");
+    assert.equal((await req("GET",a)).status,401);
+    console.log("Studio server passed: private owner, resumable originals, SHA/ffprobe/ranges, queue replay, approvals, full production, cancel/retry, download gate.");
+  } finally { await rm(root,{recursive:true,force:true}); }
+}
+test().catch(error=>{console.error(error); process.exitCode=1;});

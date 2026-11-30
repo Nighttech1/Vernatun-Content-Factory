@@ -1,0 +1,695 @@
+"""Authenticated Node routes invoke this local store using JSON on stdin."""
+import base64
+import contextlib
+import datetime as dt
+import fcntl
+import hashlib
+import json
+import math
+import mimetypes
+import os
+from pathlib import Path
+import re
+import resource
+import shutil
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import quote
+from uuid import uuid4
+
+ROOT = Path(os.environ.get("STUDIO_PRODUCTION_ROOT", "/var/lib/vernatun-content")).resolve()
+REPO = Path(os.environ.get("STUDIO_REPO_ROOT", Path.cwd().parent))
+CHUNK = 768 * 1024
+QUOTA = int(os.getenv("STUDIO_QUOTA_BYTES") or 100 * 1024 ** 3)
+RESERVE = int(os.getenv("STUDIO_MIN_FREE_BYTES") or 1024 ** 3)
+TERMINAL = {"failed", "cancelled", "waiting_material", "succeeded"}
+SAFE_NAME = re.compile(r"^[\w .()-]{1,120}$", re.ASCII)
+HASH = re.compile(r"^[0-9a-f]{64}$")
+
+
+class Problem(Exception):
+    def __init__(self, code, status):
+        self.code, self.status = code, status
+
+
+def require(value, code="job_not_ready", status=409):
+    if not value:
+        raise Problem(code, status)
+
+
+def stamp():
+    return dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def encoded(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def catalog():
+    with (REPO / "shared/studio-production/catalog.json").open() as file:
+        return json.load(file)
+
+
+def format_spec(value):
+    for entry in catalog()["formats"]:
+        if value == entry["id"] or value in entry.get("moduleIds", []):
+            return entry
+    raise Problem("invalid_format", 422)
+
+
+def db_open():
+    private = ROOT / "web"
+    private.mkdir(mode=0o700, parents=True, exist_ok=True)
+    db = sqlite3.connect(private / "studio.sqlite3", timeout=20)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA journal_mode=WAL")
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, token TEXT NOT NULL, expires TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS playback(review TEXT PRIMARY KEY, render TEXT NOT NULL, sha TEXT NOT NULL, recorded TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, format TEXT NOT NULL, title TEXT NOT NULL, brief TEXT NOT NULL, links TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, card TEXT NOT NULL, info TEXT NOT NULL, size INTEGER NOT NULL, uploaded INTEGER NOT NULL DEFAULT 0, digest TEXT, metadata TEXT, touched REAL NOT NULL);
+    CREATE INDEX IF NOT EXISTS assets_card ON assets(card);
+    CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,card TEXT NOT NULL,type TEXT NOT NULL, notes TEXT NOT NULL, created TEXT NOT NULL, payload TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0, parent TEXT, state TEXT);
+    CREATE INDEX IF NOT EXISTS jobs_card ON jobs(card,created);
+    CREATE TABLE IF NOT EXISTS requests(card TEXT NOT NULL,id TEXT NOT NULL,signature TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(card,id));
+    """)
+    return db
+
+
+def directory(path):
+    if path == ROOT:
+        return
+    directory(path.parent)
+    path.mkdir(mode=0o2750 if path.is_relative_to(ROOT / "cards") else 0o2770, exist_ok=True)
+    require(not path.is_symlink() and path.is_dir(), "studio_unavailable", 503)
+
+
+def atomic_json(path, obj):
+    directory(path.parent)
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".tmp-", delete=False) as f:
+        try:
+            os.fchmod(f.fileno(), 0o640)
+            f.write(encoded(obj).encode())
+            f.flush()
+            os.fsync(f.fileno())
+        except BaseException:
+            Path(f.name).unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(f.name, path)
+        fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    finally:
+        Path(f.name).unlink(missing_ok=True)
+
+
+def regular_json(path):
+    if not path.exists():
+        return None
+    require(path.resolve() == path, "invalid_worker_result", 503)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as file:
+        s = os.fstat(fd)
+        require(stat.S_ISREG(s.st_mode) and s.st_size <= 256 * 1024, "invalid_worker_result", 503)
+        data = json.load(file)
+        require(isinstance(data, dict), "invalid_worker_result", 503)
+        return data
+
+
+def card_row(db, id):
+    row = db.execute("SELECT * FROM cards WHERE id=?", (id,)).fetchone()
+    require(row, "not_found", 404)
+    return row
+
+
+def row_by_id(db, table, card_id, id):
+    row = db.execute(f"SELECT * FROM {table} WHERE card=? AND id=?", (card_id, id)).fetchone()
+    require(row, "not_found", 404)
+    return row
+
+
+def asset_dir(card, id):
+    return ROOT / "cards" / card / "assets" / id
+
+
+def asset_view(row):
+    info = json.loads(row["info"])
+    return {**info, "id": row["id"], "size": row["size"], "sha256": row["digest"], "metadata": json.loads(row["metadata"] or "{}"),
+            "url": f'/api/studio-production/cards/{row["card"]}/assets/{row["id"]}'}
+
+
+def upload_view(row):
+    info = json.loads(row["info"])
+    return {**info, "id": row["id"], "size": row["size"], "offset": row["uploaded"], "complete": bool(row["digest"]),
+            "chunkSize": CHUNK, **({"asset": asset_view(row)} if row["digest"] else {})}
+
+
+def probe_limits():
+    resource.setrlimit(resource.RLIMIT_CPU, (35, 35))
+    resource.setrlimit(resource.RLIMIT_AS, (768 * 1024 ** 2, 768 * 1024 ** 2))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+
+
+def probe(file, role):
+    # No manifests or network protocols. MOV external data references stay disabled.
+    formats = "png_pipe" if role == "background" else "mov,matroska,webm,avi,wav,mp3,ogg,flac,aac"
+    args = ["ffprobe", "-v", "error", "-max_streams", "64", "-format_whitelist", formats, "-protocol_whitelist", "file",
+            "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height,avg_frame_rate", "-of", "json", str(file)]
+    try:
+        proc = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=40, preexec_fn=probe_limits)
+    except FileNotFoundError:
+        raise Problem("probe_unavailable", 503)
+    except subprocess.TimeoutExpired:
+        raise Problem("invalid_media", 422)
+    require(proc.returncode == 0 and len(proc.stdout) <= 512 * 1024, "invalid_media", 422)
+    doc = json.loads(proc.stdout)
+    formats = set(doc.get("format", {}).get("format_name", "").split(","))
+    streams = doc.get("streams", [])
+    video = next((s for s in streams if s.get("codec_type") == "video"), {})
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
+    require(video or audio, "invalid_media", 422)
+    metadata = {}
+    try:
+        duration = float(doc["format"]["duration"])
+        if math.isfinite(duration) and duration >= 0:
+            metadata["duration"] = duration
+    except (ValueError, KeyError, TypeError):
+        pass
+    if role == "background":
+        # PNG-only, with a bounded pixel count for subsequent composition.
+        require("png_pipe" in formats and video.get("codec_name") == "png" and
+                0 < video.get("width",0) * video.get("height",0) <= 50_000_000, "invalid_media", 422)
+        return {"width":video["width"],"height":video["height"]}, "image/png"
+    if video:
+        metadata.update(videoCodec=video["codec_name"], width=video["width"], height=video["height"])
+        num, _, den = video.get("avg_frame_rate", "0/0").partition("/")
+        if den.isdigit() and num.isdigit() and int(den):
+            metadata["fps"] = round(int(num) / int(den), 4)
+    if audio:
+        metadata["audioCodec"] = audio["codec_name"]
+    mime = ("video/mp4" if video else "audio/mp4") if "mov" in formats else {
+        "wav": "audio/wav", "mp3": "audio/mpeg", "ogg": "audio/ogg", "flac": "audio/flac", "aac": "audio/aac",
+        "avi": "video/x-msvideo", "matroska": "video/webm" if video else "audio/webm"
+    }.get(next((name for name in ("wav","mp3","ogg","flac","aac","avi","matroska") if name in formats), ""), "application/octet-stream")
+    return metadata, mime
+
+
+def create_upload(db, c, p):
+    size = p["size"]
+    require(0 < size <= 8 * 1024 ** 3, "invalid_parameters", 422)
+    abandoned = db.execute("SELECT * FROM assets WHERE digest IS NULL AND touched<?", (time.time() - 7 * 86400,)).fetchall()
+    for row in abandoned:
+        # A live append holds a file lock. Never erase an original or a complete validated upload.
+        lock = asset_dir(row["card"], row["id"]) / ".upload.lock"
+        if lock.exists():
+            with lock.open("a") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                (lock.parent / "partial").unlink(missing_ok=True)
+                if (lock.parent / "original").exists():
+                    continue
+        db.execute("DELETE FROM assets WHERE id=? AND digest IS NULL", (row["id"],))
+    total, pending = db.execute("SELECT COALESCE(SUM(size),0),COALESCE(SUM(size-uploaded),0) FROM assets").fetchone()
+    require(total + size <= QUOTA and shutil.disk_usage(ROOT).free >= pending + size + RESERVE, "limit_reached", 507)
+    require(db.execute("SELECT COUNT(*) FROM assets WHERE card=?", (c["id"],)).fetchone()[0] < 256, "limit_reached", 409)
+    id = str(uuid4())
+    info = {k: p[k] for k in ("name", "mime", "role", "comment", "rights") if k in p}
+    if info["role"] == "background":
+        require(info["mime"] in {"image/png","application/octet-stream"} and size <= 128*1024**2, "invalid_media", 422)
+    require(info["role"] != "music" or str(info.get("rights", "")).strip(), "music_rights_required", 422)
+    directory(asset_dir(c["id"], id))
+    db.execute("INSERT INTO assets(id,card,info,size,touched) VALUES(?,?,?,?,?)", (id, c["id"], encoded(info), size, time.time()))
+    return upload_view(row_by_id(db, "assets", c["id"], id))
+
+
+def update_file(db, card, id, p):
+    row = row_by_id(db, "assets", card, id)
+    folder = asset_dir(card, id)
+    require(folder.resolve() == folder, "not_found", 404)
+    with (folder / ".upload.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        row = row_by_id(db, "assets", card, id)
+        size = row["size"]
+        original, partial = folder / "original", folder / "partial"
+        if row["digest"]:
+            if p["op"] == "append":
+                data = base64.b64decode(p["bytes"], validate=True)
+                require(0 < len(data) <= CHUNK and 0 <= p["offset"] <= size - len(data), "offset_conflict", 409)
+                with original.open("rb") as f:
+                    f.seek(p["offset"])
+                    require(f.read(len(data)) == data, "offset_conflict", 409)
+            return upload_view(row)
+        if p["op"] == "append":
+            data = base64.b64decode(p["bytes"], validate=True)
+            offset = p["offset"]
+            require(0 < len(data) <= CHUNK and offset >= 0 and offset + len(data) <= size, "invalid_parameters", 422)
+            if offset != row["uploaded"]:
+                # An ACK may be lost: replay only identical already-committed bytes.
+                require(offset + len(data) <= row["uploaded"], "offset_conflict", 409)
+                with (original if original.exists() else partial).open("rb") as f:
+                    f.seek(offset)
+                    require(f.read(len(data)) == data, "offset_conflict", 409)
+            else:
+                with os.fdopen(os.open(partial, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o640), "r+b") as f:
+                    f.seek(offset)
+                    f.write(data)
+                    f.truncate()
+                    f.flush()
+                    os.fsync(f.fileno())
+                with db:
+                    db.execute("UPDATE assets SET uploaded=?,touched=? WHERE id=?", (offset + len(data), time.time(), id))
+        row = row_by_id(db, "assets", card, id)
+        if row["uploaded"] == size:
+            source = original if original.exists() else partial
+            try:
+                metadata, mime = probe(source, json.loads(row["info"])["role"])
+            except Problem as e:
+                if e.code == "invalid_media":
+                    with db:
+                        db.execute("DELETE FROM assets WHERE id=? AND digest IS NULL", (id,))
+                    partial.unlink(missing_ok=True)
+                    (folder / ".upload.lock").unlink(missing_ok=True)
+                    with contextlib.suppress(OSError):
+                        folder.rmdir()
+                raise
+            with source.open("rb") as f:
+                digest = hashlib.file_digest(f, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else file_hash(f)
+            if source == partial:
+                os.replace(partial, original)
+                original.chmod(0o440)
+            info = json.loads(row["info"])
+            info["mime"] = mime
+            with db:
+                db.execute("UPDATE assets SET info=?,digest=?,metadata=?,touched=? WHERE id=?", (encoded(info), digest, encoded(metadata), time.time(), id))
+        return upload_view(row_by_id(db, "assets", card, id))
+
+
+def file_hash(source):
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: source.read(1024*1024), b""):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
+def filename_allowed(name):
+    return isinstance(name, str) and SAFE_NAME.fullmatch(name) and name not in {".", ".."} and not name.startswith(".")
+
+
+def status(job):
+    base = {"id": job["id"], "type": job["type"], "notes": job["notes"], "createdAt": job["created"],
+            "approved": bool(job["approved"]), "status": "queued"}
+    if job["parent"]:
+        base["parentJobId"] = job["parent"]
+    if job["type"] == "full":
+        return {**base, **json.loads(job["state"])}
+    for folder in ("results", "failed", "running"):
+        packet = regular_json(ROOT / folder / (job["id"] + ".json"))
+        if packet is None:
+            continue
+        require(packet.get("jobId") == job["id"] and packet.get("cardId") == job["card"] and packet.get("type") == job["type"], "invalid_worker_result", 503)
+        base["status"] = packet.get("status", "running")
+        for key in ("stage", "progress", "attempt", "finishedAt", "result"):
+            if key in packet:
+                base[key] = packet[key]
+        if isinstance(packet.get("error"), dict):
+            base["message"] = str(packet["error"].get("message", ""))[:1600]
+            base["errorCode"] = str(packet["error"].get("code", ""))[:80]
+        out = []
+        for desc in packet.get("artifacts", []):
+            if not isinstance(desc, dict) or not filename_allowed(desc.get("name")):
+                continue
+            name = desc["name"]
+            url = f'/api/studio-production/cards/{job["card"]}/jobs/{job["id"]}/artifacts/{quote(name)}'
+            mime = (mimetypes.guess_type(name)[0] or "application/octet-stream")
+            out.append({"name":name, "mimeType":mime, "url":url, "downloadUrl":url+"?download=1"})
+        base["artifacts"] = out
+        movie = next((a for a in out if a["name"] == "master.mp4"), None)
+        if movie:
+            base.update(playbackUrl=movie["url"], downloadUrl=movie["downloadUrl"])
+        return base
+    return base
+
+
+def jobs_for(db, card):
+    return db.execute("SELECT * FROM jobs WHERE card=? ORDER BY created,id", (card,)).fetchall()
+
+
+def stage_spec(c, type):
+    f = format_spec(c["format"])
+    entry = next((s for s in f["stages"] if s["id"] == type), None)
+    require(entry, "invalid_job_type", 422)
+    return entry
+
+
+def review_data(review):
+    result = review.get("result")
+    return (result or {}).get("data", {})
+
+
+def master_for(jobs, review, allow_playback=False):
+    d = review_data(review)
+    master = next((j for j in reversed(jobs) if j["type"] in {"reel_render", "reel_revision"}), None)
+    require(master and master["status"] == "succeeded" and d.get("renderJobId") == master["id"] and
+            HASH.fullmatch(str(d.get("masterSha256"))) and review_data(master).get("masterSha256") == d["masterSha256"] and
+            master.get("playbackUrl") and d.get("findings") == [])
+    model_pass = (d.get("requiresPlayback") is True and d.get("modelArtVerdict") == "ACCEPT" and d.get("modelEditorVerdict") == "ACCEPT"
+                  and d.get("artVerdict") in {"ACCEPT", "BLOCKED"} and d.get("editorVerdict") in {"ACCEPT", "BLOCKED"})
+    require((not d.get("requiresPlayback") and d.get("artVerdict") == "ACCEPT" and d.get("editorVerdict") == "ACCEPT") or
+            (model_pass and (allow_playback or review.get("playbackConfirmed"))))
+    return master
+
+
+def with_signoff(db, view):
+    signoff = db.execute("SELECT * FROM playback WHERE review=?", (view["id"],)).fetchone()
+    data = review_data(view)
+    view["playbackConfirmed"] = bool(signoff and signoff["render"] == data.get("renderJobId") and signoff["sha"] == data.get("masterSha256"))
+    return view
+
+
+def complete_stage(c, kind, jobs):
+    previous = next((j for j in reversed(jobs) if j["type"] == kind), None)
+    require(previous and previous["status"] == "succeeded")
+    if stage_spec(c, kind)["approval"]:
+        require(previous["approved"])
+    return previous
+
+
+def create_job(db, c, kind, notes, parent=None, snapshot=None):
+    spec = stage_spec(c, kind)
+    require(spec.get("availability") != "planning-only", "engine_unavailable", 409)
+    old = jobs_for(db, c["id"])
+    all_jobs = [with_signoff(db,status(row)) for row in old]
+    # An earlier mutable gate cannot be invalidated while another stage is working.
+    require(not any(j["type"] != "full" and j["status"] not in TERMINAL for j in all_jobs), "job_already_active", 409)
+    require(len(old) < 500, "limit_reached", 409)
+    for prereq in spec["requires"]:
+        complete_stage(c, prereq, all_jobs)
+    if kind == "reel_delivery":
+        review = complete_stage(c, "reel_art_review", all_jobs)
+        master = master_for(all_jobs, review)
+    assets = [asset_view(r) for r in db.execute("SELECT * FROM assets WHERE card=? AND digest IS NOT NULL ORDER BY rowid", (c["id"],))]
+    id = str(uuid4())
+    if snapshot is not None:
+        payload = json.loads(snapshot)
+        ctx = payload["context"]
+        ctx["notes"] = notes
+    else:
+        ctx = {"formatId": c["format"], "title": c["title"], "brief": c["brief"], "links": json.loads(c["links"]),
+               "notes": notes, "assets": [{k:v for k,v in a.items() if k != "url"} for a in assets],
+               "previousJobIds": [j["id"] for j in all_jobs if j["type"] != "full" and j["status"] == "succeeded"],
+               "approvedJobIds": [j["id"] for j in all_jobs if j["approved"]]}
+        payload = {"assetIds": [a["id"] for a in assets], "context": ctx}
+    if kind == "reel_delivery":
+        if review["playbackConfirmed"]:
+            ctx["playbackApproval"] = {"reviewJobId":review["id"],"renderJobId":master["id"],"masterSha256":review_data(master)["masterSha256"],"confirmed":True}
+        ctx.update(approvedMasterSha256=review_data(master)["masterSha256"], approvedRenderJobId=master["id"])
+    at = stamp()
+    payload.update(jobId=id, cardId=c["id"], type=kind, createdAt=at)
+    require(len(encoded(payload).encode()) <= 1_800_000, "limit_reached", 413)
+    db.execute("INSERT INTO jobs(id,card,type,notes,created,payload,parent) VALUES(?,?,?,?,?,?,?)",
+               (id,c["id"],kind,notes,at,encoded(payload),parent))
+    return id
+
+
+def pump_full(db, row, c):
+    s = json.loads(row["state"])
+    if s["status"] in TERMINAL:
+        return
+    steps, i = s["steps"], s["cursor"]
+    while i < len(steps):
+        child = db.execute("SELECT * FROM jobs WHERE card=? AND parent=? AND type=? ORDER BY created DESC LIMIT 1", (c["id"],row["id"],steps[i])).fetchone()
+        if steps[i] == "reel_art_review" and child:
+            revision = db.execute("SELECT * FROM jobs WHERE parent=? AND type='reel_revision' AND created>? ORDER BY created DESC LIMIT 1",
+                                  (row["id"],child["created"])).fetchone()
+            if revision:
+                revision_status = status(revision)["status"]
+                if revision_status == "succeeded":
+                    child = None  # changed master needs a fresh, hash-bound review
+                else:
+                    s["status"] = revision_status if revision_status in TERMINAL else "running"
+                    break
+        if child is None:
+            try:
+                create_job(db, c, steps[i], row["notes"], row["id"])
+            except Problem as e:
+                if e.code not in {"job_already_active","job_not_ready"}:
+                    raise
+                s["status"] = "waiting_approval" if e.code == "job_not_ready" else "running"
+            else:
+                s["status"] = "running"
+            break
+        view = status(child)
+        if view["status"] == "succeeded":
+            if stage_spec(c, steps[i])["approval"] and not view["approved"]:
+                s["status"] = "waiting_approval"
+                break
+            i += 1
+            continue
+        s["status"] = view["status"] if view["status"] in TERMINAL else "running"
+        if view.get("message"):
+            s["message"] = view["message"]
+        break
+    else:
+        s["status"] = "succeeded"
+    s.update(cursor=i, stage=steps[min(i,len(steps)-1)], progress=round(100*i/len(steps)))
+    db.execute("UPDATE jobs SET state=? WHERE id=?", (encoded(s),row["id"]))
+
+
+def pump(db, card_id=None):
+    # Reconcile after process restart: committed job payload is the outbox. Never recreate an acknowledged job.
+    query = "SELECT * FROM jobs WHERE type='full' AND json_extract(state,'$.status') IN ('running','waiting_approval')"
+    where, args = (" AND card=?", (card_id,)) if card_id else ("", ())
+    for row in db.execute(query + where, args).fetchall():
+        pump_full(db, row, card_row(db,row["card"]))
+    db.commit()  # publish intent to durable SQLite before making it visible to the worker
+    for row in db.execute("SELECT * FROM jobs WHERE type!='full' AND state IS NULL" + where, args).fetchall():
+        name = row["id"] + ".json"
+        if not any((ROOT / d / name).exists() for d in ("queue","running","results","failed")):
+            atomic_json(ROOT / "queue" / name, json.loads(row["payload"]))
+        db.execute("UPDATE jobs SET state='{}' WHERE id=?", (row["id"],))
+        db.commit()
+
+
+def full_job(db, c, notes):
+    spec = format_spec(c["format"])
+    steps = list(spec["fullStages"])
+    require(spec["fullMode"] and steps)
+    rows = jobs_for(db, c["id"])
+    require(len(rows) < 500, "limit_reached", 409)
+    require(all(status(j)["status"] in TERMINAL for j in rows), "job_already_active", 409)
+    if c["format"] == "custom-reels":
+        refs = db.execute("SELECT 1 FROM assets WHERE card=? AND digest IS NOT NULL AND json_extract(info,'$.role')='reference'",(c["id"],)).fetchone()
+        if refs or json.loads(c["links"]):
+            steps.insert(0, "reel_reference_analysis")
+    id = str(uuid4())
+    state = {"status":"running", "steps":steps, "cursor":0, "progress":0, "stage":steps[0]}
+    db.execute("INSERT INTO jobs(id,card,type,notes,created,payload,state) VALUES(?,?,?,?,?,?,?)",
+               (id,c["id"],"full",notes,stamp(),"{}",encoded(state)))
+    return id
+
+
+def command(db, c, p):
+    fingerprint = hashlib.sha256(encoded({k:v for k,v in sorted(p.items()) if k != "requestId"}).encode()).hexdigest()
+    previous = db.execute("SELECT * FROM requests WHERE card=? AND id=?", (c["id"],p["requestId"])).fetchone()
+    if previous:
+        require(previous["signature"] == fingerprint, "id_conflict", 409)
+        return {"id":previous["result"]}
+    if p["op"] == "job":
+        if p["type"] == "full":
+            id = full_job(db,c,p["notes"])
+        else:
+            active = db.execute("SELECT * FROM jobs WHERE type='full' AND card=? AND json_extract(state,'$.status') IN ('running','waiting_approval') ORDER BY created DESC LIMIT 1",
+                                (c["id"],)).fetchone()
+            if active:
+                full = json.loads(active["state"])
+                current = full["steps"][full["cursor"]]
+                allowed = p["type"] == current or (current == "reel_art_review" and p["type"] == "reel_revision")
+                require(full["status"] == "waiting_approval" and allowed, "job_already_active", 409)
+            id = create_job(db,c,p["type"],p["notes"],active["id"] if active else None)
+    else:
+        row = row_by_id(db, "jobs", c["id"],p["id"])
+        view = with_signoff(db,status(row))
+        action, id = p["action"], row["id"]
+        if action == "cancel":
+            require(view["status"] not in TERMINAL)
+            targets = [row]
+            if row["type"] == "full":
+                active = [j for j in jobs_for(db,c["id"]) if j["parent"] == id and status(j)["status"] not in TERMINAL]
+                targets = active
+                updated = json.loads(row["state"]); updated["status"] = "cancelled"
+                db.execute("UPDATE jobs SET state=? WHERE id=?",(encoded(updated),id))
+            for target in targets:
+                atomic_json(ROOT/"cancel"/(target["id"]+".json"), {"jobId":target["id"],"cardId":c["id"],"at":stamp()})
+        elif action == "retry":
+            require(view["status"] in TERMINAL - {"succeeded"})
+            notes = p["notes"] or row["notes"]
+            if row["type"] == "full":
+                id = full_job(db,c,notes)
+            else:
+                # Material may arrive after a waiting_material status; refresh its asset snapshot.
+                retry_snapshot = None if view["status"] == "waiting_material" else row["payload"]
+                id = create_job(db,c,row["type"],notes,row["parent"],retry_snapshot)
+                if row["parent"]:
+                    parent = row_by_id(db,"jobs",c["id"],row["parent"])
+                    ps = json.loads(parent["state"])
+                    if ps["status"] in {"waiting_material","failed"}:
+                        ps["status"] = "running"
+                        db.execute("UPDATE jobs SET state=? WHERE id=?", (encoded(ps),row["parent"]))
+        elif action == "confirmPlayback":
+            require(row["type"] == "reel_art_review" and view["status"] == "succeeded")
+            jobs = [with_signoff(db,status(j)) for j in jobs_for(db,c["id"])]
+            require(next(j for j in reversed(jobs) if j["type"] == row["type"])["id"] == id)
+            master = master_for(jobs, view, allow_playback=True)
+            require(review_data(view).get("requiresPlayback") is True and p["renderJobId"] == master["id"] and
+                    p["masterSha256"] == review_data(master)["masterSha256"] and p["artAccepted"] is True and p["editorAccepted"] is True)
+            db.execute("INSERT OR IGNORE INTO playback VALUES(?,?,?,?)",(id,master["id"],p["masterSha256"],stamp()))
+        else:
+            require(view["status"] == "succeeded" and stage_spec(c,row["type"])["approval"])
+            all_jobs = [with_signoff(db,status(j)) for j in jobs_for(db,c["id"])]
+            require(next(j for j in reversed(all_jobs) if j["type"] == row["type"])["id"] == id)
+            require(("review" in row["type"]) == (action == "approveFinal"))
+            if row["type"] == "reel_art_review":
+                master_for(all_jobs,view)
+            else:
+                verdict_keys = [o["key"] for o in stage_spec(c,row["type"])["outputs"] if o.get("kind") == "verdict"]
+                if action == "approveFinal":
+                    require(verdict_keys)
+                require(all(review_data(view).get(key) == "ACCEPT" for key in verdict_keys))
+            db.execute("UPDATE jobs SET approved=1 WHERE id=?", (id,))
+    db.execute("INSERT INTO requests VALUES(?,?,?,?)",(c["id"],p["requestId"],fingerprint,id))
+    return {"id":id}
+
+
+def card_view(db,c):
+    rows = jobs_for(db,c["id"])
+    jobs = [with_signoff(db,status(row)) for row in rows]
+    for j in jobs:
+        if j["type"] == "reel_art_review" and j["status"] == "succeeded":
+            # Preview the reviewed master even if REWORK; never imply approval.
+            data = review_data(j)
+            master = next((m for m in jobs if m["id"] == data.get("renderJobId") and
+                           m["type"] in {"reel_render","reel_revision"} and review_data(m).get("masterSha256") == data.get("masterSha256")),None)
+            if master and master.get("playbackUrl"):
+                j.update(playbackUrl=master["playbackUrl"],downloadUrl=master["downloadUrl"])
+    if c["format"] == "custom-reels":
+        approved_masters = {review_data(j).get("renderJobId") for j in jobs if j["type"] == "reel_art_review" and j["approved"]}
+        for j in jobs:
+            if j["type"] in {"reel_render","reel_revision","reel_art_review"} and j["id"] not in approved_masters and review_data(j).get("renderJobId") not in approved_masters:
+                j.pop("downloadUrl",None)
+                for a in j.get("artifacts",[]):
+                    if a["name"] == "master.mp4":
+                        a.pop("downloadUrl",None)
+    uploads = db.execute("SELECT * FROM assets WHERE card=? ORDER BY rowid",(c["id"],)).fetchall()
+    approved_final = None
+    last_review = next((j for j in reversed(jobs) if "review" in j["type"]),None)
+    if last_review and last_review["approved"]:
+        if last_review["type"] == "reel_art_review":
+            with contextlib.suppress(Problem):
+                master_for(jobs,last_review)
+                approved_final = last_review["id"]
+        else:
+            approved_final = last_review["id"]
+    return {"id":c["id"],"title":c["title"],"format":c["format"],"brief":c["brief"],"links":json.loads(c["links"]),
+            "approvedScriptJobId":next((j["id"] for j in reversed(jobs) if j["approved"] and j["type"].endswith("_script")),None),
+            "approvedFinalJobId":approved_final, "jobs":jobs,
+            "uploads":[upload_view(row) for row in uploads if not row["digest"]],"assets":[asset_view(row) for row in uploads if row["digest"]]}
+
+
+def run(p):
+    op = p["op"]
+    if op == "catalog":
+        data = catalog()
+        return {"schemaVersion":data["schemaVersion"],"formats":data["formats"]}
+    db = db_open()
+    try:
+        if op in {"addSession","findSession","revokeSession"}:
+            if op == "findSession":
+                row = db.execute("SELECT id,token csrfToken,expires expiresAt FROM sessions WHERE id=? AND expires>?",(p["id"],stamp())).fetchone()
+                return {"session": dict(row) if row else None}
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if op == "addSession":
+                    v = p["session"]
+                    db.execute("DELETE FROM sessions WHERE expires<=?",(stamp(),))
+                    require(db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] < 50,"session_limit",429)
+                    db.execute("INSERT INTO sessions VALUES(?,?,?)",(v["id"],v["csrfToken"],v["expiresAt"]))
+                else:
+                    db.execute("DELETE FROM sessions WHERE id=?",(p["id"],))
+            return {"ok":True}
+        if op == "pump":
+            db.execute("BEGIN IMMEDIATE")
+            pump(db)
+            return {"ok":True}
+        if op == "cards":
+            f = format_spec(p["format"])["id"] if p.get("format") else None
+            return {"cards":[dict(r) for r in db.execute("SELECT id,title,format FROM cards WHERE (? IS NULL OR format=?) ORDER BY rowid DESC",(f,f))]}
+        if op == "create":
+            id = p.get("id") or str(uuid4())
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                require(db.execute("SELECT COUNT(*) FROM cards").fetchone()[0] < 2000,"limit_reached",409)
+                existing = db.execute("SELECT * FROM cards WHERE id=?",(id,)).fetchone()
+                fmt = format_spec(p["format"])["id"]
+                if existing:
+                    require(existing["format"] == fmt and existing["title"] == p["title"] and existing["brief"] == p["brief"]
+                            and json.loads(existing["links"]) == p["links"], "id_conflict",409)
+                else:
+                    db.execute("INSERT INTO cards VALUES(?,?,?,?,?)",(id,fmt,p["title"],p["brief"],encoded(p["links"])))
+            return card_view(db,card_row(db,id))
+        c = card_row(db,p["cardId"])
+        if op in {"append","uploadStatus"}:
+            return update_file(db,c["id"],p["id"],p)
+        if op == "file":
+            id = p["id"]
+            if p["name"] is None:
+                a = row_by_id(db,"assets",c["id"],id)
+                require(a["digest"], "not_found",404)
+                info = json.loads(a["info"])
+                return {"relative":str((asset_dir(c["id"],id)/"original").relative_to(ROOT)), "name":info["name"], "mime":info["mime"]}
+            job = status(row_by_id(db,"jobs",c["id"],id))
+            art = next((a for a in job.get("artifacts",[]) if a["name"] == p["name"]),None)
+            require(art and job["status"] == "succeeded","not_found",404)
+            if p.get("download") and c["format"] == "custom-reels" and p["name"] == "master.mp4":
+                reviews = [status(r) for r in jobs_for(db,c["id"]) if r["approved"] and r["type"] == "reel_art_review"]
+                require(any(review_data(r).get("renderJobId") == id and review_data(r).get("masterSha256") == review_data(job).get("masterSha256") for r in reviews),
+                        "master_not_approved",403)
+            return {"relative":str(Path("jobs")/id/"output"/art["name"]), "name":art["name"],"mime":art["mimeType"]}
+        db.execute("BEGIN IMMEDIATE")
+        if op == "update":
+            fields = p["fields"]
+            db.execute("UPDATE cards SET title=?,brief=?,links=? WHERE id=?", (
+                fields.get("title",c["title"]), fields.get("brief",c["brief"]), encoded(fields.get("links",json.loads(c["links"]))),c["id"]))
+            c = card_row(db,c["id"])
+        elif op == "upload":
+            result = create_upload(db,c,p)
+            db.commit()
+            return result
+        elif op in {"action","job"}:
+            result = command(db,c,p)
+            db.commit()
+            db.execute("BEGIN IMMEDIATE")
+            pump(db,c["id"])
+            return result
+        elif op != "card":
+            raise Problem("not_found",404)
+        pump(db,c["id"])
+        return card_view(db,c)
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    os.umask(0o007)
+    try:
+        print(encoded(run(json.load(sys.stdin))))
+    except Problem as exc:
+        print(encoded({"error":exc.code,"status":exc.status}))

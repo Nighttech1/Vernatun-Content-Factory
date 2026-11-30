@@ -17,6 +17,7 @@ import type { DraftEmptyMode } from "@/components/studio/workspace/DraftEmptyBlo
 import { VerticalPostCarousel } from "@/components/studio/workspace/VerticalPostCarousel";
 import type { FeedPostCardAspect } from "@/components/studio/workspace/FeedPostCard";
 import {
+  type StudioModule,
   findStudioModule,
   STUDIO_MODULES,
 } from "@/components/studio/modules";
@@ -45,6 +46,7 @@ import { SCOUT_SNAPSHOT_UPDATED_EVENT } from "@/lib/settings/scout-search-config
 import { useSessionStore } from "@/lib/session-store";
 import { useStudioStore } from "@/lib/studio-store";
 import { cn } from "@/lib/cn";
+import { isMeshPipelineId } from "@/lib/mesh-roles";
 
 const SPRING = { type: "spring" as const, damping: 25, stiffness: 300 };
 
@@ -74,7 +76,13 @@ const GenerationDrawer = dynamic(
   { ssr: false },
 );
 
-type StudioModuleWorkspaceProps = {
+const ProductionPanel = dynamic(() => import("./production/ProductionPanel").then(m => m.ProductionPanel));
+import type { Format } from "./production/client";
+
+export type StudioModuleWorkspaceProps = {
+  format?: Format;
+  fallback?: StudioModule;
+  catalogUnavailable?: boolean;
   moduleId: string;
 };
 
@@ -85,7 +93,7 @@ function newDraftId(): string {
   return `draft-${Date.now().toString(36)}`;
 }
 
-export function StudioModuleWorkspace({ moduleId }: StudioModuleWorkspaceProps) {
+export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnavailable }: StudioModuleWorkspaceProps) {
   const reduceMotion = useReducedMotion();
   const router = useRouter();
   const role = useSessionStore((s) => s.role);
@@ -138,7 +146,9 @@ export function StudioModuleWorkspace({ moduleId }: StudioModuleWorkspaceProps) 
     setReelsPageSize(readReelsPageSizeFromStorage());
   }, []);
 
-  const mod = findStudioModule(moduleId, customModules);
+  const existingModule = findStudioModule(moduleId, customModules);
+  const mod = existingModule || fallback;
+  const productionOnly = !!format && !existingModule && !isMeshPipelineId(format.id);
 
   useEffect(() => {
     if (mod) setSelectedModuleId(moduleId);
@@ -266,7 +276,7 @@ export function StudioModuleWorkspace({ moduleId }: StudioModuleWorkspaceProps) 
    * Never calls /scout/run from this surface.
    */
   useEffect(() => {
-    if (shouldSkipFeedNetworkFetch(moduleId)) {
+    if (productionOnly || shouldSkipFeedNetworkFetch(moduleId)) {
       setFeedLoading(false);
       setFeedRefreshing(false);
       return;
@@ -275,10 +285,11 @@ export function StudioModuleWorkspace({ moduleId }: StudioModuleWorkspaceProps) 
     return () => {
       feedAbortRef.current?.abort();
     };
-  }, [fetchFeed, moduleId]);
+  }, [fetchFeed, moduleId, productionOnly]);
 
   /** S52 — after Scout «Разведать», refresh competitors from new snapshot. */
   useEffect(() => {
+    if (productionOnly) return;
     function onScoutSnap(ev: Event) {
       const detail = (ev as CustomEvent<{ moduleId?: string }>).detail;
       if (detail?.moduleId && detail.moduleId !== moduleId) return;
@@ -288,7 +299,7 @@ export function StudioModuleWorkspace({ moduleId }: StudioModuleWorkspaceProps) 
     return () => {
       window.removeEventListener(SCOUT_SNAPSHOT_UPDATED_EVENT, onScoutSnap);
     };
-  }, [fetchFeed, moduleId]);
+  }, [fetchFeed, moduleId, productionOnly]);
 
   /**
    * C-49: topic via Competitors search (replaces ModuleIdeaBar).
@@ -406,7 +417,7 @@ export function StudioModuleWorkspace({ moduleId }: StudioModuleWorkspaceProps) 
             <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] md:text-4xl">
               {mod?.label ?? moduleId}
             </h1>
-            {mod ? (
+            {mod && !productionOnly ? (
               <div
                 data-testid="module-top-nav"
                 className="flex flex-wrap items-center justify-end gap-2"
@@ -444,7 +455,7 @@ export function StudioModuleWorkspace({ moduleId }: StudioModuleWorkspaceProps) 
                 ) : (
                   <GlowButton
                     data-testid="workspace-create-btn"
-                    onClick={openDraftEditor}
+                    onClick={format && isCustomReels ? () => document.getElementById("production-create-entry")?.focus() : openDraftEditor}
                   >
                     Создать
                   </GlowButton>
@@ -466,9 +477,12 @@ export function StudioModuleWorkspace({ moduleId }: StudioModuleWorkspaceProps) 
           ) : null}
         </header>
 
-        {!unknown ? (
+        {catalogUnavailable && <p role="status">Производственная карточка недоступна. Серверу нужен каталог форматов из STUDIO_REPO_ROOT.</p>}
+        {format && <ProductionPanel key={format.id} format={format}/>}
+
+        {!unknown && !productionOnly ? (
           <>
-            {isCustomReels ? <ReelsFrameworkPanel /> : null}
+            {isCustomReels ? <details className="rounded-xl border border-[var(--border-glass)] px-4 py-3"><summary className="cursor-pointer text-sm text-[var(--text-muted)]">Прежние проекты Reels</summary><ReelsFrameworkPanel /></details> : null}
 
             {showDraft && committedTopic ? (
               <DraftEmptyBlock

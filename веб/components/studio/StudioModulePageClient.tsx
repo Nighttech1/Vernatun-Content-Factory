@@ -1,5 +1,6 @@
 "use client";
 
+import type { StudioModuleWorkspaceProps } from "./StudioModuleWorkspace";
 import dynamic from "next/dynamic";
 import { RouteLoadingSkeleton } from "@/components/shell/RouteLoadingSkeleton";
 
@@ -11,6 +12,6 @@ const StudioModuleWorkspace = dynamic(
   { loading: () => <RouteLoadingSkeleton variant="studio" /> },
 );
 
-export function StudioModulePageClient({ moduleId }: { moduleId: string }) {
-  return <StudioModuleWorkspace moduleId={moduleId} />;
+export function StudioModulePageClient(props: StudioModuleWorkspaceProps) {
+  return <StudioModuleWorkspace {...props} />;
 }

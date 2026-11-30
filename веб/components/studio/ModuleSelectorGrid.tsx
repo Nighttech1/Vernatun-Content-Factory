@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { GlassCard } from "@/components/ui/GlassCard";
 import {
+  type StudioModule,
   mergeStudioModules,
   studioModuleHref,
 } from "@/components/studio/modules";
@@ -14,7 +15,7 @@ import { useStudioStore } from "@/lib/studio-store";
 const STAGGER = 0.08;
 const SPRING = { type: "spring" as const, damping: 28, stiffness: 280 };
 
-export function ModuleSelectorGrid() {
+export function ModuleSelectorGrid({productionModules = []}: {productionModules?: StudioModule[]}) {
   const reduceMotion = useReducedMotion();
   const selectedModuleId = useStudioStore((s) => s.selectedModuleId);
   const setSelectedModuleId = useStudioStore((s) => s.setSelectedModuleId);
@@ -26,6 +27,8 @@ export function ModuleSelectorGrid() {
   }, [hydrateCustomModules]);
 
   const tiles = mergeStudioModules(customModules);
+  const known = new Set(tiles.map(tile => tile.id));
+  tiles.push(...productionModules.filter(tile => !known.has(tile.id)));
 
   const gridVariants = {
     hidden: {},

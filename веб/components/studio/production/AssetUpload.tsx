@@ -1,0 +1,128 @@
+"use client";
+
+import Image from "next/image";
+import { useEffect, useRef, useState } from "react";
+import { fileSize, privateMediaUrl, productionRequest, ProductionError, errorText, type Role, type Asset } from "./client";
+import styles from "./production.module.css";
+
+const roleLabels: Record<Role, string> = { background: "Подготовленный PNG-фон", reference: "Референс", footage: "Оригинальная съёмка", music: "Музыка", voice: "Голосовая дорожка" };
+type Upload = {id: string; offset: number; chunkSize: number; complete?: boolean};
+type Props = {cardId: string; role: Role; csrf: string; assets: Asset[]; onComplete: () => Promise<void>; onExpired: () => void};
+
+async function resumeKey(cardId: string, role: Role, file: File) {
+  // Sample both ends to distinguish re-exports which retain the original filename and size.
+  const fingerprint = new Blob([cardId, role, file.name, String(file.size), String(file.lastModified), file.slice(0, 65536), file.slice(-65536)]);
+  const hash = await crypto.subtle.digest("SHA-256", await fingerprint.arrayBuffer());
+  return "studio.resume." + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function remember(key: string, id?: string) {
+  try {
+    if (id) window.localStorage.setItem(key, id);
+    else window.localStorage.removeItem(key);
+  } catch { /* Upload still works in memory when storage is disabled. */ }
+}
+
+export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired }: Props) {
+  const [file, setFile] = useState<File | null>(null);
+  const [comment, setComment] = useState("");
+  const [rights, setRights] = useState("");
+  const [working, setWorking] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [message, setMessage] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const controller = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  const session = useRef<{key: string; id: string} | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; controller.current?.abort(); };
+  }, []);
+
+  async function upload() {
+    if (!file || !file.size || controller.current || (role === "music" && !rights.trim())) return;
+    const request = new AbortController();
+    controller.current = request;
+    const base = `/cards/${encodeURIComponent(cardId)}/uploads`;
+    setWorking(true);
+    setMessage("");
+    try {
+      const key = await resumeKey(cardId, role, file);
+      let saved = session.current?.key === key ? session.current.id : null;
+      try { saved ||= window.localStorage.getItem(key); } catch { /* Optional persistence. */ }
+      let state: Upload | undefined;
+      if (saved) {
+        try {
+          state = await productionRequest<Upload>(`${base}/${encodeURIComponent(saved)}`, {signal: request.signal});
+        } catch (error) {
+          if (!(error instanceof ProductionError) || error.status !== 404) throw error;
+          remember(key);
+        }
+      }
+      if (!state) {
+        state = await productionRequest<Upload>(base, {method: "POST", signal: request.signal,
+          body: JSON.stringify({name: file.name, mime: file.type || "application/octet-stream", size: file.size, role, comment: comment.trim(), ...(role === "music" ? {rights: rights.trim()} : {})})}, csrf);
+      }
+      const {id, chunkSize} = state;
+      if (!id || !Number.isSafeInteger(chunkSize) || chunkSize <= 0) throw new Error("Сервер не подтвердил параметры загрузки.");
+      session.current = {key, id};
+      remember(key, id);
+      let offset = state.offset;
+      if (!Number.isSafeInteger(offset) || offset < 0 || offset > file.size) throw new Error("Сервер вернул неверное смещение файла.");
+      setProgress(offset);
+      while (offset < file.size) {
+        const chunk = file.slice(offset, offset + chunkSize);
+        const next = await productionRequest<Upload>(`${base}/${encodeURIComponent(id)}`, {
+          method: "PATCH", signal: request.signal, headers: {"Upload-Offset": String(offset), "Content-Type": "application/octet-stream"}, body: chunk,
+        }, csrf);
+        if (next.offset !== offset + chunk.size) throw new Error("Сервер не подтвердил полученную часть файла. Возобновите загрузку.");
+        offset = next.offset;
+        setProgress(offset);
+      }
+      await onComplete();
+      if (!mounted.current) return;
+      remember(key);
+      session.current = null;
+      setFile(null); setComment(""); setRights(""); setProgress(null); setMessage("Файл сохранён");
+      if (input.current) input.current.value = "";
+    } catch (error) {
+      if (!mounted.current) return;
+      if (error instanceof ProductionError && error.status === 401) onExpired();
+      else setMessage(request.signal.aborted ? "Загрузка приостановлена" : errorText(error));
+    } finally {
+      controller.current = null;
+      if (mounted.current) setWorking(false);
+    }
+  }
+
+  return <div className={styles.upload}>
+    <label>{roleLabels[role]}<input type="file" ref={input} data-testid={`production-upload-${role}`} disabled={working}
+      accept={role === "background" ? "image/png,.png" : role === "voice" || role === "music" ? "audio/*,.wav,.m4a,.flac" : "video/*,audio/*,.mov,.mkv,.m4v,.wav"}
+      onChange={e => { setFile(e.target.files?.[0] || null); setMessage(""); setProgress(null); }} /></label>
+    {file && <>
+      {role === "reference" && <label>Комментарий к файлу<input value={comment} onChange={e => setComment(e.target.value)} disabled={working || progress !== null} maxLength={2000} /></label>}
+      {role === "music" && <label>Права на музыку<input value={rights} onChange={e => setRights(e.target.value)} disabled={working || progress !== null} maxLength={2000} placeholder="Автор и лицензия или разрешение" required /></label>}
+      <div className={styles.actions}><button type="button" disabled={working || !file.size || (role === "music" && !rights.trim())} onClick={upload} data-testid={`production-send-${role}`}>{progress === null ? "Загрузить оригинал" : "Продолжить загрузку"}</button>
+        {working && <button type="button" onClick={() => controller.current?.abort()}>Приостановить</button>}
+        <span>{fileSize(file.size)}</span>
+      </div>
+      {progress !== null && <div><progress value={progress} max={file.size} aria-label="Загрузка файла" /> {Math.round(progress / file.size * 100)}%</div>}
+      {!file.size && <p role="alert">Файл пуст.</p>}
+    </>}
+    <span role="status">{message}</span>
+    {assets.filter(asset => asset.role === role).map(asset => {
+      const url = privateMediaUrl(asset.url);
+      const meta = asset.metadata;
+      return <div className={styles.asset} key={asset.id}><strong>{asset.name}</strong>
+        <small>{[fileSize(asset.size), meta?.width && meta.height && `${meta.width} × ${meta.height}`, meta?.fps && `${meta.fps} FPS`,
+          meta?.duration && `${meta.duration.toFixed(1)} с`, meta?.videoCodec, meta?.audioCodec].filter(Boolean).join(" · ")}</small>
+        {asset.rights && <p>Права на музыку · {asset.rights}</p>}
+        {asset.comment && <p>{asset.comment}</p>}
+        {url && (asset.mime.startsWith("video/") ? <video controls playsInline preload="metadata" src={url} aria-label={asset.name} /> :
+          asset.mime.startsWith("audio/") ? <audio controls preload="metadata" src={url} aria-label={asset.name} /> :
+            asset.mime === "image/png" && meta?.width && meta.height ? <Image src={url} width={meta.width} height={meta.height} alt={asset.name} unoptimized /> : null)}
+        <details><summary>Контрольная сумма SHA-256</summary><code>{asset.sha256}</code></details>
+      </div>;
+    })}
+  </div>;
+}

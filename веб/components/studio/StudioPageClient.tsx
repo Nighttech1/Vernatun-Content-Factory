@@ -1,5 +1,6 @@
 "use client";
 
+import type { StudioModule } from "./modules";
 import dynamic from "next/dynamic";
 import { RouteLoadingSkeleton } from "@/components/shell/RouteLoadingSkeleton";
 
@@ -11,7 +12,7 @@ const ModuleSelectorGrid = dynamic(
   { loading: () => <RouteLoadingSkeleton variant="studio" /> },
 );
 
-export function StudioPageClient() {
+export function StudioPageClient({productionModules, catalogUnavailable}: {productionModules: StudioModule[]; catalogUnavailable: boolean}) {
   return (
     <div className="relative flex flex-col gap-8 pb-4">
       <header className="flex flex-col gap-3">
@@ -25,7 +26,8 @@ export function StudioPageClient() {
           </p>
         </div>
       </header>
-      <ModuleSelectorGrid />
+      {catalogUnavailable && <p role="status">Серверу недоступен каталог производственных форматов. Проверьте путь STUDIO_REPO_ROOT.</p>}
+      <ModuleSelectorGrid productionModules={productionModules} />
     </div>
   );
 }
