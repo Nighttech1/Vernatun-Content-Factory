@@ -11,7 +11,7 @@ cd "$stage"
 sha256sum --check checksums
 [[ "$(readlink -f /opt/content-factory/current)" = "/opt/content-factory/releases/$previous" ]]
 systemctl is-active --quiet content-factory.service
-install -d -m 0755 /opt/vernatun-media/worker/releases /opt/vernatun-media/models
+install -d -m 0755 /opt/vernatun-media /opt/vernatun-media/worker /opt/vernatun-media/worker/releases /opt/vernatun-media/models
 release=/opt/vernatun-media/worker/releases/$source_id
 link=/opt/vernatun-media/worker/current
 unit=/etc/systemd/system/vernatun-content-worker.service
@@ -52,6 +52,10 @@ tar --no-same-owner -xf worker.tar.gz -C "$release"
 chmod -R u=rwX,go=rX "$release"
 ln -sfnT "$release" "$link.next" && mv -Tf "$link.next" "$link"
 bash "$link/shared/studio-worker/deploy/install.sh" content-factory
+if ! runuser -u vernatun-worker -- test -r "$link/shared/studio-worker/doctor.py"; then
+  namei -l "$link/shared/studio-worker/doctor.py"
+  echo "STUDIO_WORKER_CODE_NOT_READABLE"; false
+fi
 if [[ "$mode" = full ]]; then usermod -a -G vernatun-studio content-factory; fi
 # Keep the existing bot's executable immutable and its independent credentials private.
 codex_path=''
