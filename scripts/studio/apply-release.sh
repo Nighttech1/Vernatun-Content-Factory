@@ -2,7 +2,8 @@
 # Invoked on the owner's VPS with verified binaries, under the existing release lock.
 set -Eeuo pipefail
 umask 077
-source_id="$1"; previous="$2"; stage="$3"
+source_id="$1"; previous="$2"; stage="$3"; mode="${4:-full}"
+[[ "$mode" = full || "$mode" = worker ]]
 [[ "$(id -u)" = 0 && "$source_id" =~ ^[a-f0-9]{40}$ && "$previous" =~ ^[a-f0-9]{40}$ && "$stage" = "/var/tmp/vernatun-studio-$source_id-"* ]]
 exec 8>/run/lock/vernatun-studio-install.lock
 flock -n 8
@@ -19,7 +20,7 @@ web_env=/etc/content-factory/app.env
 saved="/opt/content-factory/backups/studio-$source_id-$(date -u +%Y%m%dT%H%M%S)"
 install -d -m 0700 "$saved"
 test -f "$web_env" && test ! -L "$web_env"
-cp -p -- "$web_env" "$saved/web.env"
+if [[ "$mode" = full ]]; then cp -p -- "$web_env" "$saved/web.env"; fi
 old_worker=""
 if [[ -L "$link" ]]; then old_worker="$(readlink -f "$link")"; fi
 [[ ! -e "$link" || ( -L "$link" && "$old_worker" = /opt/vernatun-media/worker/releases/* ) ]]
@@ -31,12 +32,13 @@ rollback() {
   rc=$?; trap - ERR; set +e
   systemctl stop vernatun-content-worker.service
   if [[ "$prior_enabled" = 0 ]]; then systemctl disable vernatun-content-worker.service; fi
-  cp -p -- "$saved/web.env" "$web_env"
+  if [[ "$mode" = full ]]; then cp -p -- "$saved/web.env" "$web_env"; fi
   if [[ -e "$saved/vernatun-content-worker.service" ]]; then cp -p "$saved/vernatun-content-worker.service" "$unit"; else rm -f "$unit"; fi
   if [[ -e "$saved/vernatun-content-worker.env" ]]; then cp -p "$saved/vernatun-content-worker.env" "$worker_env"; else rm -f "$worker_env"; fi
   if [[ -n "$old_worker" && -d "$old_worker" ]]; then ln -sfnT "$old_worker" "$link"; elif [[ -L "$link" && "$(readlink -f "$link")" = "$release" ]]; then rm "$link"; fi
   systemctl daemon-reload
   if [[ "$prior_active" = 1 ]]; then systemctl start vernatun-content-worker.service; fi
+  if [[ "$mode" = worker ]]; then exit "$rc"; fi
   current="$(readlink -f /opt/content-factory/current)"
   if [[ "$current" = "/opt/content-factory/releases/$source_id" ]]; then ln -s "/opt/content-factory/releases/$previous" "/opt/content-factory/.studio-rollback-$source_id" && mv -Tf "/opt/content-factory/.studio-rollback-$source_id" /opt/content-factory/current; fi
   systemctl restart content-factory.service
@@ -50,7 +52,7 @@ tar --no-same-owner -xf worker.tar.gz -C "$release"
 chmod -R u=rwX,go=rX "$release"
 ln -sfnT "$release" "$link.next" && mv -Tf "$link.next" "$link"
 bash "$link/shared/studio-worker/deploy/install.sh" content-factory
-usermod -a -G vernatun-studio content-factory
+if [[ "$mode" = full ]]; then usermod -a -G vernatun-studio content-factory; fi
 # Keep the existing bot's executable immutable and its independent credentials private.
 codex_path=''
 for exe in /usr/local/bin/codex /usr/bin/codex /opt/vernatun-announce/runtime/node_modules/.bin/codex; do
@@ -103,6 +105,16 @@ chmod 0755 /opt/vernatun-media/fonts
 find /opt/vernatun-media/fonts -maxdepth 1 -type f -name '*.otf' -exec chmod 0644 {} +
 install -m 0644 "$release/shared/brand/fonts/Glanz.otf" /opt/vernatun-media/fonts/Glanz.otf
 install -m 0644 "$release/веб/public/fonts/noto-sans-armenian.woff2" /opt/vernatun-media/fonts/NotoSansArmenian.woff2
+if [[ "$mode" = worker ]]; then
+  systemctl enable --now vernatun-content-worker.service
+  systemctl is-active --quiet vernatun-content-worker.service
+  runuser -u vernatun-worker -- env CODEX_HOME=/var/lib/vernatun-worker-private/codex STUDIO_CODEX_BIN="$codex_path" STUDIO_CODEX_PROXY=http://127.0.0.1:10809 python3 -B "$link/shared/studio-worker/doctor.py"
+  systemctl is-active --quiet vernatun-content-worker.service
+  [[ "$(readlink -f /opt/content-factory/current)" = "/opt/content-factory/releases/$previous" ]]
+  echo STUDIO_WORKER_PROVISIONED_WEB_UNCHANGED
+  trap - ERR
+  exit 0
+fi
 # New values are written only on the host. Keep pre-existing owner credentials.
 python3 - "$web_env" <<'PY'
 import os,pathlib,secrets,sys,tempfile

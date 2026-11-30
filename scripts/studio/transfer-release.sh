@@ -18,14 +18,23 @@ else
   python3 scripts/studio/prepare-fonts.py "$temp/fonts"
   tar -C "$temp/fonts" -czf payload/brand-fonts.tar.gz .
 fi
+mode="${STUDIO_DEPLOY_SCOPE:-full}"
+[[ "$mode" = full || "$mode" = worker ]]
 cd payload
 if [[ "$sealed" = 0 ]]; then sha256sum brand-fonts.tar.gz >> checksums; fi
 sha256sum --check checksums
-size="$(du -sb . | cut -f1)"
+if [[ "$mode" = worker ]]; then
+  # Application binaries, the web service and its data are excluded in this mode.
+  cp ../scripts/studio/apply-release.sh deploy-worker.sh
+  sha256sum asr.tar.gz worker.tar.gz deploy-worker.sh > checksums
+  size="$(du -bc asr.tar.gz worker.tar.gz deploy-worker.sh checksums | tail -1 | cut -f1)"
+else
+  size="$(du -sb . | cut -f1)"
+fi
 app="$(gzip -l app.tar.gz | awk 'NR==2{print $2}')"
 asr="$(gzip -l asr.tar.gz | awk 'NR==2{print $2}')"
 [[ "$size" =~ ^[0-9]+$ && "$app" =~ ^[0-9]+$ && "$asr" =~ ^[0-9]+$ ]]
-ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$STUDIO_PREVIOUS' '$size' '$app' '$asr' '$remote'" <<'PREFLIGHT'
+ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$STUDIO_PREVIOUS' '$size' '$app' '$asr' '$remote' '$mode'" <<'PREFLIGHT'
 set -eu
 [[ "$(readlink -f /opt/content-factory/current)" = "/opt/content-factory/releases/$1" ]]
 systemctl is-active --quiet content-factory.service
@@ -33,6 +42,11 @@ old="$(du -sb /opt/content-factory/releases/"$1" | cut -f1)"
 data="$(du -sb /var/lib/content-factory | cut -f1)"
 # Reserve space for the original application's verified backup gate and the model.
 need=$(( 2 * (old + data) + $2 + $3 + $4 + 268435456 + 33554432 ))
+if [[ "$6" = worker ]]; then
+  need=$(( $2 + $4 + 67108864 + 805306368 ))
+fi
+df -PB1 -T -x tmpfs -x devtmpfs -x overlay -x squashfs | awk 'NR>1 && $2 ~ /^(ext[234]|xfs|btrfs|zfs|f2fs)$/ {print "STUDIO_LOCAL_FS", $7, $2, $5}'
+printf 'STUDIO_WEB_PREVIOUS_BYTES=%s STUDIO_WEB_RUNTIME_BYTES=%s\n' "$old" "$data"
 avail="$(df -PB1 /opt/content-factory | awk 'NR==2{print $4}')"
 stageavail="$(df -PB1 /var/tmp | awk 'NR==2{print $4}')"
 printf 'Studio capacity: available=%s required=%s staging=%s\n' "$avail" "$need" "$2"
@@ -42,11 +56,13 @@ mkdir "$5"
 PREFLIGHT
 # Clean only the freshly created directory owned by this run, including after SCP failure.
 cleanup() {
-  ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,dataset.json}; rmdir -- '$remote'" || true
+  ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,deploy-worker.sh,dataset.json}; rmdir -- '$remote'" || true
   rm -rf "$temp"
 }
 trap cleanup EXIT
 files=(app.tar.gz worker.tar.gz asr.tar.gz checksums web-release.sh apply-release.sh dataset.json)
+installer=apply-release.sh
+if [[ "$mode" = worker ]]; then files=(asr.tar.gz worker.tar.gz checksums deploy-worker.sh); installer=deploy-worker.sh; fi
 if [[ "$sealed" = 1 ]]; then files+=(fonts.cms); else files+=(brand-fonts.tar.gz); fi
 scp "${opts[@]}" -P "$port" "${files[@]}" "$host:$remote/"
 if [[ "$sealed" = 1 ]]; then
@@ -70,7 +86,7 @@ sha256sum brand-fonts.tar.gz >> checksums
 echo STUDIO_TWO_APPROVED_FONTS_VERIFIED
 OPEN_FONTS
 fi
-ssh "${opts[@]}" -p "$port" "$host" "bash '$remote/apply-release.sh' '$STUDIO_SOURCE' '$STUDIO_PREVIOUS' '$remote'"
+ssh "${opts[@]}" -p "$port" "$host" "bash '$remote/$installer' '$STUDIO_SOURCE' '$STUDIO_PREVIOUS' '$remote' '$mode'"
 
 if [[ "$sealed" = 1 ]]; then
   ssh "${opts[@]}" -p "$port" "$host" 'rm -f -- /etc/vernatun-content-provision/fonts.key /etc/vernatun-content-provision/fonts.crt'
