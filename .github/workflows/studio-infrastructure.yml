@@ -42,3 +42,32 @@ jobs:
           port="${STUDIO_SSH_PORT:-22}"
           [[ "$port" =~ ^[0-9]+$ ]]
           ssh -i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12 "$STUDIO_SSH_USER@content.vernatunspeakclub.com" 'bash -se' < scripts/studio/inventory.sh
+      - name: Prepare one-time public recipient for the owner's licensed template fonts
+        if: success()
+        env:
+          STUDIO_SSH_KEY: ${{ secrets.INFINITYS_DOOR_VPS_SSH_KEY }}
+          STUDIO_SSH_USER: ${{ secrets.INFINITYS_DOOR_VPS_USER }}
+          STUDIO_SSH_PORT: ${{ secrets.INFINITYS_DOOR_VPS_PORT }}
+          STUDIO_HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$(jq -r .operation .github/ops/studio-infrastructure.json)" = enroll-fonts ]] || exit 0
+          umask 077
+          d="$(mktemp -d)"; trap 'rm -rf "$d"' EXIT
+          printf '%s\n' "$STUDIO_SSH_KEY" > "$d/key"
+          if [[ -n "$STUDIO_HOST_KEYS" ]]; then printf '%s\n' "$STUDIO_HOST_KEYS" > "$d/hosts"; else cp previous-trust/known_hosts "$d/hosts"; fi
+          port="${STUDIO_SSH_PORT:-22}"
+          [[ "$port" =~ ^[0-9]+$ && "$STUDIO_SSH_USER" =~ ^[A-Za-z0-9_-]+$ ]]
+          ssh -i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" "$STUDIO_SSH_USER@content.vernatunspeakclub.com" 'bash -se' <<'ENROLL'
+          set -eu
+          umask 077
+          d=/etc/vernatun-content-provision
+          install -d -m 700 "$d"
+          if [[ ! -f "$d/fonts.key" ]]; then
+            openssl req -x509 -newkey rsa:3072 -nodes -days 7 -subj /CN=Vernatun-Studio-Font-Installation -keyout "$d/fonts.key" -out "$d/fonts.crt" 2>/dev/null
+          fi
+          openssl x509 -checkend 60 -noout -in "$d/fonts.crt" >/dev/null
+          printf STUDIO_FONT_PUBLIC_CERT=
+          base64 -w0 "$d/fonts.crt"
+          printf '\n'
+          ENROLL
