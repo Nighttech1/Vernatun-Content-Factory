@@ -20,7 +20,8 @@ saved="/opt/content-factory/backups/studio-$source_id-$(date -u +%Y%m%dT%H%M%S)"
 install -d -m 0700 "$saved"
 test -f "$web_env" && test ! -L "$web_env"
 cp -p -- "$web_env" "$saved/web.env"
-old_worker="$(readlink -f "$link" 2>/dev/null || true)"
+old_worker=""
+if [[ -L "$link" ]]; then old_worker="$(readlink -f "$link")"; fi
 [[ ! -e "$link" || ( -L "$link" && "$old_worker" = /opt/vernatun-media/worker/releases/* ) ]]
 for item in "$unit" "$worker_env"; do if [[ -f "$item" ]]; then cp -p -- "$item" "$saved/"; else [[ ! -e "$item" && ! -L "$item" ]]; fi; done
 prior_active=0; prior_enabled=0
@@ -105,4 +106,8 @@ curl -fsS --max-time 30 https://content.vernatunspeakclub.com/studio/custom-reel
 [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 https://content.vernatunspeakclub.com/api/studio-production/cards)" = 401 ]]
 systemctl is-active --quiet vernatun-content-worker.service
 echo 'STUDIO_WEB_WORKER_RELEASE_OK'
+trap - ERR
+runuser -u vernatun-worker -- env CODEX_HOME=/var/lib/vernatun-worker-private/codex STUDIO_CODEX_BIN="$codex_path" STUDIO_CODEX_PROXY=http://127.0.0.1:10809 python3 -B "$link/shared/studio-worker/doctor.py"
+# A failed optional brief creation is actionable and does not roll back a healthy release.
+python3 "$release/scripts/studio/seed-pilot.py"
 trap - ERR

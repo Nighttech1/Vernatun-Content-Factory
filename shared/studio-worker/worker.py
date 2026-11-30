@@ -4,7 +4,6 @@ import argparse
 import contextlib
 from datetime import datetime, timezone
 import fcntl
-import json
 import mimetypes
 import os
 from pathlib import Path
@@ -13,7 +12,7 @@ import signal
 import tempfile
 import time
 
-from production import NAME, REPO, UUID, checked_file, disk_check, execute
+from production import NAME, UUID, checked_file, disk_check, execute
 from runtime import Failure, MESSAGES, atomic_json, read_json, sync_dir
 
 
@@ -91,7 +90,6 @@ class Queue:
             atomic_json(names["running"], {**base, "status": "running", "stage": stage, "attempt": attempt,
                                           "progress": percent, "updatedAt": now()})
 
-        output = self.root / "jobs" / uid / "output"
         try:
             job = read_json(request)
             validate(job, uid)

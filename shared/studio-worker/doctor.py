@@ -8,7 +8,8 @@ import platform
 import shutil
 import tempfile
 
-from runtime import Failure, model_json, run, subscription_env
+from production import sandbox
+from runtime import Failure, checked_run, model_json, run, subscription_env
 
 
 def main():
@@ -34,6 +35,25 @@ def main():
     report = {"python": platform.python_version(), "cpu": os.cpu_count(), "load": os.getloadavg(),
               "freeMiB": shutil.disk_usage(scratch if scratch.exists() else "/").free // (1024**2),
               "versions": tools, "login": "auth_required", "models": [], "inference": "not_requested"}
+    report["mediaSandbox"] = "unchecked"
+    try:
+        if not scratch.is_absolute() or scratch.is_symlink() or not scratch.is_dir():
+            raise Failure("sandbox_unavailable")
+        with tempfile.TemporaryDirectory(dir=scratch) as folder, tempfile.NamedTemporaryFile(dir=scratch) as hidden:
+            work = Path(folder)
+            (work / "output").mkdir()
+            (work / "input-test").touch()
+            checked_run([*sandbox(work), "/bin/sh", "-c",
+                         'test -r input-test && ! test -w input-test && ! test -r "$1" && touch output/probe',
+                         "probe", hidden.name], work, lambda:None, timeout=20, error="sandbox_unavailable")
+            report["mediaSandbox"] = "passed" if (work / "output/probe").is_file() else "sandbox_unavailable"
+    except (Failure, OSError):
+        report["mediaSandbox"] = "sandbox_unavailable"
+    try:
+        mem = Path("/proc/meminfo").read_text().splitlines()
+        report["availableRAMMiB"] = next(int(line.split()[1])//1024 for line in mem if line.startswith("MemAvailable:"))
+    except (OSError, ValueError, StopIteration):
+        report["availableRAMMiB"] = None
     try:
         env = subscription_env(home)
         rc, out, err = run([code, "login", "status"], "/tmp", lambda: None, env=env, timeout=15)
