@@ -70,7 +70,15 @@ if [[ "$sealed" = 1 ]]; then
 set -euo pipefail
 umask 077
 cd "$1"
-openssl cms -decrypt -binary -inform DER -in fonts.cms -recip /etc/vernatun-content-provision/fonts.crt -inkey /etc/vernatun-content-provision/fonts.key -out brand-fonts.tar.gz
+installed=/opt/vernatun-media/fonts
+fonts=(AA-Logotyper-Regular.otf MV-WEEKEND.otf)
+# The recipient key is removed after enrollment. On later releases authenticate
+# the already installed font bytes against the same two pinned hashes below.
+if [[ -f "$installed/${fonts[0]}" && ! -L "$installed/${fonts[0]}" && -f "$installed/${fonts[1]}" && ! -L "$installed/${fonts[1]}" ]]; then
+  tar -C "$installed" -czf brand-fonts.tar.gz "${fonts[@]}"
+else
+  openssl cms -decrypt -binary -inform DER -in fonts.cms -recip /etc/vernatun-content-provision/fonts.crt -inkey /etc/vernatun-content-provision/fonts.key -out brand-fonts.tar.gz
+fi
 python3 - <<'VERIFY_FONTS'
 import hashlib, tarfile
 expected={"AA-Logotyper-Regular.otf":"d014da723a114374672763a25eb4a844031911839278af4146e70c6e53ca2aea","MV-WEEKEND.otf":"3eff48d31c0b0d52d9131a638f5fa35594d72c6132615bf9ce2f76ffa350a92f"}
