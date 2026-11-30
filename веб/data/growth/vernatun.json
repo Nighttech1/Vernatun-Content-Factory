@@ -1,0 +1,1422 @@
+{
+  "version": 2,
+  "projectId": "vernatun",
+  "revision": "situation-v2-20261110-01",
+  "updatedAt": "2026-11-10",
+  "planStatus": "draft",
+  "planHorizon": {
+    "start": "2026-11-09",
+    "end": "2026-12-31"
+  },
+  "sources": [
+    {
+      "id": "owner-20261106",
+      "title": "Вводные владельца",
+      "location": "projects/vernatun/brand/brief.md",
+      "date": "2026-11-06",
+      "geography": "Москва / каналы клуба",
+      "limitation": "Оценки владельца, не свежая выгрузка. Подписчики пересекаются, максимум гостей не среднее и не вместимость."
+    },
+    {
+      "id": "scout-v6",
+      "title": "Маркетинговая разведка v6",
+      "location": "https://github.com/Nighttech1/Content-Factory/blob/codex/scout-handoff-20261109/projects/vernatun/departments/scout/reports/2026-11/S-202611-GEN-02.md",
+      "date": "2026-11-09",
+      "geography": "Москва + сравнительные онлайн/межгородские проекты",
+      "limitation": "Частичная приёмка. Нет полного API-покрытия, московского платёжного спроса и внутренней экономики."
+    },
+    {
+      "id": "editorial-briefs",
+      "title": "Канонические задания контентных отделов",
+      "location": "projects/vernatun/content-plan/2026-11.md",
+      "date": "2026-11-09",
+      "geography": "Вернатун, план до 31.12.2026",
+      "limitation": "Это proposed backlog, не запущенное производство и не 24 публикации за 14 дней. Даты — слоты, не расписание встреч."
+    },
+    {
+      "id": "director-plan",
+      "title": "Предложенные цели первого 14-дневного теста",
+      "location": "projects/vernatun/brand/growth-marketing-playbook.md",
+      "date": "2026-11-09",
+      "geography": "Одна релевантная московская кампания",
+      "limitation": "Управленческие ориентиры без измеренной базы, не прогноз. Владелец ещё не утвердил. Охват уникальных людей требует дедупликации и проверки релевантности."
+    },
+    {
+      "id": "no-measurement",
+      "title": "Замер ещё не предоставлен",
+      "location": "projects/vernatun/brand/brief.md",
+      "date": "2026-11-09",
+      "geography": "Кампания клуба",
+      "limitation": "null означает неизвестно; это не нулевой результат. Нет истории встреч и оплаченных подписок."
+    },
+    {
+      "id": "market-evidence",
+      "title": "Количественная база и конкурентные альтернативы",
+      "location": "projects/vernatun/brand/growth-market-evidence-20261109.md",
+      "date": "2026-11-09",
+      "geography": "Москва / область; переписной ориентир2021",
+      "limitation": "Историческая демография через вторичные таблицы. Первичный XLSX Росстата не прочитан; не TAM/SAM покупателей2026."
+    },
+    {
+      "id": "mechanics-owner-20261110",
+      "title": "Контентные механики: пожелания владельца и предложения команды",
+      "location": "projects/vernatun/content-plan/SITUATION_CENTER_MECHANICS.md",
+      "date": "2026-11-10",
+      "geography": "Москва · Вернатун",
+      "limitation": "Пожелания владельца + предложения команды; не измеренный эффект, не утверждённый календарь и не поручение производству."
+    }
+  ],
+  "stages": [
+    {
+      "id": "awareness",
+      "label": "Узнать о клубе",
+      "audience": "Холодная Москва: базовый/подзабытый армянский и поиск своих",
+      "job": "Хочу интересный вечер и живой круг людей, а не ещё один урок.",
+      "barrier": "Человек ещё не знает, зачем хотеть этот вечер.",
+      "product": "Разговорные встречи — флагман клуба",
+      "strategy": "Покажи момент, в который хочется попасть: лица, смех, взаимную реакцию и настоящий разговор. Собственный Reels; затем один согласованный репост площадки или рекомендация гостя. Не ограничиваться своим TG; не запускать массовые сообщения.",
+      "nextAction": "Выбрать один внешний источник на 14 дней и поставить метку/добровольный вопрос об источнике первого визита.",
+      "owner": "Директор → reel-lead; владелец даёт кадры и вручную передаёт задание/публикует.",
+      "metricId": "stage-awareness",
+      "targetId": "target-awareness",
+      "contentIds": [
+        "V-202611-REL-01",
+        "V-202611-REL-02",
+        "V-202612-REL-01",
+        "V-202612-REL-02",
+        "V-202612-REL-03",
+        "V-202612-REL-04"
+      ]
+    },
+    {
+      "id": "desire",
+      "label": "Захотеть прийти",
+      "audience": "Человек увидел атмосферу и хочет понять, подходит ли ему клуб",
+      "job": "Хочу понять, кто там будет и что я получу за свой вечер.",
+      "barrier": "Неясна ценность, компания и пригодность клуба лично ему.",
+      "product": "Клуб и ближайший разговорный вечер",
+      "strategy": "Вот как люди знакомятся у нас — и что будет в твой первый раз. Профиль → TG/закреп с одной ясной ссылкой на подтверждённое событие. География Москва видна.",
+      "nextAction": "Проверить обещание профиля, закреп и следующий шаг; убрать противоречия даты/цены/места.",
+      "owner": "Директор + владелец; carousel-lead по ID.",
+      "metricId": "stage-desire",
+      "targetId": "target-desire",
+      "contentIds": [
+        "V-202611-REL-01",
+        "V-202611-CAR-02",
+        "V-202611-CAR-01",
+        "V-202611-CAR-03",
+        "V-202611-REL-02",
+        "V-202612-REL-01",
+        "V-202612-CAR-01",
+        "V-202612-REL-02",
+        "V-202612-REL-03",
+        "V-202612-CAR-03",
+        "V-202612-CAR-06"
+      ]
+    },
+    {
+      "id": "registration",
+      "label": "Записаться",
+      "audience": "Тёплый человек, готовый выбрать вечер",
+      "job": "Хочу быстро понять условия и записаться без переписки по кругу.",
+      "barrier": "Неоднозначные условия и лишние шаги записи.",
+      "product": "Конкретная подтверждённая встреча",
+      "strategy": "Тема, время, адрес, полная цена и как попасть — в одном месте. TG и бот @vernatunbot; карточка события на сайте при подтверждённой актуальности.",
+      "nextAction": "Владелец подтверждает карточку; пройти путь только чтением, не совершая тестовый платёж.",
+      "owner": "Владелец подтверждает условия; scriptwriter-article → редактор → апрув.",
+      "metricId": "stage-registration",
+      "targetId": "target-registration",
+      "contentIds": [
+        "V-202611-ART-01",
+        "V-202611-CAR-01",
+        "V-202611-ART-02",
+        "V-202611-ART-03",
+        "V-202612-ART-01",
+        "V-202612-ART-02",
+        "V-202612-ART-03",
+        "V-202612-ART-04",
+        "V-202612-ART-05"
+      ]
+    },
+    {
+      "id": "attendance",
+      "label": "Прийти впервые",
+      "audience": "Записавшийся новичок",
+      "job": "Хочу не потеряться и включиться в разговор, даже если пришёл один.",
+      "barrier": "Дорога, неловкость первого прихода и неявка.",
+      "product": "Первый разговорный опыт",
+      "strategy": "Тебя встретят и помогут начать — показываем, как именно. Информация в записи/подтверждённом чате события; никакой самостоятельной массовой рассылки агентами.",
+      "nextAction": "Встретить, познакомить, проверить понимание правил; записать агрегаты впервые пришедших и неявок.",
+      "owner": "Владелец/реальный ведущий; директор готовит сценарий первого опыта.",
+      "metricId": "stage-attendance",
+      "targetId": "target-attendance",
+      "contentIds": [
+        "V-202611-ART-01",
+        "V-202611-CAR-01",
+        "V-202611-ART-02",
+        "V-202611-ART-03",
+        "V-202612-ART-01",
+        "V-202612-ART-02",
+        "V-202612-ART-03",
+        "V-202612-ART-04",
+        "V-202612-ART-05"
+      ]
+    },
+    {
+      "id": "return",
+      "label": "Вернуться",
+      "audience": "Человек уже пришёл впервые",
+      "job": "Хочу снова встретить знакомых и продолжить начатое.",
+      "barrier": "Нет связи с людьми/следующего повода или неудобно время.",
+      "product": "Повторная встреча и комьюнити",
+      "strategy": "Следующий разговор начинается с тех, кого ты уже встретил. TG/чат клуба; сообщение владельца только в разрешённом контексте. Контент не заменяет качество опыта.",
+      "nextAction": "Назвать следующий подтверждённый повод, отметить повторный визит; 30-дневные когорты считать только созревшими.",
+      "owner": "Владелец обеспечивает опыт и учёт; директор + аналитик оценивают возврат.",
+      "metricId": "stage-return",
+      "targetId": "target-return",
+      "contentIds": [
+        "V-202611-CAR-04",
+        "V-202612-CAR-01",
+        "V-202612-CAR-02",
+        "V-202612-REL-04",
+        "V-202612-CAR-04",
+        "V-202612-CAR-05",
+        "V-202612-CAR-06"
+      ]
+    },
+    {
+      "id": "membership",
+      "label": "Подписка",
+      "audience": "Реальные гости с повторяемой потребностью",
+      "job": "Хочу регулярно участвовать и заранее понимать выгоду и доступность мест.",
+      "barrier": "Не доказаны частота, выгода, экономика и обеспеченные места.",
+      "product": "Клубная подписка / ограниченный пакет — гипотеза",
+      "strategy": "Сколько встреч ты действительно посетишь — и когда пакет выгоднее разовых билетов? Добровольный разговор с текущими повторными гостями через владельца; не холодная продажа несуществующего продукта.",
+      "nextAction": "Сначала себестоимость, частота, календарь и квоты; затем 5 разговоров о выборе; платный пилот только отдельным решением.",
+      "owner": "Директор считает варианты; владелец утверждает тариф/условия и возможный запуск.",
+      "metricId": "stage-membership",
+      "targetId": "target-membership",
+      "contentIds": [
+        "V-202612-CAR-02"
+      ]
+    },
+    {
+      "id": "advocacy",
+      "label": "Рекомендации",
+      "audience": "Гости с хорошим повторным опытом, независимо от подписки",
+      "job": "Хочу познакомить друга с местом, которое мне нравится.",
+      "barrier": "Нет простого правдивого материала, которым хочется поделиться.",
+      "product": "Комьюнити и рекомендации",
+      "strategy": "Кому из друзей понравился бы такой вечер? Добровольные рекомендации гостей; один согласованный репост партнёра/площадки, без выгрузки контактов.",
+      "nextAction": "Спросить у нового гостя источник по желанию; считать подтверждённые рекомендации отдельно от общего числа пересылок.",
+      "owner": "Владелец + текущие добровольцы; директор готовит пересылаемый материал.",
+      "metricId": "stage-advocacy",
+      "targetId": "target-advocacy",
+      "contentIds": [
+        "V-202611-CAR-04",
+        "V-202612-REL-04",
+        "V-202612-CAR-05"
+      ]
+    },
+    {
+      "id": "reactivation",
+      "label": "Реактивация",
+      "audience": "Ранее участвовавшие, давно не посещавшие по заранее заданному правилу",
+      "job": "Хочу вернуться без неловкости и найти подходящий новый повод.",
+      "barrier": "Пауза, изменившееся время/интерес и неловкость возвращения.",
+      "product": "Возвращение в клуб после паузы",
+      "strategy": "Давно не виделись — вот что можно обсудить вместе. Общий TG/разрешённый контекст общения владельца; не писать участникам агентом без отдельного поручения.",
+      "nextAction": "Определить неактивность, например 60 дней без визита, как рабочее правило; измерить подходящую базу и реальный возврат.",
+      "owner": "Владелец/аналитик определяют обезличенную базу; директор выбирает один повод.",
+      "metricId": "stage-reactivation",
+      "targetId": "target-reactivation",
+      "contentIds": [
+        "V-202612-CAR-04",
+        "V-202612-CAR-05",
+        "V-202612-CAR-06"
+      ]
+    }
+  ],
+  "metrics": [
+    {
+      "id": "stage-awareness",
+      "stageId": "awareness",
+      "label": "Узнать о клубе",
+      "definition": "Уникальные релевантные московские люди одной кампании, не число просмотров ролика.",
+      "value": null,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "cohortId": "first-campaign-20261109",
+      "provenance": {
+        "sourceId": "no-measurement",
+        "observedAt": "2026-11-09",
+        "kind": "unknown",
+        "note": "Нет фактического замера; период первого теста предложен, не завершён."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "stage-desire",
+      "stageId": "desire",
+      "label": "Захотеть прийти",
+      "definition": "Уникальные целевые переходы/проявления интереса той же кампании.",
+      "value": null,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "cohortId": "first-campaign-20261109",
+      "provenance": {
+        "sourceId": "no-measurement",
+        "observedAt": "2026-11-09",
+        "kind": "unknown",
+        "note": "Нет фактического замера; период первого теста предложен, не завершён."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "stage-registration",
+      "stageId": "registration",
+      "label": "Записаться",
+      "definition": "Уникальные первые регистрации на подтверждённое событие.",
+      "value": null,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "cohortId": "first-campaign-20261109",
+      "provenance": {
+        "sourceId": "no-measurement",
+        "observedAt": "2026-11-09",
+        "kind": "unknown",
+        "note": "Нет фактического замера; период первого теста предложен, не завершён."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "stage-attendance",
+      "stageId": "attendance",
+      "label": "Прийти впервые",
+      "definition": "Люди этой когорты, реально пришедшие впервые.",
+      "value": null,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "cohortId": "first-campaign-20261109",
+      "provenance": {
+        "sourceId": "no-measurement",
+        "observedAt": "2026-11-09",
+        "kind": "unknown",
+        "note": "Нет фактического замера; период первого теста предложен, не завершён."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "stage-return",
+      "stageId": "return",
+      "label": "Вернуться",
+      "definition": "Первые гости, пришедшие снова за30дней; процент только после созревания когорты.",
+      "value": null,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "cohortId": "first-campaign-20261109",
+      "provenance": {
+        "sourceId": "no-measurement",
+        "observedAt": "2026-11-09",
+        "kind": "unknown",
+        "note": "Нет фактического замера; период первого теста предложен, не завершён."
+      },
+      "windowDays": 30
+    },
+    {
+      "id": "stage-membership",
+      "stageId": "membership",
+      "label": "Подписка",
+      "definition": "Повторные гости той же когорты, фактически оплатившие пакет/подписку; база перехода — вернувшиеся гости, намерение не оплата.",
+      "value": null,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "cohortId": "first-campaign-20261109",
+      "provenance": {
+        "sourceId": "no-measurement",
+        "observedAt": "2026-11-09",
+        "kind": "unknown",
+        "note": "Нет фактического замера; период первого теста предложен, не завершён."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "stage-advocacy",
+      "stageId": "advocacy",
+      "label": "Рекомендации",
+      "definition": "Повторные гости когорты, действительно приведшие нового; ветка от return.",
+      "value": null,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "cohortId": "first-campaign-20261109",
+      "provenance": {
+        "sourceId": "no-measurement",
+        "observedAt": "2026-11-09",
+        "kind": "unknown",
+        "note": "Нет фактического замера; период первого теста предложен, не завершён."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "stage-reactivation",
+      "stageId": "reactivation",
+      "label": "Реактивация",
+      "definition": "Вернувшиеся из заранее определённой неактивной базы, не первые гости.",
+      "value": null,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "cohortId": "first-campaign-20261109",
+      "provenance": {
+        "sourceId": "no-measurement",
+        "observedAt": "2026-11-09",
+        "kind": "unknown",
+        "note": "Нет фактического замера; период первого теста предложен, не завершён."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "eligible-dormant",
+      "stageId": null,
+      "label": "Неактивная база для реактивации",
+      "definition": "Уникальные ранее участвовавшие гости с заранее заданным критерием неактивности. База должна совпадать с реактивационной когортой.",
+      "value": null,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "cohortId": "first-campaign-20261109",
+      "provenance": {
+        "sourceId": "no-measurement",
+        "observedAt": "2026-11-09",
+        "kind": "unknown",
+        "note": "Не предоставлена; нельзя делить реактивации на подписчиков или новых гостей."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "baseline-tg",
+      "stageId": null,
+      "label": "Telegram-канал",
+      "definition": "Около400 по владельцу, не unique reach кампании.",
+      "value": 400,
+      "unit": "subscribers",
+      "periodStart": "2026-11-06",
+      "periodEnd": "2026-11-06",
+      "cohortId": null,
+      "provenance": {
+        "sourceId": "owner-20261106",
+        "observedAt": "2026-11-06",
+        "kind": "owner_estimate",
+        "note": "Около400 по владельцу, не unique reach кампании."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "baseline-ig",
+      "stageId": null,
+      "label": "Instagram",
+      "definition": "Около800 по владельцу, не суммировать сTG.",
+      "value": 800,
+      "unit": "subscribers",
+      "periodStart": "2026-11-06",
+      "periodEnd": "2026-11-06",
+      "cohortId": null,
+      "provenance": {
+        "sourceId": "owner-20261106",
+        "observedAt": "2026-11-06",
+        "kind": "owner_estimate",
+        "note": "Около800 по владельцу, не суммировать сTG."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "baseline-chat",
+      "stageId": null,
+      "label": "Telegram-чат",
+      "definition": "Около200 участников, активность не покупательский сегмент.",
+      "value": 200,
+      "unit": "people",
+      "periodStart": "2026-11-06",
+      "periodEnd": "2026-11-06",
+      "cohortId": null,
+      "provenance": {
+        "sourceId": "owner-20261106",
+        "observedAt": "2026-11-06",
+        "kind": "owner_estimate",
+        "note": "Около200 участников, активность не покупательский сегмент."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "baseline-active-min",
+      "stageId": null,
+      "label": "Активные в чате: нижняя оценка",
+      "definition": "Оценка20–30; период активности не определён.",
+      "value": 20,
+      "unit": "people",
+      "periodStart": "2026-11-06",
+      "periodEnd": "2026-11-06",
+      "cohortId": null,
+      "provenance": {
+        "sourceId": "owner-20261106",
+        "observedAt": "2026-11-06",
+        "kind": "owner_estimate",
+        "note": "Оценка20–30; период активности не определён."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "baseline-active-max",
+      "stageId": null,
+      "label": "Активные в чате: верхняя оценка",
+      "definition": "Оценка20–30; не подтверждённые30дней.",
+      "value": 30,
+      "unit": "people",
+      "periodStart": "2026-11-06",
+      "periodEnd": "2026-11-06",
+      "cohortId": null,
+      "provenance": {
+        "sourceId": "owner-20261106",
+        "observedAt": "2026-11-06",
+        "kind": "owner_estimate",
+        "note": "Оценка20–30; не подтверждённые30дней."
+      },
+      "windowDays": null
+    },
+    {
+      "id": "baseline-guests-max",
+      "stageId": null,
+      "label": "Максимум гостей: верх оценки",
+      "definition": "Наблюдавшийся максимум10–12; не среднее, не медиана, не вместимость.",
+      "value": 12,
+      "unit": "people",
+      "periodStart": "2026-11-06",
+      "periodEnd": "2026-11-06",
+      "cohortId": null,
+      "provenance": {
+        "sourceId": "owner-20261106",
+        "observedAt": "2026-11-06",
+        "kind": "owner_estimate",
+        "note": "Наблюдавшийся максимум10–12; не среднее, не медиана, не вместимость."
+      },
+      "windowDays": null
+    }
+  ],
+  "targets": [
+    {
+      "id": "target-awareness",
+      "stageId": "awareness",
+      "label": "Предложенная цель: Узнать о клубе",
+      "value": 200,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "approvalStatus": "draft",
+      "provisional": true,
+      "basis": "Управленческий ориентир первого14-дневного теста без измеренной базы. Не прогноз и не обещание. Нужен источник/дедупликация релевантных людей; бюджет0₽ и до3ч/неделю. Число материалов не гарантирует этот переход.",
+      "owner": "Контент-директор предлагает; владелец утверждает"
+    },
+    {
+      "id": "target-desire",
+      "stageId": "desire",
+      "label": "Предложенная цель: Захотеть прийти",
+      "value": 30,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "approvalStatus": "draft",
+      "provisional": true,
+      "basis": "Управленческий ориентир первого14-дневного теста без измеренной базы. Не прогноз и не обещание. Нужен источник/дедупликация релевантных людей; бюджет0₽ и до3ч/неделю. Число материалов не гарантирует этот переход.",
+      "owner": "Контент-директор предлагает; владелец утверждает"
+    },
+    {
+      "id": "target-registration",
+      "stageId": "registration",
+      "label": "Предложенная цель: Записаться",
+      "value": 10,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "approvalStatus": "draft",
+      "provisional": true,
+      "basis": "Управленческий ориентир первого14-дневного теста без измеренной базы. Не прогноз и не обещание. Нужен источник/дедупликация релевантных людей; бюджет0₽ и до3ч/неделю. Число материалов не гарантирует этот переход.",
+      "owner": "Контент-директор предлагает; владелец утверждает"
+    },
+    {
+      "id": "target-attendance",
+      "stageId": "attendance",
+      "label": "Предложенная цель: Прийти впервые",
+      "value": 8,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "approvalStatus": "draft",
+      "provisional": true,
+      "basis": "Управленческий ориентир первого14-дневного теста без измеренной базы. Не прогноз и не обещание. Нужен источник/дедупликация релевантных людей; бюджет0₽ и до3ч/неделю. Число материалов не гарантирует этот переход.",
+      "owner": "Контент-директор предлагает; владелец утверждает"
+    },
+    {
+      "id": "target-return",
+      "stageId": "return",
+      "label": "Предложенная цель: Вернуться",
+      "value": null,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "approvalStatus": "draft",
+      "provisional": true,
+      "basis": "30-дневный возврат нельзя оценить за первые14дней; сначала факты и созревшая когорта.",
+      "owner": "Контент-директор предлагает; владелец утверждает"
+    },
+    {
+      "id": "target-membership",
+      "stageId": "membership",
+      "label": "Предложенная цель: Подписка",
+      "value": null,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "approvalStatus": "draft",
+      "provisional": true,
+      "basis": "Подписка не запущена. Сначала ценность, расходы, частота и отдельный апрув платного пилота.",
+      "owner": "Контент-директор предлагает; владелец утверждает"
+    },
+    {
+      "id": "target-advocacy",
+      "stageId": "advocacy",
+      "label": "Предложенная цель: Рекомендации",
+      "value": 2,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "approvalStatus": "draft",
+      "provisional": true,
+      "basis": "Управленческий ориентир первого14-дневного теста без измеренной базы. Не прогноз и не обещание. Нужен источник/дедупликация релевантных людей; бюджет0₽ и до3ч/неделю. Число материалов не гарантирует этот переход.",
+      "owner": "Контент-директор предлагает; владелец утверждает"
+    },
+    {
+      "id": "target-reactivation",
+      "stageId": "reactivation",
+      "label": "Предложенная цель: Реактивация",
+      "value": 2,
+      "unit": "people",
+      "periodStart": "2026-11-09",
+      "periodEnd": "2026-11-22",
+      "approvalStatus": "draft",
+      "provisional": true,
+      "basis": "Управленческий ориентир первого14-дневного теста без измеренной базы. Не прогноз и не обещание. Нужен источник/дедупликация релевантных людей; бюджет0₽ и до3ч/неделю. Число материалов не гарантирует этот переход.",
+      "owner": "Контент-директор предлагает; владелец утверждает"
+    }
+  ],
+  "content": [
+    {
+      "id": "V-202611-REL-01",
+      "title": "Один вечер: свои люди и живой армянский",
+      "briefPath": "projects/vernatun/departments/reel/jobs/V-202611-REL-01/00-brief.md",
+      "plannedDate": "2026-11-11",
+      "product": "Разговорные встречи",
+      "format": "Короткое видео",
+      "channel": [
+        "IG",
+        "TG",
+        "YouTube Shorts"
+      ],
+      "stageIds": [
+        "awareness",
+        "desire"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202611-CAR-02",
+      "title": "Можно прийти одному: три понятных шага",
+      "briefPath": "projects/vernatun/departments/carousel/jobs/V-202611-CAR-02/00-brief.md",
+      "plannedDate": "2026-11-13",
+      "product": "Разговорные встречи",
+      "format": "Карусель",
+      "channel": [
+        "TG",
+        "IG"
+      ],
+      "stageIds": [
+        "desire"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202611-ART-01",
+      "title": "Ближайшая встреча: повод, условия, как попасть",
+      "briefPath": "projects/vernatun/departments/article/jobs/V-202611-ART-01/00-brief.md",
+      "plannedDate": "2026-11-15",
+      "product": "Разговорные встречи",
+      "format": "Короткий TG-текст",
+      "channel": [
+        "TG"
+      ],
+      "stageIds": [
+        "registration",
+        "attendance"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202611-CAR-01",
+      "title": "Первый вечер: от входа до первого разговора",
+      "briefPath": "projects/vernatun/departments/carousel/jobs/V-202611-CAR-01/00-brief.md",
+      "plannedDate": "2026-11-18",
+      "product": "Разговорные встречи",
+      "format": "Карусель",
+      "channel": [
+        "TG",
+        "IG"
+      ],
+      "stageIds": [
+        "desire",
+        "registration",
+        "attendance"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202611-CAR-03",
+      "title": "Как мы помогаем, когда слово ускользнуло",
+      "briefPath": "projects/vernatun/departments/carousel/jobs/V-202611-CAR-03/00-brief.md",
+      "plannedDate": "2026-11-20",
+      "product": "Разговорные встречи",
+      "format": "Карусель",
+      "channel": [
+        "TG",
+        "IG"
+      ],
+      "stageIds": [
+        "desire"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202611-ART-02",
+      "title": "Ближайшая встреча: повод, условия, как попасть",
+      "briefPath": "projects/vernatun/departments/article/jobs/V-202611-ART-02/00-brief.md",
+      "plannedDate": "2026-11-22",
+      "product": "Разговорные встречи",
+      "format": "Короткий TG-текст",
+      "channel": [
+        "TG"
+      ],
+      "stageIds": [
+        "registration",
+        "attendance"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202611-REL-02",
+      "title": "Что происходит в первые пять минут знакомства",
+      "briefPath": "projects/vernatun/departments/reel/jobs/V-202611-REL-02/00-brief.md",
+      "plannedDate": "2026-11-25",
+      "product": "Комьюнити и активности",
+      "format": "Короткое видео",
+      "channel": [
+        "IG",
+        "TG",
+        "YouTube Shorts"
+      ],
+      "stageIds": [
+        "awareness",
+        "desire"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202611-CAR-04",
+      "title": "Зачем я пришёл и почему вернулся",
+      "briefPath": "projects/vernatun/departments/carousel/jobs/V-202611-CAR-04/00-brief.md",
+      "plannedDate": "2026-11-27",
+      "product": "Комьюнити и активности",
+      "format": "Карусель",
+      "channel": [
+        "TG",
+        "IG"
+      ],
+      "stageIds": [
+        "return",
+        "advocacy"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202611-ART-03",
+      "title": "Ближайшая встреча: повод, условия, как попасть",
+      "briefPath": "projects/vernatun/departments/article/jobs/V-202611-ART-03/00-brief.md",
+      "plannedDate": "2026-11-29",
+      "product": "Разговорные встречи",
+      "format": "Короткий TG-текст",
+      "channel": [
+        "TG"
+      ],
+      "stageIds": [
+        "registration",
+        "attendance"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-REL-01",
+      "title": "Не в Москве? Разговор может быть ближе",
+      "briefPath": "projects/vernatun/departments/reel/jobs/V-202612-REL-01/00-brief.md",
+      "plannedDate": "2026-12-02",
+      "product": "Онлайн-комнаты",
+      "format": "Короткое видео",
+      "channel": [
+        "IG",
+        "TG",
+        "YouTube Shorts"
+      ],
+      "stageIds": [
+        "awareness",
+        "desire"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-CAR-01",
+      "title": "Первый созвон: тема, вход, правила разговора",
+      "briefPath": "projects/vernatun/departments/carousel/jobs/V-202612-CAR-01/00-brief.md",
+      "plannedDate": "2026-12-04",
+      "product": "Онлайн-комнаты",
+      "format": "Карусель",
+      "channel": [
+        "TG",
+        "IG"
+      ],
+      "stageIds": [
+        "desire",
+        "return"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-ART-01",
+      "title": "Ближайшая встреча: повод, условия, как попасть",
+      "briefPath": "projects/vernatun/departments/article/jobs/V-202612-ART-01/00-brief.md",
+      "plannedDate": "2026-12-06",
+      "product": "Разговорные встречи",
+      "format": "Короткий TG-текст",
+      "channel": [
+        "TG"
+      ],
+      "stageIds": [
+        "registration",
+        "attendance"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-REL-02",
+      "title": "Мой армянский живёт в разговорах с близкими",
+      "briefPath": "projects/vernatun/departments/reel/jobs/V-202612-REL-02/00-brief.md",
+      "plannedDate": "2026-12-09",
+      "product": "Разговорные встречи",
+      "format": "Короткое видео",
+      "channel": [
+        "IG",
+        "TG",
+        "YouTube Shorts"
+      ],
+      "stageIds": [
+        "awareness",
+        "desire"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-CAR-02",
+      "title": "Что хочется повторять в клубе каждый месяц",
+      "briefPath": "projects/vernatun/departments/carousel/jobs/V-202612-CAR-02/00-brief.md",
+      "plannedDate": "2026-12-11",
+      "product": "Клубная подписка",
+      "format": "Карусель",
+      "channel": [
+        "TG",
+        "IG"
+      ],
+      "stageIds": [
+        "return",
+        "membership"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-ART-02",
+      "title": "Ближайшая встреча: повод, условия, как попасть",
+      "briefPath": "projects/vernatun/departments/article/jobs/V-202612-ART-02/00-brief.md",
+      "plannedDate": "2026-12-13",
+      "product": "Разговорные встречи",
+      "format": "Короткий TG-текст",
+      "channel": [
+        "TG"
+      ],
+      "stageIds": [
+        "registration",
+        "attendance"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-REL-03",
+      "title": "История одной семейной традиции",
+      "briefPath": "projects/vernatun/departments/reel/jobs/V-202612-REL-03/00-brief.md",
+      "plannedDate": "2026-12-16",
+      "product": "Комьюнити и активности",
+      "format": "Короткое видео",
+      "channel": [
+        "IG",
+        "TG",
+        "YouTube Shorts"
+      ],
+      "stageIds": [
+        "awareness",
+        "desire"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-CAR-03",
+      "title": "Три вопроса о традициях для настоящего разговора",
+      "briefPath": "projects/vernatun/departments/carousel/jobs/V-202612-CAR-03/00-brief.md",
+      "plannedDate": "2026-12-18",
+      "product": "Разговорные встречи",
+      "format": "Карусель",
+      "channel": [
+        "TG",
+        "IG"
+      ],
+      "stageIds": [
+        "desire"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-ART-03",
+      "title": "Ближайшая встреча: повод, условия, как попасть",
+      "briefPath": "projects/vernatun/departments/article/jobs/V-202612-ART-03/00-brief.md",
+      "plannedDate": "2026-12-20",
+      "product": "Разговорные встречи",
+      "format": "Короткий TG-текст",
+      "channel": [
+        "TG"
+      ],
+      "stageIds": [
+        "registration",
+        "attendance"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-REL-04",
+      "title": "Люди, с которыми этот год стал теплее",
+      "briefPath": "projects/vernatun/departments/reel/jobs/V-202612-REL-04/00-brief.md",
+      "plannedDate": "2026-12-23",
+      "product": "Комьюнити и активности",
+      "format": "Короткое видео",
+      "channel": [
+        "IG",
+        "TG",
+        "YouTube Shorts"
+      ],
+      "stageIds": [
+        "awareness",
+        "return",
+        "advocacy"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-CAR-04",
+      "title": "Что хочется обсудить вместе в январе",
+      "briefPath": "projects/vernatun/departments/carousel/jobs/V-202612-CAR-04/00-brief.md",
+      "plannedDate": "2026-12-25",
+      "product": "Комьюнити и активности",
+      "format": "Карусель",
+      "channel": [
+        "TG",
+        "IG"
+      ],
+      "stageIds": [
+        "return",
+        "reactivation"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-ART-04",
+      "title": "Ближайшая встреча: повод, условия, как попасть",
+      "briefPath": "projects/vernatun/departments/article/jobs/V-202612-ART-04/00-brief.md",
+      "plannedDate": "2026-12-27",
+      "product": "Разговорные встречи",
+      "format": "Короткий TG-текст",
+      "channel": [
+        "TG"
+      ],
+      "stageIds": [
+        "registration",
+        "attendance"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-CAR-05",
+      "title": "Наш год: реальные моменты и спасибо людям",
+      "briefPath": "projects/vernatun/departments/carousel/jobs/V-202612-CAR-05/00-brief.md",
+      "plannedDate": "2026-12-29",
+      "product": "Комьюнити и активности",
+      "format": "Карусель",
+      "channel": [
+        "TG",
+        "IG"
+      ],
+      "stageIds": [
+        "return",
+        "advocacy",
+        "reactivation"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-CAR-06",
+      "title": "Куда идём в январе: разговоры, люди, практика",
+      "briefPath": "projects/vernatun/departments/carousel/jobs/V-202612-CAR-06/00-brief.md",
+      "plannedDate": "2026-12-30",
+      "product": "Разговорные встречи",
+      "format": "Карусель",
+      "channel": [
+        "TG",
+        "IG"
+      ],
+      "stageIds": [
+        "desire",
+        "return",
+        "reactivation"
+      ],
+      "status": "planned",
+      "publication": null
+    },
+    {
+      "id": "V-202612-ART-05",
+      "title": "Ближайшая встреча: повод, условия, как попасть",
+      "briefPath": "projects/vernatun/departments/article/jobs/V-202612-ART-05/00-brief.md",
+      "plannedDate": "2026-12-31",
+      "product": "Разговорные встречи",
+      "format": "Короткий TG-текст",
+      "channel": [
+        "TG"
+      ],
+      "stageIds": [
+        "registration",
+        "attendance"
+      ],
+      "status": "planned",
+      "publication": null
+    }
+  ],
+  "series": [
+    {
+      "id": "history-awareness",
+      "stageId": "awareness",
+      "metricId": "stage-awareness",
+      "label": "История уникальных людей: Узнать о клубе",
+      "points": []
+    },
+    {
+      "id": "history-desire",
+      "stageId": "desire",
+      "metricId": "stage-desire",
+      "label": "История уникальных людей: Захотеть прийти",
+      "points": []
+    },
+    {
+      "id": "history-registration",
+      "stageId": "registration",
+      "metricId": "stage-registration",
+      "label": "История уникальных людей: Записаться",
+      "points": []
+    },
+    {
+      "id": "history-attendance",
+      "stageId": "attendance",
+      "metricId": "stage-attendance",
+      "label": "История уникальных людей: Прийти впервые",
+      "points": []
+    },
+    {
+      "id": "history-return",
+      "stageId": "return",
+      "metricId": "stage-return",
+      "label": "История уникальных людей: Вернуться",
+      "points": []
+    },
+    {
+      "id": "history-membership",
+      "stageId": "membership",
+      "metricId": "stage-membership",
+      "label": "История уникальных людей: Подписка",
+      "points": []
+    },
+    {
+      "id": "history-advocacy",
+      "stageId": "advocacy",
+      "metricId": "stage-advocacy",
+      "label": "История уникальных людей: Рекомендации",
+      "points": []
+    },
+    {
+      "id": "history-reactivation",
+      "stageId": "reactivation",
+      "metricId": "stage-reactivation",
+      "label": "История уникальных людей: Реактивация",
+      "points": []
+    }
+  ],
+  "meetings": [],
+  "contentMechanics": [
+    {
+      "id": "idea-humor-inner-translator",
+      "stageIds": [
+        "awareness"
+      ],
+      "kind": "humor",
+      "title": "Внутренний переводчик завис",
+      "need": "Узнать себя и найти людей, с которыми можно смеяться над знакомой ситуацией.",
+      "barrier": "Кажется, что разговорный клуб — экзамен и туда ходят только свободно говорящие.",
+      "purpose": "Добрый узнаваемый юмор даёт первый контакт с клубом и повод перейти в профиль, где видны реальные встречи.",
+      "example": "Скетч: герой уверенно репетирует одну фразу по дороге. За столом собеседник отвечает неожиданным вопросом — внутренний переводчик показывает «загрузка». В финале сосед помогает, и разговор продолжается. Смеёмся над ситуацией, не над акцентом или происхождением.",
+      "hook": "Когда выучил идеальную фразу, но собеседник не читал твой сценарий.",
+      "format": "Reels / Shorts · короткий скетч",
+      "channels": [
+        "IG",
+        "YouTube Shorts",
+        "TG"
+      ],
+      "cta": "Узнал себя? Загляни в профиль: там показываем, как общаемся на встречах.",
+      "successMetric": "Досмотры, пересылки и переходы в профиль; отдельно — релевантные подписки и источник первых визитов. Просмотры не равны гостям.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-humor-expectation-reality",
+      "stageIds": [
+        "awareness"
+      ],
+      "kind": "humor",
+      "title": "Пришёл только послушать: ожидание и реальность",
+      "need": "Улыбнуться узнаваемым ситуациям и найти близкий по настроению круг.",
+      "barrier": "По слову «разговорный» представляешь строгий урок, где за ошибку ставят оценку.",
+      "purpose": "Фановая карусель знакомит с тоном клуба, даёт повод переслать другу и посмотреть реальную атмосферу встречи.",
+      "example": "Пять добрых пар ожидание/реальность: 1. «Буду загадочно молчать» / «сам спорю, где лучшие выходные». 2. «Вспомню все слова заранее» / «нужное слово всплывает по дороге домой». 3. «Приду на пять минут» / «уже выбираю следующую тему». 4. «Никого не знаю» / «спрашиваю имя в третий раз, и мы оба смеёмся». 5. «Главное — идеальная фраза» / «главное — чтобы разговор продолжился». Это постановочные ситуации, не отзывы реальных гостей.",
+      "hook": "План: посидеть тихо. Через двадцать минут: «Нет, сейчас я объясню!»",
+      "format": "Карусель · юмор / ожидание–реальность",
+      "channels": [
+        "IG",
+        "TG"
+      ],
+      "cta": "Перешли тому, кто тоже «только послушать», и подпишись на истории клуба; реальный формат и ближайшая встреча — в профиле.",
+      "successMetric": "Пересылки, досмотры карусели там, где доступны, переходы в профиль и релевантные подписки. Источник реальных визитов учитывать отдельно.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-useful-conversation-rescue",
+      "stageIds": [
+        "awareness",
+        "desire"
+      ],
+      "kind": "useful",
+      "title": "Разговор не обязан быть идеальным",
+      "need": "Получить маленькую полезную опору, к которой можно вернуться.",
+      "barrier": "Страх забыть слово и остановить разговор.",
+      "purpose": "Сохраняемая карусель показывает поддерживающий подход клуба и связывает практическую пользу с живой беседой.",
+      "example": "Карусель: 1) не помню слово — описываю смысл; 2) не понял — прошу повторить; 3) боюсь ошибиться — начинаю с короткой мысли; 4) прошу собеседника помочь. Русскоязычный черновик; армянские формулировки перед производством проверяет редактор.",
+      "hook": "Четыре способа продолжить разговор, когда нужное слово исчезло.",
+      "format": "Карусель · памятка для сохранения",
+      "channels": [
+        "IG",
+        "TG"
+      ],
+      "cta": "Сохрани перед следующим разговором; в профиле — как попробовать это вместе на встрече.",
+      "successMetric": "Сохранения и пересылки относительно доступного охвата, переходы к описанию клуба; посещения учитывать отдельно.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-series-first-evening",
+      "stageIds": [
+        "awareness",
+        "desire"
+      ],
+      "kind": "series",
+      "title": "Мини-сериал «Я только послушать»",
+      "need": "Понять, что ждёт новичка, через героя, за которым интересно наблюдать.",
+      "barrier": "Холодной аудитории сложно представить себя в незнакомой компании.",
+      "purpose": "Сквозной герой и небольшой конфликт поддерживают ожидание продолжения, показывая атмосферу без обещания мгновенной дружбы.",
+      "example": "Предложение четырёх эпизодов с одним вымышленным героем: 1. «У двери» — герой приходит только послушать и решает, заходить ли. 2. «Первый вопрос» — готовит идеальный ответ, но начинает с простой честной фразы. 3. «Слово потерялось» — сосед помогает, герой впервые задаёт вопрос сам. 4. «Ещё одна встреча» — герой выбирает тему следующего вечера. Каждый эпизод завершает свой маленький сюжет и оставляет вопрос следующему; сериал ещё не снят.",
+      "hook": "Я пришёл только послушать. Почему через минуту все ждут мой ответ?",
+      "format": "Серия Reels / Shorts · четыре связанных скетча",
+      "channels": [
+        "IG",
+        "YouTube Shorts",
+        "TG"
+      ],
+      "cta": "Подпишись на продолжение истории; условия реальной встречи — по ссылке в профиле.",
+      "successMetric": "Досмотры эпизодов, возвращающиеся зрители там, где доступны, переходы к следующей части и в профиль. Не заявлять эффект на посещаемость без учёта источника.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-interactive-choose-reply",
+      "stageIds": [
+        "awareness"
+      ],
+      "kind": "interactive",
+      "title": "Как бы ты ответил?",
+      "need": "Включиться в лёгкий разговор без оценки уровня языка.",
+      "barrier": "Длинный рассказ о клубе трудно досмотреть незнакомому человеку.",
+      "purpose": "Небольшой выбор превращает наблюдателя в участника и демонстрирует темы встреч.",
+      "example": "В кадре бытовая ситуация: друг опоздал, но пришёл с отличной историей. Предлагаем три добрых варианта реакции и просим придумать свой; следующая карточка объясняет, что в клубе можно обсуждать разные ответы.",
+      "hook": "Друг опоздал на час. Твой первый вопрос — какой?",
+      "format": "Reels-вопрос / опрос / короткая карусель",
+      "channels": [
+        "IG",
+        "TG"
+      ],
+      "cta": "Выбери вариант или предложи свой; посмотри тему ближайшей подтверждённой встречи.",
+      "successMetric": "Ответы и участие в опросе, переходы к теме встречи; активность не выдаётся за намерение купить билет.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-trust-evening-through-guest",
+      "stageIds": [
+        "desire"
+      ],
+      "kind": "trust",
+      "title": "Один вечер глазами гостя",
+      "need": "Понять, кто приходит и будет ли мне комфортно.",
+      "barrier": "Красивый анонс не объясняет реальный опыт участника.",
+      "purpose": "Конкретная мини-история гостя помогает сопоставить ожидания с действительным форматом.",
+      "example": "С согласия гостя: «с чем пришёл → какой момент запомнился → что оказалось иначе, чем ожидал». Показываем обычный разговор, включая паузы; не сочиняем отзыв и не обещаем одинаковый результат всем.",
+      "hook": "Что на самом деле происходит, если прийти одному?",
+      "format": "Reels-интервью / карусель с реальной цитатой",
+      "channels": [
+        "IG",
+        "TG"
+      ],
+      "cta": "Посмотри условия ближайшей встречи и реши, подходит ли тебе такой вечер.",
+      "successMetric": "Переходы к карточке события и вопросы об участии; добровольный ответ новых гостей об источнике.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-useful-single-event-card",
+      "stageIds": [
+        "registration"
+      ],
+      "kind": "useful",
+      "title": "Всё о встрече в одной карточке",
+      "need": "Быстро решить, подходит ли конкретный вечер, и записаться.",
+      "barrier": "Дата, цена, адрес и запись разбросаны по разным сообщениям.",
+      "purpose": "Одна проверенная карточка убирает неопределённость перед регистрацией.",
+      "example": "Карусель: тема и для кого вечер → подтверждённые дата/время → точный адрес → полная стоимость и что включено → одна рабочая ссылка записи. Не заполнять неизвестное выдуманными реквизитами.",
+      "hook": "Хочешь прийти? Вот все условия без поиска по чату.",
+      "format": "Карусель / закреплённый анонс",
+      "channels": [
+        "TG",
+        "IG"
+      ],
+      "cta": "Запишись по единственной ссылке в карточке после проверки условий.",
+      "successMetric": "Переходы по ссылке и уникальные регистрации одного события; доля завершённых регистраций только при совместимой базе.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-useful-first-visit-route",
+      "stageIds": [
+        "attendance"
+      ],
+      "kind": "useful",
+      "title": "От метро до первого знакомства",
+      "need": "Спокойно добраться и понять, что делать после входа.",
+      "barrier": "Страх потеряться, опоздать или не узнать свою компанию.",
+      "purpose": "Короткий маршрут и понятная встреча гостя снижают практические барьеры первого визита.",
+      "example": "Карусель для записавшихся: подтверждённый выход метро/вход → ориентир внутри → как узнать ведущего → что происходит в первые минуты → куда обратиться при затруднении. Снять только после проверки реального места.",
+      "hook": "Ты уже записался. Вот что будет от входной двери до первого вопроса.",
+      "format": "Карусель-памятка / короткое видео маршрута",
+      "channels": [
+        "TG",
+        "Чат подтверждённого события"
+      ],
+      "cta": "Сохрани маршрут и приходи к подтверждённому времени; если потеряешься — используй указанный контакт ведущего.",
+      "successMetric": "Фактические первые визиты и неявки среди зарегистрированных этой встречи, вопросы о дороге; сохранения считать отдельной вспомогательной метрикой.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-trust-first-five-minutes",
+      "stageIds": [
+        "attendance"
+      ],
+      "kind": "trust",
+      "title": "Первые пять минут без сюрпризов",
+      "need": "Знать, как включиться, если никого не знаешь.",
+      "barrier": "Неловкость входа в уже знакомую компанию.",
+      "purpose": "Показываем конкретное действие ведущего, а не общее обещание «у нас уютно».",
+      "example": "Постановочный пример с участниками, давшими согласие: ведущий встречает новичка, представляет соседям и предлагает простой вопрос. Подпись честно обозначает демонстрацию; реальное сопровождение должен обеспечить ведущий.",
+      "hook": "Самая сложная часть — открыть дверь. Показываем, что после неё.",
+      "format": "Reels-демонстрация / карточка новичка",
+      "channels": [
+        "IG",
+        "TG"
+      ],
+      "cta": "Перед визитом посмотри памятку; на месте обратись к ведущему.",
+      "successMetric": "Неявки и отзывы о первом включении после встречи; не подменять реальное качество приёма просмотрами видео.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-series-unfinished-conversation",
+      "stageIds": [
+        "return"
+      ],
+      "kind": "series",
+      "title": "Продолжим за тем же столом",
+      "need": "Снова увидеть знакомых и продолжить начатую тему.",
+      "barrier": "После хорошего вечера нет конкретного повода вернуться.",
+      "purpose": "Связь между встречами создаёт содержательное продолжение, а не искусственное обещание дружбы.",
+      "example": "С согласия участников: короткий итог спорного вопроса прошлого вечера без персональных подробностей и новая развилка для следующего подтверждённого события. Каждая встреча понятна новичку, даже если он не видел предыдущие части.",
+      "hook": "Мы так и не решили: идеальный выходной — по плану или спонтанно?",
+      "format": "Серия коротких итогов / карусель-продолжение",
+      "channels": [
+        "TG",
+        "IG"
+      ],
+      "cta": "Выбери позицию и приходи продолжить на следующей подтверждённой встрече.",
+      "successMetric": "Повторные визиты в определённом окне и зрелые когорты возврата; реакции на тему — отдельно.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-interactive-theme-next-evening",
+      "stageIds": [
+        "return"
+      ],
+      "kind": "interactive",
+      "title": "Следующую тему выбираем вместе",
+      "need": "Влиять на формат и получить подходящий повод вернуться.",
+      "barrier": "Тема или время могут не совпадать с интересом прежних гостей.",
+      "purpose": "Опрос помогает проверить интерес, не объявляя ответы обещанием прийти.",
+      "example": "Предложить два реально осуществимых варианта темы и поле для своего; после решения ведущего опубликовать подтверждённый выбор с датой. Не обещать проводить все предложенные варианты.",
+      "hook": "О чём хочется спорить за следующим столом?",
+      "format": "Опрос / короткая игровая карусель",
+      "channels": [
+        "TG"
+      ],
+      "cta": "Проголосуй; после подтверждения события отдельно запишись.",
+      "successMetric": "Ответы по вариантам и последующие повторные визиты; голос в опросе не считается регистрацией.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-useful-membership-choice",
+      "stageIds": [
+        "membership"
+      ],
+      "kind": "useful",
+      "title": "Разовый билет или пакет?",
+      "need": "Понять выгоду регулярного участия без скрытых условий.",
+      "barrier": "Подписка может оказаться невыгодной при редких визитах или отсутствии мест.",
+      "purpose": "Честное сравнение помогает повторным гостям оценить будущий продукт; сейчас это гипотеза до расчёта экономики.",
+      "example": "Черновик будущей карусели: разовый билет/пакет → сколько визитов доступно → срок → ограничения и места → при какой частоте вариант выгоднее. Цены и выгоду не выдумывать; выпуск возможен после утверждения тарифа, календаря и правил.",
+      "hook": "Если приходишь регулярно: когда пакет действительно имеет смысл?",
+      "format": "Карусель-сравнение · после продуктового решения",
+      "channels": [
+        "TG",
+        "Сайт клуба"
+      ],
+      "cta": "Пока тарифа нет — добровольно обсуди с владельцем удобную частоту; оплату не предлагать.",
+      "successMetric": "Сначала предметные ответы повторных гостей о выборе; после отдельного запуска — реальные оплаты среди совместимой базы вернувшихся, а не намерения.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-invitation-friend-one-link",
+      "stageIds": [
+        "advocacy"
+      ],
+      "kind": "invitation",
+      "title": "Тот самый друг за нашим столом",
+      "need": "Позвать человека, которому близок такой вечер.",
+      "barrier": "Другу сложно объяснить формат и условия одной пересылкой.",
+      "purpose": "Пересылаемая карточка даёт правдивый контекст и простой следующий шаг без массовых сообщений.",
+      "example": "Карусель: «Кому ты бы отправил это?» → живой фрагмент разговора с согласиями → для кого встреча → подтверждённые условия → ссылка записи. Не придумывать скидку за друга или вымышленные рекомендации.",
+      "hook": "Есть друг, с которым этот разговор стал бы ещё интереснее?",
+      "format": "Карусель-приглашение / Reels-фрагмент",
+      "channels": [
+        "TG",
+        "IG"
+      ],
+      "cta": "Перешли одному другу, которому это правда подходит; он сам решает, записываться ли.",
+      "successMetric": "Новые гости, добровольно назвавшие рекомендацию источником; пересылки — вспомогательный сигнал, не подтверждённые приведённые люди.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    },
+    {
+      "id": "idea-invitation-welcome-back",
+      "stageIds": [
+        "reactivation"
+      ],
+      "kind": "invitation",
+      "title": "Можно вернуться с любой паузы",
+      "need": "Вернуться без оправданий и увидеть новый подходящий повод.",
+      "barrier": "Неловко возвращаться после долгого отсутствия, неясно, изменился ли формат.",
+      "purpose": "Открытое приглашение снижает эмоциональный барьер и связывает возвращение с конкретным событием.",
+      "example": "Общий пост: «давно не виделись» → что сохранилось и что действительно изменилось → новая тема и подтверждённые условия. Без персональных списков отсутствующих и давления «почему пропал».",
+      "hook": "Не нужно объяснять паузу. Можно просто снова прийти.",
+      "format": "Пост / карусель возвращения",
+      "channels": [
+        "TG"
+      ],
+      "cta": "Посмотри ближайшую подтверждённую встречу и запишись, если сейчас удобно.",
+      "successMetric": "Вернувшиеся из заранее определённой неактивной базы, например без визита 60 дней после утверждения правила; общий охват не является знаменателем.",
+      "status": "proposed",
+      "sourceId": "mechanics-owner-20261110"
+    }
+  ]
+}
