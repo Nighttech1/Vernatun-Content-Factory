@@ -1,0 +1,75 @@
+name: Activate previously tested Studio release
+on:
+  push:
+    branches: [main]
+    paths: [.github/ops/studio-activation.json]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: growth-center-release
+  cancel-in-progress: false
+jobs:
+  activate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: verify
+        name: Verify original build, code identity and unexpired artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,re,subprocess
+          from pathlib import Path
+          spec=json.loads(Path('.github/ops/studio-activation.json').read_text())
+          def api(path):
+              return json.loads(subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/'+path]))
+          run,artifact=spec['run'],spec['artifact']
+          assert all(type(n) is int and n>0 for n in (run,artifact))
+          r=api(f'actions/runs/{run}'); a=api(f'actions/artifacts/{artifact}')
+          assert r['head_branch']=='main' and r['path']=='.github/workflows/studio-release.yml' and r['event']=='push' and r['status']=='completed'
+          assert any(j['name']=='build' and j['conclusion']=='success' for j in api(f'actions/runs/{run}/jobs')['jobs'])
+          assert not a['expired'] and a['name']=='studio-tested-runtime' and a['workflow_run']['id']==run
+          prior=json.loads(subprocess.check_output(['git','show',r['head_sha']+':.github/ops/studio-release.json']))
+          assert all(re.fullmatch('[0-9a-f]{40}',prior[k]) for k in ('source','previous'))
+          assert re.fullmatch('[0-9a-f]{40}',spec['fontsBlob'])
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              for k,v in dict(source=prior['source'],previous=prior['previous'],run=run,artifact=artifact,fonts=spec['fontsBlob']).items(): print(f'{k}={v}',file=f)
+          PY
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ steps.verify.outputs.artifact }}
+          run-id: ${{ steps.verify.outputs.run }}
+          github-token: ${{ github.token }}
+          path: payload
+          merge-multiple: true
+      - name: Retrieve receiver-encrypted font envelope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLOB: ${{ steps.verify.outputs.fonts }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/git/blobs/$BLOB" --jq '.content' | base64 -d > payload/fonts.cms
+          test "$(git hash-object payload/fonts.cms)" = "$BLOB"
+          test "$(wc -c < payload/fonts.cms)" -lt 180000
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: '14822864752'
+          run-id: '45185721979'
+          github-token: ${{ github.token }}
+          path: previous-trust
+          merge-multiple: true
+      - name: Deliver verified bundle to the pinned VPS
+        env:
+          STUDIO_SOURCE: ${{ steps.verify.outputs.source }}
+          STUDIO_PREVIOUS: ${{ steps.verify.outputs.previous }}
+          STUDIO_SSH_KEY: ${{ secrets.INFINITYS_DOOR_VPS_SSH_KEY }}
+          STUDIO_SSH_USER: ${{ secrets.INFINITYS_DOOR_VPS_USER }}
+          STUDIO_SSH_PORT: ${{ secrets.INFINITYS_DOOR_VPS_PORT }}
+          STUDIO_HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS }}
+        run: bash scripts/studio/transfer-release.sh

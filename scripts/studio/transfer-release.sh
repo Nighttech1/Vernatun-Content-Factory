@@ -11,10 +11,15 @@ if [[ -n "$STUDIO_HOST_KEYS" ]]; then printf '%s\n' "$STUDIO_HOST_KEYS" > "$temp
 host="$STUDIO_SSH_USER@content.vernatunspeakclub.com"
 opts=(-i "$temp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$temp/hosts" -o ConnectTimeout=15)
 remote="/var/tmp/vernatun-studio-$STUDIO_SOURCE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-python3 scripts/studio/prepare-fonts.py "$temp/fonts"
-tar -C "$temp/fonts" -czf payload/brand-fonts.tar.gz .
+sealed=0
+if [[ -f payload/fonts.cms ]]; then
+  sealed=1
+else
+  python3 scripts/studio/prepare-fonts.py "$temp/fonts"
+  tar -C "$temp/fonts" -czf payload/brand-fonts.tar.gz .
+fi
 cd payload
-sha256sum brand-fonts.tar.gz >> checksums
+if [[ "$sealed" = 0 ]]; then sha256sum brand-fonts.tar.gz >> checksums; fi
 sha256sum --check checksums
 size="$(du -sb . | cut -f1)"
 app="$(gzip -l app.tar.gz | awk 'NR==2{print $2}')"
@@ -37,9 +42,36 @@ mkdir "$5"
 PREFLIGHT
 # Clean only the freshly created directory owned by this run, including after SCP failure.
 cleanup() {
-  ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,brand-fonts.tar.gz,checksums,web-release.sh,apply-release.sh,dataset.json}; rmdir -- '$remote'" || true
+  ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,dataset.json}; rmdir -- '$remote'" || true
   rm -rf "$temp"
 }
 trap cleanup EXIT
-scp "${opts[@]}" -P "$port" app.tar.gz worker.tar.gz asr.tar.gz brand-fonts.tar.gz checksums web-release.sh apply-release.sh dataset.json "$host:$remote/"
+files=(app.tar.gz worker.tar.gz asr.tar.gz checksums web-release.sh apply-release.sh dataset.json)
+if [[ "$sealed" = 1 ]]; then files+=(fonts.cms); else files+=(brand-fonts.tar.gz); fi
+scp "${opts[@]}" -P "$port" "${files[@]}" "$host:$remote/"
+if [[ "$sealed" = 1 ]]; then
+  ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$remote'" <<'OPEN_FONTS'
+set -euo pipefail
+umask 077
+cd "$1"
+openssl cms -decrypt -binary -inform DER -in fonts.cms -recip /etc/vernatun-content-provision/fonts.crt -inkey /etc/vernatun-content-provision/fonts.key -out brand-fonts.tar.gz
+python3 - <<'VERIFY_FONTS'
+import hashlib, tarfile
+expected={"AA-Logotyper-Regular.otf":"d014da723a114374672763a25eb4a844031911839278af4146e70c6e53ca2aea","MV-WEEKEND.otf":"3eff48d31c0b0d52d9131a638f5fa35594d72c6132615bf9ce2f76ffa350a92f"}
+with tarfile.open("brand-fonts.tar.gz") as tar:
+    found=set()
+    for member in tar:
+        assert member.isfile() and member.name in expected and member.name not in found and member.size<=100000
+        assert hashlib.sha256(tar.extractfile(member).read()).hexdigest()==expected[member.name]
+        found.add(member.name)
+    assert found==set(expected)
+VERIFY_FONTS
+sha256sum brand-fonts.tar.gz >> checksums
+echo STUDIO_TWO_APPROVED_FONTS_VERIFIED
+OPEN_FONTS
+fi
 ssh "${opts[@]}" -p "$port" "$host" "bash '$remote/apply-release.sh' '$STUDIO_SOURCE' '$STUDIO_PREVIOUS' '$remote'"
+
+if [[ "$sealed" = 1 ]]; then
+  ssh "${opts[@]}" -p "$port" "$host" 'rm -f -- /etc/vernatun-content-provision/fonts.key /etc/vernatun-content-provision/fonts.crt'
+fi
