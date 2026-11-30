@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Invoked on the owner's VPS with verified binaries, under the existing release lock.
+set -Eeuo pipefail
+umask 077
+source_id="$1"; previous="$2"; stage="$3"
+[[ "$(id -u)" = 0 && "$source_id" =~ ^[a-f0-9]{40}$ && "$previous" =~ ^[a-f0-9]{40}$ && "$stage" = "/var/tmp/vernatun-studio-$source_id-"* ]]
+exec 8>/run/lock/vernatun-studio-install.lock
+flock -n 8
+cd "$stage"
+sha256sum --check checksums
+[[ "$(readlink -f /opt/content-factory/current)" = "/opt/content-factory/releases/$previous" ]]
+systemctl is-active --quiet content-factory.service
+install -d -m 0755 /opt/vernatun-media/worker/releases /opt/vernatun-media/models
+release=/opt/vernatun-media/worker/releases/$source_id
+link=/opt/vernatun-media/worker/current
+unit=/etc/systemd/system/vernatun-content-worker.service
+worker_env=/etc/vernatun-content-worker.env
+web_env=/etc/content-factory/app.env
+saved="/opt/content-factory/backups/studio-$source_id-$(date -u +%Y%m%dT%H%M%S)"
+install -d -m 0700 "$saved"
+test -f "$web_env" && test ! -L "$web_env"
+cp -p -- "$web_env" "$saved/web.env"
+old_worker="$(readlink -f "$link" 2>/dev/null || true)"
+[[ ! -e "$link" || ( -L "$link" && "$old_worker" = /opt/vernatun-media/worker/releases/* ) ]]
+for item in "$unit" "$worker_env"; do if [[ -f "$item" ]]; then cp -p -- "$item" "$saved/"; else [[ ! -e "$item" && ! -L "$item" ]]; fi; done
+prior_active=0; prior_enabled=0
+if systemctl is-active --quiet vernatun-content-worker.service; then prior_active=1; fi
+if systemctl is-enabled --quiet vernatun-content-worker.service; then prior_enabled=1; fi
+rollback() {
+  rc=$?; trap - ERR; set +e
+  systemctl stop vernatun-content-worker.service
+  if [[ "$prior_enabled" = 0 ]]; then systemctl disable vernatun-content-worker.service; fi
+  cp -p -- "$saved/web.env" "$web_env"
+  if [[ -e "$saved/vernatun-content-worker.service" ]]; then cp -p "$saved/vernatun-content-worker.service" "$unit"; else rm -f "$unit"; fi
+  if [[ -e "$saved/vernatun-content-worker.env" ]]; then cp -p "$saved/vernatun-content-worker.env" "$worker_env"; else rm -f "$worker_env"; fi
+  if [[ -n "$old_worker" && -d "$old_worker" ]]; then ln -sfnT "$old_worker" "$link"; elif [[ -L "$link" && "$(readlink -f "$link")" = "$release" ]]; then rm "$link"; fi
+  systemctl daemon-reload
+  if [[ "$prior_active" = 1 ]]; then systemctl start vernatun-content-worker.service; fi
+  current="$(readlink -f /opt/content-factory/current)"
+  if [[ "$current" = "/opt/content-factory/releases/$source_id" ]]; then ln -s "/opt/content-factory/releases/$previous" "/opt/content-factory/.studio-rollback-$source_id" && mv -Tf "/opt/content-factory/.studio-rollback-$source_id" /opt/content-factory/current; fi
+  systemctl restart content-factory.service
+  systemctl is-active --quiet content-factory.service && [[ "$(readlink -f /opt/content-factory/current)" = "/opt/content-factory/releases/$previous" ]] && echo STUDIO_PREVIOUS_RELEASE_RESTORED
+  exit "$rc"
+}
+trap rollback ERR
+# Extract only archives assembled from trusted code in the build step.
+install -d -m 0755 "$release"
+tar --no-same-owner -xf worker.tar.gz -C "$release"
+chmod -R u=rwX,go=rX "$release"
+ln -sfnT "$release" "$link.next" && mv -Tf "$link.next" "$link"
+bash "$link/shared/studio-worker/deploy/install.sh" content-factory
+usermod -a -G vernatun-studio content-factory
+# Keep the existing bot's executable immutable and its independent credentials private.
+codex_path=''
+for exe in /usr/local/bin/codex /usr/bin/codex /opt/vernatun-announce/runtime/node_modules/.bin/codex; do
+  if runuser -u vernatun-worker -- test -x "$exe"; then codex_path="$exe"; break; fi
+done
+if [[ -z "$codex_path" ]]; then
+  echo 'STUDIO_CODEX_UNAVAILABLE: dedicated account cannot execute the installed Codex CLI'; false
+fi
+if [[ ! -e "$worker_env" ]]; then
+  printf 'STUDIO_CODEX_BIN=%s\nSTUDIO_CODEX_PROXY=http://127.0.0.1:10809\n' "$codex_path" > "$worker_env"
+fi
+# Mount only the already-verified, offline inference kit. Keep originals and existing models.
+kit=/opt/vernatun-media/asr
+if [[ ! -d "$kit" ]]; then
+  newkit="$(mktemp -d /opt/vernatun-media/.whisper.XXXXXX)"
+  tar --no-same-owner -xzf asr.tar.gz -C "$newkit"
+  (cd "$newkit" && sha256sum --check SHA256SUMS)
+  chmod -R u=rwX,go=rX "$newkit"
+  mv -T "$newkit" "$kit"
+fi
+(cd "$kit" && sha256sum --check SHA256SUMS)
+"$kit/whisper-cli" --help >/dev/null 2>&1
+# The font archive is created only on the delivering runner, after public build artifacts.
+install -d -m 0755 /opt/vernatun-media/fonts
+tar --no-same-owner -xzf brand-fonts.tar.gz -C /opt/vernatun-media/fonts
+chmod 0755 /opt/vernatun-media/fonts
+find /opt/vernatun-media/fonts -maxdepth 1 -type f -name '*.otf' -exec chmod 0644 {} +
+install -m 0644 "$release/shared/brand/fonts/Glanz.otf" /opt/vernatun-media/fonts/Glanz.otf
+install -m 0644 "$release/веб/public/fonts/noto-sans-armenian.woff2" /opt/vernatun-media/fonts/NotoSansArmenian.woff2
+# New values are written only on the host. Keep pre-existing owner credentials.
+python3 - "$web_env" <<'PY'
+import os,pathlib,secrets,sys,tempfile
+p=pathlib.Path(sys.argv[1])
+old=p.read_bytes(); lines=old.decode().splitlines()
+settings={'STUDIO_PRODUCTION_ROOT':'/var/lib/vernatun-content','STUDIO_REPO_ROOT':'/opt/vernatun-media/worker/current','STUDIO_ALLOWED_ORIGIN':'https://content.vernatunspeakclub.com','STUDIO_MIN_FREE_BYTES':'805306368','STUDIO_ADMIN_SECRET':secrets.token_urlsafe(40)}
+existing={line.split('=',1)[0] for line in lines if '=' in line}
+append=''.join(k+'='+v+'\n' for k,v in settings.items() if k not in existing)
+if append:
+ fd,tmp=tempfile.mkstemp(dir=p.parent)
+ with os.fdopen(fd,'wb') as f:
+  st=p.stat();os.fchown(f.fileno(),st.st_uid,st.st_gid);os.fchmod(f.fileno(),st.st_mode & 0o777);f.write(old.rstrip(b'\n')+b'\n'+append.encode());f.flush();os.fsync(f.fileno())
+ os.replace(tmp,p)
+PY
+systemctl enable --now vernatun-content-worker.service
+systemctl restart vernatun-content-worker.service
+systemctl is-active --quiet vernatun-content-worker.service
+# The existing web release adapter checks service identity, backs up live data,
+# swaps the immutable release and verifies public health. It rolls back on failure.
+revision="$(python3 -c 'import json;print(json.load(open("dataset.json"))["revision"])')"
+bash web-release.sh "$source_id" "$stage/app.tar.gz" "$revision"
+curl -fsS --max-time 30 https://content.vernatunspeakclub.com/api/studio-production/session | python3 -c 'import sys,json;x=json.load(sys.stdin);assert x.get("configured") is True and x.get("authenticated") is False'
+curl -fsS --max-time 30 https://content.vernatunspeakclub.com/studio/custom-reels -o /dev/null
+[[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 https://content.vernatunspeakclub.com/api/studio-production/cards)" = 401 ]]
+systemctl is-active --quiet vernatun-content-worker.service
+echo 'STUDIO_WEB_WORKER_RELEASE_OK'
+trap - ERR

@@ -1,0 +1,115 @@
+name: Release Studio web and worker
+on:
+  push:
+    branches: [main]
+    paths: [.github/ops/studio-release.json]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: growth-center-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    outputs:
+      source: ${{ steps.source.outputs.source }}
+      previous: ${{ steps.source.outputs.previous }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: source
+        name: Select the tested Studio change and expected live version
+        run: |
+          python3 - <<'PY'
+          import json,subprocess,re,os
+          d=json.load(open(".github/ops/studio-release.json"))
+          assert set(d)=={"source","previous","attempt"} and type(d["attempt"]) is int and 1<=d["attempt"]<=10
+          for key in ("source","previous"):
+              value=d[key];assert re.fullmatch("[0-9a-f]{40}",value)
+              subprocess.run(["git","cat-file","-e",value+"^{commit}"],check=True)
+              with open(os.environ["GITHUB_OUTPUT"],"a") as f:print(f"{key}={value}",file=f)
+          subprocess.run(["git","merge-base","--is-ancestor",d["source"],"HEAD"],check=True)
+          PY
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Prepare clean production source and local build tools
+        env:
+          SOURCE: ${{ steps.source.outputs.source }}
+          PREVIOUS: ${{ steps.source.outputs.previous }}
+        run: |
+          python3 scripts/studio/prepare-release.py "$SOURCE" "$PREVIOUS" "$RUNNER_TEMP/studio-release"
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg espeak-ng cmake build-essential
+      - name: Build Studio and exercise the actual HTTPS owner workspace
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+          GROWTH_EDITORIAL_SYNC: '0'
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/studio-release/веб"
+          npm ci
+          npx --no-install tsc --noEmit
+          npm run build
+          test -f .next/standalone/scripts/studio-production-store.py
+          npx --no-install playwright install --with-deps chromium
+          node scripts/test-studio-production-browser.mjs
+      - name: Build reusable multilingual Whisper kit with Russian synthetic self-test
+        run: |
+          mkdir payload
+          bash "$RUNNER_TEMP/studio-release/shared/skills/reel-dialogue-transcription/build_offline_kit.sh" "$PWD/payload/asr.tar.gz"
+      - name: Assemble checked release
+        env:
+          SOURCE: ${{ steps.source.outputs.source }}
+        run: |
+          set -eu
+          src="$RUNNER_TEMP/studio-release/веб"
+          cp -a "$src/public" "$src/.next/standalone/"
+          cp -a "$src/.next/static" "$src/.next/standalone/.next/static"
+          tar -C "$src/.next/standalone" -czf payload/app.tar.gz .
+          git archive "$SOURCE" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' | gzip > payload/worker.tar.gz
+          cp "$src/data/growth/vernatun.json" payload/dataset.json
+          git show 980bcc94bc2a0f94ce835a5550f9db2633d39f85:scripts/deploy-growth-center.sh > payload/web-release.sh
+          cp scripts/studio/apply-release.sh payload/
+          cd payload
+          sha256sum app.tar.gz asr.tar.gz worker.tar.gz web-release.sh dataset.json apply-release.sh > checksums
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: studio-tested-runtime
+          path: payload/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+  activate:
+    runs-on: ubuntu-latest
+    needs: build
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: studio-tested-runtime
+          path: payload
+      - name: Use retained host identity for this VPS
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: '14822864752'
+          run-id: '45185721979'
+          github-token: ${{ github.token }}
+          path: previous-trust
+          merge-multiple: true
+      - name: Verify space and backups and activate Studio
+        env:
+          STUDIO_SOURCE: ${{ needs.build.outputs.source }}
+          STUDIO_PREVIOUS: ${{ needs.build.outputs.previous }}
+          STUDIO_SSH_KEY: ${{ secrets.INFINITYS_DOOR_VPS_SSH_KEY }}
+          STUDIO_SSH_USER: ${{ secrets.INFINITYS_DOOR_VPS_USER }}
+          STUDIO_SSH_PORT: ${{ secrets.INFINITYS_DOOR_VPS_PORT }}
+          STUDIO_HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS }}
+        run: bash scripts/studio/transfer-release.sh
