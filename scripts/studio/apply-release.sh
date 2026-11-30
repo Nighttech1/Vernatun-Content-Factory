@@ -57,7 +57,18 @@ for exe in /usr/local/bin/codex /usr/bin/codex /opt/vernatun-announce/runtime/no
   if runuser -u vernatun-worker -- test -x "$exe"; then codex_path="$exe"; break; fi
 done
 if [[ -z "$codex_path" ]]; then
-  echo 'STUDIO_CODEX_UNAVAILABLE: dedicated account cannot execute the installed Codex CLI'; false
+  # The bot runtime may be private even though the installed vendor binary is public software.
+  # Reuse only the root-owned executable; never link or read the bot account's home.
+  mkdir -p /opt/vernatun-media/bin
+  for native in /opt/vernatun-announce/runtime/node_modules/@openai/codex*/vendor/x86_64-unknown-linux-musl/codex/codex /opt/vernatun-announce/runtime/node_modules/@openai/codex/node_modules/@openai/codex*/vendor/x86_64-unknown-linux-musl/codex/codex; do
+    if [[ -f "$native" && ! -L "$native" && "$(stat -c '%u' "$native")" = 0 && "$(stat -c '%a' "$native")" = 755 ]]; then
+      target="/opt/vernatun-media/bin/codex-$source_id"
+      if [[ ! -e "$target" ]]; then ln -- "$native" "$target"; fi
+      runuser -u vernatun-worker -- "$target" --version
+      codex_path="$target"; break
+    fi
+  done
+  [[ -n "$codex_path" ]] || { echo 'STUDIO_CODEX_UNAVAILABLE: install Codex CLI for vernatun-worker'; false; }
 fi
 if [[ ! -e "$worker_env" ]]; then
   printf 'STUDIO_CODEX_BIN=%s\nSTUDIO_CODEX_PROXY=http://127.0.0.1:10809\n' "$codex_path" > "$worker_env"
@@ -73,6 +84,18 @@ if [[ ! -d "$kit" ]]; then
 fi
 (cd "$kit" && sha256sum --check SHA256SUMS)
 "$kit/whisper-cli" --help >/dev/null 2>&1
+speech_test="$(mktemp -d "$stage/asr-smoke.XXXXXX")"
+ffmpeg -nostdin -v error -i "$kit/SMOKE-RU.ogg" -ar 16000 -ac 1 -c:a pcm_s16le "$speech_test/fixture.wav"
+nice -n 10 "$kit/whisper-cli" -m "$kit/models/ggml-small-q5_1.bin" -f "$speech_test/fixture.wav" -l ru -t 1 -otxt -osrt -of "$speech_test/test" > "$speech_test/engine.log" 2>&1
+python3 - "$speech_test" <<'VERIFY_SPEECH'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]); t=(p/"test.txt").read_text().lower()
+assert all(w in t for w in ("добрый вечер","в клубе","проверка звука","завершена"))
+assert "-->" in (p/"test.srt").read_text()
+print("STUDIO_VPS_RUSSIAN_ASR_OK")
+VERIFY_SPEECH
+rm -rf -- "$speech_test"
 # The font archive is created only on the delivering runner, after public build artifacts.
 install -d -m 0755 /opt/vernatun-media/fonts
 tar --no-same-owner -xzf brand-fonts.tar.gz -C /opt/vernatun-media/fonts

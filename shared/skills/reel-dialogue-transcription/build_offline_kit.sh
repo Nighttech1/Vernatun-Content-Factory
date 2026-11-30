@@ -4,7 +4,8 @@
 set -euo pipefail
 [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]] || { echo "Linux x86_64 required"; exit 2; }
 for tool in git cmake curl sha256sum ffmpeg python3 tar; do command -v "$tool" >/dev/null || { echo "Missing: $tool"; exit 2; }; done
-command -v espeak-ng >/dev/null || { echo "Install espeak-ng for the Russian smoke test"; exit 2; }
+fixture="$(cd "$(dirname "$0")" && pwd)/fixtures/ru-studio-check.ogg"
+test -s "$fixture"
 output="$(realpath -m "${1:-./vernatun-asr-bundle.tar.gz}")"
 [[ ! -e "$output" ]] || { echo "Output already exists: $output"; exit 2; }
 mkdir -p "$(dirname "$output")"
@@ -31,20 +32,20 @@ curl --fail --location --retry 3 --output "$work/kit/MODEL-CARD.md" "https://hug
 printf 'source_commit=%s\nmodel_revision=%s\nmodel_sha256=%s\nplatform=linux-x86_64\n' "$source_commit" "$model_revision" "$model_sha" > "$work/kit/PROVENANCE.txt"
 ldd "$work/kit/whisper-cli" > "$work/kit/ABI.txt" 2>&1 || true
 # No club footage used. Synthetic fixture with known Russian words.
-espeak-ng -v ru -s 135 -w "$work/fixture.wav" 'Привет. Как дела?'
-ffmpeg -nostdin -v error -i "$work/fixture.wav" -ar 16000 -ac 1 -c:a pcm_s16le "$work/speech.wav"
+cp "$fixture" "$work/kit/SMOKE-RU.ogg"
+ffmpeg -nostdin -v error -i "$fixture" -ar 16000 -ac 1 -c:a pcm_s16le "$work/speech.wav"
 "$work/kit/whisper-cli" -m "$work/kit/models/$model_name" -f "$work/speech.wav" -l ru -t 2 -otxt -osrt -of "$work/smoke"
 python3 - "$work/smoke.txt" "$work/smoke.srt" <<'PY'
 import sys, pathlib
 txt=pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").lower()
 srt=pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
-if not all(word in txt for word in ("привет", "дела")) or "-->" not in srt:
+if not all(word in txt for word in ("добрый вечер", "сегодня", "в клубе", "говорим", "проверка звука", "завершена")) or "-->" not in srt:
     raise SystemExit("Russian speech smoke test failed: "+txt)
 print("Russian synthetic smoke test passed:", txt.strip())
 PY
 cp "$work/smoke.txt" "$work/kit/SMOKE-RU.txt"
 cp "$work/smoke.srt" "$work/kit/SMOKE-RU.srt"
-(cd "$work/kit" && sha256sum whisper-cli "models/$model_name" LICENSE-whisper.cpp MODEL-CARD.md PROVENANCE.txt ABI.txt SMOKE-RU.txt SMOKE-RU.srt > SHA256SUMS)
+(cd "$work/kit" && sha256sum whisper-cli "models/$model_name" LICENSE-whisper.cpp MODEL-CARD.md PROVENANCE.txt ABI.txt SMOKE-RU.ogg SMOKE-RU.txt SMOKE-RU.srt > SHA256SUMS)
 tar -C "$work/kit" -czf "$output" .
 sha256sum "$output" > "$output.sha256"
 echo "Built $output; verify ABI and actual user dialogue in target environment before claiming ready."
