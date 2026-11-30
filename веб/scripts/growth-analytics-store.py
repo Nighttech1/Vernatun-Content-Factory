@@ -1,0 +1,185 @@
+"""Private aggregate store used by the Node routes. The protocol is JSON over stdin."""
+import calendar
+import datetime as dt
+import json
+import hashlib
+import hmac
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+STAGES = ("awareness", "desire", "registration", "attendance", "return", "membership")
+SOURCES = ("site", "instagram", "bot")
+
+
+def initialize(db):
+    db.execute("PRAGMA journal_mode = WAL")
+    db.execute("""CREATE TABLE IF NOT EXISTS events (
+        source TEXT NOT NULL, event_id TEXT NOT NULL, digest TEXT NOT NULL,
+        kind TEXT NOT NULL, at TEXT NOT NULL, received TEXT NOT NULL,
+        month TEXT NOT NULL, week TEXT NOT NULL, person TEXT, card TEXT,
+        ordinal INTEGER, period TEXT, period_key TEXT, value INTEGER,
+        PRIMARY KEY(source,event_id)
+    )""")
+    db.execute("CREATE TABLE IF NOT EXISTS private_key (id INTEGER PRIMARY KEY CHECK(id=1), salt BLOB NOT NULL)")
+    db.execute("INSERT OR IGNORE INTO private_key (id,salt) VALUES (1,randomblob(32))")
+    db.commit()
+    db.execute("CREATE INDEX IF NOT EXISTS attendance_history ON events(kind,person,at)")
+    db.execute("CREATE INDEX IF NOT EXISTS by_month ON events(month)")
+    db.execute("CREATE INDEX IF NOT EXISTS by_week ON events(week)")
+    db.execute("CREATE INDEX IF NOT EXISTS reach_period ON events(kind,period,period_key,at)")
+    db.execute("CREATE INDEX IF NOT EXISTS by_source ON events(source,received)")
+
+
+def ingest(db, request):
+    inserted = 0
+    salt = db.execute("SELECT salt FROM private_key WHERE id=1").fetchone()[0]
+
+    def private_id(value):
+        return hmac.new(salt, value.encode(), hashlib.sha256).hexdigest()
+
+    for event in request["events"]:
+        params = (request["source"], private_id(event["id"]), private_id(event["digest"]), event["kind"],
+                  event["at"], request["received"], event["month"], event["week"],
+                  private_id(event["person"]) if "person" in event else None, event.get("contentId"), event.get("visitNumber"),
+                  event.get("period"), event.get("key"), event.get("value"))
+        changed = db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                             "ON CONFLICT(source,event_id) DO NOTHING", params)
+        if changed.rowcount:
+            inserted += 1
+            continue
+        digest = db.execute("SELECT digest FROM events WHERE source=? AND event_id=?", params[:2]).fetchone()[0]
+        if digest != params[2]:
+            raise ValueError("idempotency_conflict")
+    return {"accepted": inserted, "replayed": len(request["events"]) - inserted}
+
+
+def empty_counts():
+    return dict.fromkeys(STAGES)
+
+
+def scaffold(keys):
+    return {k: {"key": k, "counts": empty_counts(), "reach": {"site": None, "instagram": None}} for k in keys}
+
+
+def months_ending_at(month):
+    year, number = map(int, month.split("-"))
+    start = year * 12 + number - 1
+    return [f"{index // 12:04}-{index % 12 + 1:02}" for index in range(start - 11, start + 1)]
+
+
+def weeks_intersecting(month):
+    first = dt.date.fromisoformat(month + "-01")
+    last = first.replace(day=calendar.monthrange(first.year, first.month)[1])
+    monday = first - dt.timedelta(days=first.weekday())
+    while monday <= last:
+        yield monday.isoformat()
+        monday += dt.timedelta(days=7)
+
+
+# One confirmed meeting per person and start time. Number against all known history
+# before filtering by period. A supplied lifetime ordinal anchors partial backfills.
+HISTORY = """
+WITH meetings AS (
+    SELECT person,at,MAX(ordinal) AS hint FROM events WHERE kind='attendance' GROUP BY person,at
+), ranked AS (
+    SELECT *,ROW_NUMBER() OVER (PARTITION BY person ORDER BY at) AS seq FROM meetings
+), attendance AS (
+    SELECT person,at,seq+MAX(MAX(COALESCE(hint-seq,0),0)) OVER (
+        PARTITION BY person ORDER BY at ROWS UNBOUNDED PRECEDING
+    ) AS ordinal FROM ranked
+),
+"""
+# A registration is also an expression of interest. Attendance ordinals come from the
+# meeting ledger and stay valid when older meetings arrive after newer ones.
+STAGE_ROWS = """
+    SELECT bucket, scoped.person, card, CASE kind
+      WHEN 'visit' THEN 'awareness' WHEN 'inquiry' THEN 'desire'
+      WHEN 'registration' THEN 'registration'
+      WHEN 'attendance' THEN CASE WHEN attendance.ordinal=1 THEN 'attendance'
+                                  WHEN attendance.ordinal=2 THEN 'return' ELSE 'membership' END
+    END AS stage FROM scoped LEFT JOIN attendance ON scoped.kind='attendance' AND attendance.person=scoped.person AND attendance.at=scoped.at WHERE kind IN ('visit','inquiry','registration','attendance')
+    UNION ALL SELECT bucket, person, card, 'desire' FROM scoped WHERE kind='registration'
+"""
+
+
+def periods(db, grain, keys):
+    rows = scaffold(keys)
+    # grain is internal and is exactly one of the two physical indexed columns.
+    column = {"month": "month", "week": "week"}[grain]
+    cte = HISTORY + f"scoped AS (SELECT *, {column} AS bucket FROM events WHERE {column} BETWEEN ? AND ?), "
+    for key, stage, count in db.execute(
+            cte + "stages AS (" + STAGE_ROWS + ") SELECT bucket,stage,COUNT(DISTINCT person) "
+            "FROM stages GROUP BY bucket,stage", (keys[0], keys[-1])):
+        rows[key]["counts"][stage] = count
+        if stage == "awareness":
+            rows[key]["reach"]["site"] = count
+
+    # Native reach is a unique audience over the whole bucket, never a sum of daily reach.
+    sql = """SELECT period_key,value FROM (
+        SELECT period_key,value,ROW_NUMBER() OVER (
+          PARTITION BY period_key ORDER BY at DESC,received DESC,event_id DESC
+        ) AS newest FROM events WHERE kind='reach' AND period=? AND period_key BETWEEN ? AND ?
+    ) WHERE newest=1"""
+    for key, reach in db.execute(sql, (grain, keys[0], keys[-1])):
+        rows[key]["reach"]["instagram"] = reach
+        # Sources cannot be joined at the identity level for aggregated Instagram reach.
+        rows[key]["counts"]["awareness"] = (rows[key]["reach"]["site"] or 0) + reach
+    return list(rows.values())
+
+
+def report(db, month):
+    months = periods(db, "month", months_ending_at(month))
+    weeks = periods(db, "week", list(weeks_intersecting(month)))
+    impact = {}
+    # Meta can deliver the click and the DM separately or out of order. Attribution
+    # follows their event time across month boundaries; a message's own tag wins.
+    attributed = """
+        scoped AS (
+          SELECT month AS bucket,e.person,e.at,e.kind,
+                 COALESCE(e.card,CASE WHEN e.source='instagram' AND e.kind='inquiry' THEN (
+                   SELECT r.card FROM events r
+                   WHERE r.kind='referral' AND r.source=e.source AND r.person=e.person
+                     AND r.at<=e.at AND r.at>=strftime('%Y-%m-%dT%H:%M:%fZ',e.at,'-7 days')
+                   ORDER BY r.at DESC,r.event_id DESC LIMIT 1
+                 ) END) AS card
+          FROM events e WHERE month=?
+        ),
+    """
+    sql = (HISTORY + attributed + "stages AS (" + STAGE_ROWS + ") "
+           "SELECT card,stage,COUNT(DISTINCT person) FROM stages "
+           "WHERE card IS NOT NULL GROUP BY card,stage")
+    for card, stage, count in db.execute(sql, (month,)):
+        impact.setdefault(card, empty_counts())[stage] = count
+    sources = dict.fromkeys(SOURCES)
+    for source, received in db.execute("SELECT source,MAX(received) FROM events GROUP BY source"):
+        sources[source] = received
+    return {"month": month, "counts": months[-1]["counts"], "reach": months[-1]["reach"],
+            "months": months, "weeks": weeks, "impact": impact, "sources": sources,
+            "updatedAt": max((value for value in sources.values() if value), default=None)}
+
+
+def main():
+    os.umask(0o077)
+    request = json.load(sys.stdin)
+    path = Path(sys.argv[1])
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with sqlite3.connect(path, timeout=10) as db:
+        initialize(db)
+        if request["op"] == "write":
+            db.execute("BEGIN IMMEDIATE")
+            result = ingest(db, request)
+        else:
+            db.execute("BEGIN")
+            result = report(db, request["month"])
+    return result
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(main(), separators=(",", ":")))
+    except ValueError as exc:
+        if str(exc) != "idempotency_conflict":
+            raise
+        print(json.dumps({"error": str(exc)}))

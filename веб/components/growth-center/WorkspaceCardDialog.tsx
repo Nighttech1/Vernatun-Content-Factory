@@ -1,7 +1,7 @@
 "use client";
 
 import type { EditorialUnit } from "@/lib/growth-center/editorial-model";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { WorkspaceCard, WorkspaceView } from "@/lib/growth-center/workspace-model";
 import type { ContentEntry } from "@/lib/growth-center/model";
 import { WorkspaceDialog } from "./WorkspaceDialog";
@@ -21,6 +21,25 @@ export function WorkspaceCardDialog({ card, plan, prepared, editorial, view, bus
   run: ReturnType<typeof useGrowthWorkspace>["run"];
   onClose: () => void;
 }) {
+  const linkField = useRef<HTMLInputElement>(null);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
+  // The site and Telegram start payload both accept this campaign ID format.
+  const trackingLink = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/.test(card.id)
+    ? "https://vernatunspeakclub.com/?" + new URLSearchParams({ utm_content: card.id }).toString()
+    : null;
+
+  async function copyTrackingLink() {
+    if (!trackingLink) return;
+    try {
+      await navigator.clipboard.writeText(trackingLink);
+      setCopyState("copied");
+    } catch {
+      linkField.current?.focus();
+      linkField.current?.select();
+      setCopyState("manual");
+    }
+  }
+
   const [editing, setEditing] = useState(false);
   const [revision, setRevision] = useState(view.revision);
   const [draft, setDraft] = useState(card);
@@ -57,6 +76,15 @@ export function WorkspaceCardDialog({ card, plan, prepared, editorial, view, bus
       {(validation || error) && <p className={styles.error} role="alert">{validation || error}</p>}
       <div className={styles.dialogActions}><button type="button" data-testid="growth-card-cancel" className={styles.button} onClick={() => { setEditing(false); setValidation(null); }} disabled={busy}>Отмена</button><button type="submit" data-testid="growth-card-save" className={styles.primaryButton} disabled={busy}>{busy ? "Сохраняем…" : "Сохранить"}</button></div>
     </form> : <>
+      <div className={styles.trackingLink}>
+        {trackingLink ? <>
+          <label className={styles.field}>Ссылка на сайт для этой публикации
+            <input ref={linkField} data-testid="growth-tracking-url" readOnly value={trackingLink} onFocus={e => e.currentTarget.select()} />
+          </label>
+          <button type="button" className={styles.button} data-testid="growth-copy-tracking-url" onClick={copyTrackingLink}>Скопировать ссылку</button>
+          <span role="status" className={styles.muted}>{copyState === "copied" ? "Скопировано" : copyState === "manual" ? "Ссылка выделена. Скопируйте её вручную." : ""}</span>
+        </> : <p className={styles.muted}>Для этого идентификатора карточки метка сайта недоступна.</p>}
+      </div>
       <section className={styles.modalSection} data-testid="growth-card-brief"><h3>Бриф</h3>{prepared ? <><dl className={styles.briefSummary}><div><dt>Цель</dt><dd>{prepared.brief.goal}</dd></div><div><dt>Для кого</dt><dd>{prepared.brief.audience}</dd></div><div><dt>Барьер</dt><dd>{prepared.brief.barrier}</dd></div><div><dt>Основная мысль</dt><dd>{prepared.brief.keyMessage}</dd></div><div><dt>Призыв к действию</dt><dd>{prepared.brief.cta}</dd></div><div><dt>Что подготовить</dt><dd>{prepared.brief.deliverable}</dd></div></dl>{prepared.brief.requirements.length > 0 && <ul className={styles.briefRequirements}>{prepared.brief.requirements.map((requirement, index) => <li key={index}>{requirement}</li>)}</ul>}</> : editorial ? <div data-testid="growth-editorial-brief"><p><strong>Директорский план · {editorial.subtype}</strong></p><p>{editorial.hook}</p><ol>{editorial.outline.map((line, i) => <li key={i}>{line}</li>)}</ol><p><strong>Призыв:</strong> {editorial.cta}</p><p><strong>Исходники:</strong> {editorial.assets}</p><p><strong>Проверяем:</strong> {editorial.metric}</p><p className={styles.muted}>Задание для {editorial.owner}. Гипотеза, не утверждённый отделом материал.</p></div> : <p className={styles.muted}>Подготовленный бриф пока не получен.</p>}</section>
       <section className={styles.modalSection} data-testid="growth-card-script"><h3>Сценарий</h3>{card.script ? <div className={styles.script}>{card.script}</div> : <p className={styles.muted}>Сценарий пока не подготовлен.</p>}</section>
       <section className={styles.modalSection} data-testid="growth-card-shots"><h3>План съёмки / разработки</h3>{card.shots.length ? <ol className={styles.shots}>{card.shots.map((shot) => <li key={shot.order}><strong>{shot.visual}</strong>{shot.spoken && <p>{shot.spoken}</p>}{shot.onScreen && <small>В кадре: {shot.onScreen}</small>}</li>)}</ol> : <p className={styles.muted}>План кадров и шагов ещё не внесён.</p>}</section>

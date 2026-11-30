@@ -1,0 +1,59 @@
+import { strict as assert } from "node:assert";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { instagramPostKey } from "../lib/growth-center/media-results";
+import { collectMediaResults, mediaReader, readMediaResults, saveInsightsInterval } from "../lib/growth-center/media-results-server";
+
+async function main() {
+  assert.equal(instagramPostKey("https://www.instagram.com/mosarmclub/reel/Real-ID/?igsh=foo"), "Real-ID");
+  assert.equal(instagramPostKey("https://instagram.com.evil.example/p/fake/"), null);
+  assert.equal(instagramPostKey("https://someone@instagram.com/p/fake/"), null);
+  const requests: (string | undefined)[] = [];
+  const stamp = "2026-11-30T12:00:00.000Z";
+  const records = await collectMediaResults(new Set(["Real-ID", "unmatched"]), async after => {
+    requests.push(after);
+    if (!after) return { data: [{ permalink: "https://www.instagram.com/p/Other/", like_count: 55 }], paging: { next: "https://other.example/ignore", cursors: { after:"page2" } } };
+    return { data: [{ permalink: "https://instagram.com/p/Real-ID/", like_count: 0, total_views_count: 88, saved_count: 1 }] };
+  }, stamp);
+  assert.deepEqual(requests, [undefined, "page2"]);
+  assert.deepEqual(Object.keys(records), ["Real-ID"]);
+  assert.deepEqual(records["Real-ID"], { likes: 0, views: 88, saves: 1, reposts: null, measuredAt: stamp });
+  await assert.rejects(() => collectMediaResults(new Set(["missing"]), async () => ({ data: [], paging: { next: "same", cursors: {after:"cycle"} } }), stamp));
+  for (const host of ["graph.instagram.com", "graph.facebook.com"] as const) {
+    const calls: string[] = [];
+    const reader = mediaReader(host, "120", "v27.0", "fixture", async input => {
+      const url = new URL(String(input));
+      assert.equal(url.host, host);
+      if (url.pathname.endsWith("/media")) {
+        assert.equal(url.searchParams.get("fields"), "id,permalink,like_count");
+        return Response.json({ data: [{ id: "43", permalink: "https://instagram.com/p/Photo/", like_count: 12 },
+          { id: "44", permalink: "https://instagram.com/p/Album/", like_count: 17 }] });
+      }
+      if (!url.pathname.endsWith("/insights")) {
+        assert.equal(host, "graph.facebook.com");
+        return Response.json({ error: { code: 100 } }, { status: 400 });
+      }
+      const metric = url.searchParams.get("metric");
+      calls.push(String(metric));
+      if (url.pathname.includes("/43/") && metric === "views,saved") {
+        return Response.json({ data: [{ name: "views", values: [{ value: 110 }] }, { name:"saved", values: [{value:2}] }] });
+      }
+      if (metric === "saved") return Response.json({ data: [{ name: "saved", values: [{ value: 0 }] }] });
+      return Response.json({ error: { code: 100 } }, { status: 400 });
+    });
+    const observed = await collectMediaResults(new Set(["Photo", "Album"]), reader.page, stamp, reader.enrich);
+    assert.deepEqual(observed.Photo, { measuredAt:stamp, likes:12, views:110, saves:2, reposts:null });
+    assert.deepEqual(observed.Album, { measuredAt:stamp, likes:17, views:null, saves:0, reposts:null });
+    assert.deepEqual(calls, ["views,saved", "views,saved", "views", "saved"]);
+  }
+  const dir = await mkdtemp(path.join(tmpdir(), "verna-ig-settings-"));
+  process.env.GROWTH_WORKSPACE_DATA_DIR = dir;
+  try {
+    assert.equal((await readMediaResults()).intervalMinutes, 60);
+    await saveInsightsInterval(360);
+    assert.equal((await readMediaResults()).intervalMinutes, 360);
+    console.log("Growth media: URL matching, pagination, absent vs zero metrics, cursor cycle and settings persistence passed.");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

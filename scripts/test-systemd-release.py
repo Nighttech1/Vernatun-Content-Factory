@@ -3,6 +3,7 @@ import io
 import json
 import os
 import pathlib
+import sqlite3
 import subprocess
 import sys
 import tarfile
@@ -16,7 +17,7 @@ REVISION = "offline-test"
 
 def check_case(name, *, fail_preflight=False, fail_capacity=False, bad_revision=False, fail_restore=False,
                fail_config_write=False, fail_reload=False, fail_config_rollback=False,
-               managed=False, relative_link=False, drift_before=False, drift_after=False):
+               managed=False, relative_link=False, drift_before=False, drift_after=False, analytics=False):
     with tempfile.TemporaryDirectory(prefix="systemd-release-offline-") as folder:
         root = pathlib.Path(folder)
         base, runtime, envfile, fakebin = root / "app", root / "runtime", root / "app.env", root / "bin"
@@ -43,6 +44,17 @@ def check_case(name, *, fail_preflight=False, fail_capacity=False, bad_revision=
             target.mkdir(parents=True)
             (target / "sentinel").write_text(relative)
             (old / relative).symlink_to(target)
+        db_relative = pathlib.Path("data/local/growth-workspace/analytics/events.sqlite3")
+        db = None
+        if analytics:
+            db_path = runtime / db_relative
+            db_path.parent.mkdir(parents=True)
+            db = sqlite3.connect(db_path)
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE marker(value TEXT)")
+            db.execute("INSERT INTO marker VALUES('committed')")
+            db.commit()
+            db.execute("INSERT INTO marker VALUES('pending')")
         (old / ".env.production").symlink_to(envfile)
         old_link = 'releases/old' if relative_link else str(old)
         (base / "current").symlink_to(old_link)
@@ -82,6 +94,8 @@ if command=='stat':
  sys.exit(subprocess.run(['/usr/bin/stat']+args).returncode)
 if command=='python3':
  code=sys.stdin.read()
+ if args and args[0]=='-' and args[-1].endswith('/analytics-snapshot'):
+  sys.exit(subprocess.run([sys.executable]+args,input=code,text=True).returncode)
  if args and args[0]=='-' and len(args)==6:
   if os.environ['FAIL_PREFLIGHT']=='1':sys.exit(3)
   print(os.environ['TEST_OLD']);sys.exit(0)
@@ -190,6 +204,15 @@ raise SystemExit('Unexpected mock command')
             assert len(backups) == 1 and backups[0].stat().st_mode & 0o777 == 0o700
             assert (backups[0] / "previous-release.tar.gz").is_file()
             assert (backups[0] / "runtime-live-copy.tar.gz").is_file()
+            if db is not None:
+                snapshot = backups[0] / "analytics-snapshot" / db_relative
+                assert snapshot.is_file()
+                with sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True) as copied:
+                    assert copied.execute("SELECT * FROM marker").fetchall() == [("committed",)]
+                    assert copied.execute("PRAGMA quick_check").fetchone() == ("ok",)
+                with tarfile.open(backups[0] / "runtime-live-copy.tar.gz") as tar:
+                    assert not any("analytics/events.sqlite3" in name for name in tar.getnames())
+                db.close()
             assert (backups[0] / "app.env").stat().st_mode & 0o777 == 0o600
             assert (backups[0] / "original-unit.service").read_text() == original_unit
             if managed:
@@ -206,7 +229,7 @@ check_case("failed rollback mv cannot report verified or restart wrong current",
 check_case("config write failure before cutover restores original CLI and leaves current old", fail_config_write=True)
 check_case("daemon reload failure before cutover removes only owned config and restores original CLI", fail_reload=True)
 check_case("failed config rollback cannot report verified or restart", fail_reload=True, fail_config_rollback=True)
-check_case("managed success preserves existing config inode/mode and skips reload/write", managed=True)
+check_case("managed success preserves config and snapshots committed analytics WAL", managed=True, analytics=True)
 check_case("managed rollback retains previous config and exact relative current target", managed=True, bad_revision=True, relative_link=True)
 check_case("managed foreign change before cutover is not overwritten", managed=True, drift_before=True)
 check_case("managed foreign change after cutover is not erased or falsely verified", managed=True, drift_after=True)

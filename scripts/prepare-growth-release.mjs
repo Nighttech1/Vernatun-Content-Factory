@@ -5,7 +5,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 
-const REPOSITORY='Nighttech1/Content-Factory';
+const REPOSITORIES=['Nighttech1/Vernatun-Content-Factory','Nighttech1/Content-Factory'];
 const BRANCH='codex/director-chatgpt-transfer';
 const DOMAIN='content.vernatunspeakclub.com';
 const MARKERS={qa:'.github/releases/growth-center-qa.json',release:'.github/releases/growth-center-release.json'};
@@ -62,7 +62,7 @@ export function prepare(args,{cwd=process.cwd(),stdout=process.stdout,stderr=pro
  const root=git(['rev-parse','--show-toplevel'],cwd);
  requireValue(git(['symbolic-ref','--short','HEAD'],root)===BRANCH,'Use branch '+BRANCH+'.');
  const origin=git(['remote','get-url','origin'],root);
- requireValue(['https://github.com/'+REPOSITORY,'https://github.com/'+REPOSITORY+'.git','git@github.com:'+REPOSITORY+'.git','ssh://git@github.com/'+REPOSITORY+'.git'].includes(origin),'Use the configured Content-Factory origin repository.');
+ requireValue(REPOSITORIES.some(repo=>['https://github.com/'+repo,'https://github.com/'+repo+'.git','git@github.com:'+repo+'.git','ssh://git@github.com/'+repo+'.git'].includes(origin)),'Use the configured Content-Factory origin repository.');
  git(['cat-file','-e',manifest.sourceSha+'^{commit}'],root);
  git(['merge-base','--is-ancestor',manifest.sourceSha,'HEAD'],root);
  let destination=null;

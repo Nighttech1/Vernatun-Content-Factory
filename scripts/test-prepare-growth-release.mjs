@@ -9,7 +9,7 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'prepare-growth-release-'));
 const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
 try{
  git('init','-b','codex/director-chatgpt-transfer');
- git('remote','add','origin','https://github.com/Nighttech1/Content-Factory.git');
+ git('remote','add','origin','https://github.com/Nighttech1/Vernatun-Content-Factory.git');
  git('-c','user.name=Offline Fixture','-c','user.email=offline@example.invalid','commit','--allow-empty','-m','fixture');
  const source=git('rev-parse','HEAD');
  const qa=path.join(root,'.github/releases/growth-center-qa.json');

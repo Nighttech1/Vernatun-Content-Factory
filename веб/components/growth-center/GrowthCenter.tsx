@@ -8,11 +8,23 @@ import { useGrowthWorkspace } from "./useGrowthWorkspace";
 import { WorkspaceBoard } from "./WorkspaceBoard";
 import { WorkspaceCardDialog } from "./WorkspaceCardDialog";
 import { EditorialPlan } from "./EditorialPlan";
-import { WeeklyChart } from "./WeeklyChart";
+import { motion, useReducedMotion } from "framer-motion";
+import { MonthSelector } from "./MonthSelector";
+import { ContentImpact, GrowthDynamics } from "./GrowthDynamics";
+import { useGrowthAnalytics } from "./useGrowthAnalytics";
+import { currentMonth, funnelLabels, stageColors } from "./funnel-display";
+import analyticsStyles from "./dynamics.module.css";
 import styles from "./workspace.module.css";
 
 const number = (value: number | null) => value === null ? "Нет данных" : new Intl.NumberFormat("ru-RU").format(value);
-const week = (value: string) => `${value.slice(8, 10)}.${value.slice(5, 7)}`;
+const stageDefinitions: Record<WorkspaceStageId, string> = {
+  awareness: "Охват Instagram и посетители сайта. Один человек может попасть в оба источника.",
+  desire: "Люди, которые задали вопрос или сразу записались на встречу.",
+  registration: "Люди с подтверждённой записью на встречу.",
+  attendance: "Участники, впервые пришедшие на встречу клуба.",
+  return: "Участники, посетившие свою вторую встречу.",
+  membership: "Участники, побывавшие на своей третьей или последующей встрече.",
+};
 
 export function GrowthCenter({ dataset }: { dataset: GrowthCenterDataset }) {
   const workspace = useGrowthWorkspace();
@@ -21,8 +33,12 @@ export function GrowthCenter({ dataset }: { dataset: GrowthCenterDataset }) {
   const [mode, setMode] = useState<"plan" | "fact">("plan");
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const stage = dataset.stages.find((item) => item.id === selectedStage)!;
-  const planTarget = getPlanFact(dataset, selectedStage).target;
+  const [month, setMonth] = useState(currentMonth);
+  const analytics = useGrowthAnalytics(month);
+  const reduce = useReducedMotion();
+  const archiveLabels = Object.fromEntries(dataset.stages.map(item => [item.id, item.label])) as Record<WorkspaceStageId, string>;
+  const editorialStage = dataset.stages.find(item => item.id === selectedStage)!;
+  const editorialGoal = getPlanFact(dataset, selectedStage);
   const activeIds = new Set(view?.activeCardIds || []);
   const allCards = view ? getStageCards(view, selectedStage).filter((card) => activeIds.has(card.id)) : [];
   const cards = mode === "plan" ? allCards : allCards.filter((card) => card.publication !== null);
@@ -35,39 +51,54 @@ export function GrowthCenter({ dataset }: { dataset: GrowthCenterDataset }) {
     if (await run({ type: "move_card", cardId, column, beforeCardId })) setNotice("Сохранено.");
   };
 
-
   return <div className={styles.workspace} data-testid="growth-center">
     <nav className={styles.mobileNav} aria-label="Разделы фабрики"><Link href="/studio">Студия</Link><Link href="/schedule">Расписание</Link><Link href="/settings">Настройки</Link><Link href="/growth" aria-current="page">Ситуационный центр</Link></nav>
     <header className={styles.header}>
-      <div><h1>Ситуационный центр</h1><p>{mode === "plan" ? `План целей: ${week(planTarget?.periodStart || dataset.planHorizon.start)} — ${week(planTarget?.periodEnd || dataset.planHorizon.end)}` : view ? `Неделя с ${week(view.weekKey)}` : "Общие данные клуба"}</p></div>
-      <div className={styles.headerActions}>
-        <div className={styles.mode} role="group" aria-label="План или факт"><button type="button" data-testid="growth-mode-plan" aria-pressed={mode === "plan"} onClick={() => setMode("plan")}>План</button><button type="button" data-testid="growth-mode-fact" aria-pressed={mode === "fact"} onClick={() => setMode("fact")}>Факт</button></div>
-      </div>
+      <h1>Ситуационный центр</h1>
+      <MonthSelector month={month} onChange={setMonth} />
     </header>
     {error && <div className={styles.error} role="alert">{error}{!view && <button type="button" className={styles.textButton} onClick={() => { void workspace.refresh().then(workspace.clearError).catch(() => {}); }}>Повторить загрузку</button>}</div>}
     {notice && <p className={styles.notice} role="status">{notice}</p>}
 
-    {mode === "plan" && view?.editorial && <EditorialPlan editorial={view.editorial} weekKey={view.weekKey} />}
     <section className={styles.funnel} aria-label="Этапы пути участника" data-testid="growth-center-funnel">
-      {WORKSPACE_STAGE_IDS.map((id, index) => {
-        const item = dataset.stages.find((entry) => entry.id === id)!;
-        const value = mode === "plan" ? getPlanFact(dataset, id).planned : view?.counts[id] ?? null;
-        return <button type="button" key={id} className={styles.stage} data-testid={`growth-stage-${id}`} aria-pressed={selectedStage === id} onClick={() => { setSelectedStage(id); setNotice(null); }}>
-          <span className={styles.stageNumber}>0{index + 1}</span><span className={styles.stageTitle}>{item.label}</span><strong className={value === null ? styles.unknownCount : styles.stageCount}>{number(value)}</strong><small>{mode === "plan" ? "Предложенная цель" : "Факт недели"}</small>
-        </button>;
+      {WORKSPACE_STAGE_IDS.map(id => {
+        const value = analytics.data?.counts[id] ?? null;
+        return <motion.button type="button" key={id} className={styles.stage} data-testid={`growth-stage-${id}`}
+          aria-pressed={selectedStage === id} title={stageDefinitions[id]}
+          whileHover={reduce ? undefined : { y: -2 }} whileTap={reduce ? undefined : { scale: 0.98 }}
+          transition={{ duration: 0.14 }} onClick={() => { setSelectedStage(id); setNotice(null); }}>
+          <span className={analyticsStyles.stageSwatch} style={{ background: stageColors[id] }} aria-hidden />
+          <span className={styles.stageTitle}>{funnelLabels[id]}</span>
+          <strong className={value === null ? styles.unknownCount : styles.stageCount}>{number(value)}</strong>
+          <small>{id === "awareness" ? "Суммарный охват" : "Человек за месяц"}</small>
+        </motion.button>;
       })}
     </section>
-    <section className={styles.profile} data-testid="growth-stage-detail" data-stage-id={selectedStage} aria-label={stage.label}>
-      <div><span>Аудитория</span><p>{stage.audience}</p></div><div><span>Потребность</span><p>{stage.job}</p></div><div><span>Барьер</span><p>{stage.barrier}</p></div>
-    </section>
+    <GrowthDynamics data={analytics.data} month={month} stage={selectedStage}
+      archiveLabels={archiveLabels} onStage={setSelectedStage} view={view} error={analytics.error} retry={analytics.retry} />
+    <div className={analyticsStyles.definition} data-testid="growth-stage-detail" data-stage-id={selectedStage}>
+      <strong>{funnelLabels[selectedStage]}</strong><span>{stageDefinitions[selectedStage]}</span>
+    </div>
+    {mode === "plan" && <details className={analyticsStyles.editorialBrief}>
+      <summary>Редакционный план · {editorialStage.label}</summary>
+      <div className={styles.profile}>
+        <div><span>Аудитория</span><p>{editorialStage.audience}</p></div>
+        <div><span>Потребность</span><p>{editorialStage.job}</p></div>
+        <div><span>Барьер</span><p>{editorialStage.barrier}</p></div>
+      </div>
+      {editorialGoal.target && <p>Предложенная цель · {number(editorialGoal.planned)} за период {editorialGoal.target.periodStart} — {editorialGoal.target.periodEnd}</p>}
+    </details>}
+    <ContentImpact data={analytics.data} stage={selectedStage} view={view} />
+    {mode === "plan" && view?.editorial && <EditorialPlan editorial={view.editorial} weekKey={view.weekKey} />}
     <section className={styles.boardSection}>
-      <div className={styles.sectionHeading}><h2>Контент · {stage.label}</h2><span>{view ? `${cards.length} материалов` : ""}</span></div>
+      <div className={styles.sectionHeading}><h2>Контент · {funnelLabels[selectedStage]}</h2>
+        <div className={styles.mode} role="group" aria-label="План или факт контента"><button type="button" data-testid="growth-mode-plan" aria-pressed={mode === "plan"} onClick={() => setMode("plan")}>План</button><button type="button" data-testid="growth-mode-fact" aria-pressed={mode === "fact"} onClick={() => setMode("fact")}>Факт</button></div>
+      </div>
       {loading && !view ? <div className={styles.loading}>Загружаем доску…</div> : view ? <>
         {cards.length === 0 && <p className={styles.muted} data-testid={mode === "fact" ? "growth-fact-empty" : "growth-catalog-empty"}>{mode === "fact" ? "Подтверждённых публикаций этого этапа пока нет." : view.catalogStatus?.state === "conflict" ? "Каталог требует проверки. Материалы пока недоступны." : "Утверждённых материалов этого этапа пока нет."}</p>}
         <WorkspaceBoard cards={cards} planById={planById} stageId={selectedStage} canWrite={view.capabilities.writeEnabled} busy={busy} onOpen={(id) => { workspace.clearError(); setSelectedCardId(id); }} onMove={(...args) => { void move(...args); }} />
       </> : <p className={styles.muted}>Доска появится после загрузки общих данных.</p>}
     </section>
-    <WeeklyChart view={view} stageId={selectedStage} label={stage.label} />
 
     {selectedCard && view && <WorkspaceCardDialog key={selectedCard.id} card={selectedCard} plan={planById[selectedCard.id]} editorial={editorialById[selectedCard.id]} prepared={view.preparedDetails?.[selectedCard.id]} view={view} busy={busy} error={error} run={run} onClose={() => setSelectedCardId(null)} />}
   </div>;

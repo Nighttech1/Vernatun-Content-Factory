@@ -206,7 +206,33 @@ trap rollback ERR
 
 # File-level live backups, not a transactional database snapshot. Failure leaves old app running.
 tar -C "$OLD_CWD" -czf "$BACKUP/previous-release.tar.gz" .
-tar -C "$RUNTIME" -czf "$BACKUP/runtime-live-copy.tar.gz" .
+# SQLite's online backup includes committed WAL pages and excludes uncommitted work.
+# Keep the same relative path under analytics-snapshot for an explicit restore.
+python3 - "$RUNTIME" "$BACKUP/analytics-snapshot" <<'SQLITE_BACKUP'
+import pathlib, sqlite3, sys, time
+from contextlib import closing
+runtime, archive = map(pathlib.Path, sys.argv[1:])
+for db in runtime.rglob("analytics/events.sqlite3"):
+    if db.resolve() != db or not db.is_file():
+        raise SystemExit("Unexpected analytics database location")
+    destination = archive / db.relative_to(runtime)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + 60
+    def check_deadline(*_):
+        if time.monotonic() > deadline:
+            raise TimeoutError("Analytics snapshot timed out")
+    with closing(sqlite3.connect(db.as_uri()+"?mode=ro", uri=True)) as source:
+        with closing(sqlite3.connect(destination)) as target:
+            source.execute("PRAGMA trusted_schema=OFF")
+            target.execute("PRAGMA trusted_schema=OFF")
+            source.backup(target, pages=256, progress=check_deadline)
+            target.execute("PRAGMA journal_mode=DELETE")
+            if target.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                raise SystemExit("Analytics snapshot failed integrity check")
+SQLITE_BACKUP
+tar -C "$RUNTIME" --exclude='*/analytics/events.sqlite3' --exclude='*/analytics/events.sqlite3-wal' \
+  --exclude='*/analytics/events.sqlite3-shm' --exclude='*/analytics/events.sqlite3-journal' \
+  -czf "$BACKUP/runtime-live-copy.tar.gz" .
 install -m 600 "$ENVFILE" "$BACKUP/app.env"
 install -m 600 "$UNIT_FILE" "$BACKUP/original-unit.service"
 printf '%s\n' "$UNIT_HASH" > "$BACKUP/original-unit.sha256"

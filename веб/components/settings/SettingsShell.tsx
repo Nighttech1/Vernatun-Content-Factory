@@ -13,6 +13,7 @@ import { BrandPanel } from "@/components/settings/BrandPanel";
 import { DesignPreviewPanel } from "@/components/settings/DesignPreviewPanel";
 import { DesignLibraryCarousel } from "@/components/settings/DesignLibraryCarousel";
 import { LandscapesPanel } from "@/components/settings/LandscapesPanel";
+import { GrowthInsightsSettings } from "./GrowthInsightsSettings";
 import { PlatformsPanel } from "@/components/settings/PlatformsPanel";
 import { PublicistSettingsPanel } from "@/components/settings/PublicistSettingsPanel";
 import { ScheduleAutofillPanel } from "@/components/settings/ScheduleAutofillPanel";
@@ -103,6 +104,7 @@ export function SettingsShell() {
       <LandscapesPanel />
 
       <PlatformsPanel />
+      <GrowthInsightsSettings />
 
       <ScheduleAutofillPanel />
 

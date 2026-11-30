@@ -1,0 +1,166 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { readIgToken } from "../analytics/adapters/ig-token";
+import { getWorkspaceStore } from "./workspace-store";
+import { instagramPostKey, type MediaResults, type MediaResult, type InsightsInterval } from "./media-results";
+
+type Snapshot = Omit<MediaResults, "intervalMinutes">;
+const files = () => process.env.GROWTH_WORKSPACE_DATA_DIR || path.join(process.cwd(), "data/local/growth-workspace");
+const defaultSnapshot: Snapshot = { records: {}, status: "pending", attemptedAt: null };
+
+async function readFile<T>(name: string, fallback: T): Promise<T> {
+  try { return JSON.parse(await fs.readFile(path.join(files(), name), "utf8")) as T; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+    throw error;
+  }
+}
+async function atomicWrite(name: string, data: unknown) {
+  await fs.mkdir(files(), { recursive: true, mode: 0o700 });
+  const destination = path.join(files(), name);
+  const temp = destination + "." + randomUUID();
+  try {
+    await fs.writeFile(temp, JSON.stringify(data), { mode: 0o600, flag: "wx" });
+    await fs.rename(temp, destination);
+  } finally { await fs.rm(temp, { force: true }); }
+}
+const account = () => process.env.IG_USER_ID?.trim() ?? "";
+const configured = () => Boolean(/^\d+$/.test(account()) && readIgToken());
+function snapshotFile() {
+  return "instagram-media-" + (/^\d+$/.test(account()) ? account() : "disconnected") + ".json";
+}
+export const saveInsightsInterval = (minutes: InsightsInterval) => atomicWrite("instagram-interval.json", minutes);
+export async function readMediaResults(): Promise<MediaResults> {
+  const [snapshot, intervalMinutes] = await Promise.all([
+    readFile(snapshotFile(), defaultSnapshot),
+    readFile<InsightsInterval>("instagram-interval.json", 60),
+  ]);
+  return { ...snapshot, status: configured() ? snapshot.status : "unconfigured", intervalMinutes };
+}
+class GraphError extends Error {
+  constructor(readonly denied: boolean, readonly invalidField = false) { super("Instagram unavailable"); }
+}
+function count(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+type GraphMedia = { id?: string; permalink?: string; like_count?: number; total_views_count?: number; reposts_count?: number; saved_count?: number };
+type GraphPage = { data: GraphMedia[]; paging?: { next?: string, cursors?: { after?: string } } };
+
+// Never follow provider-supplied absolute URLs or forward a token to a card URL.
+export async function collectMediaResults(keys: Set<string>, readPage: (after?: string) => Promise<GraphPage>, measuredAt: string, enrich?: (media: GraphMedia, result: MediaResult) => Promise<void>) {
+  const records: Record<string, MediaResult> = Object.create(null);
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  while (Object.keys(records).length < keys.size) {
+    const page = await readPage(cursor);
+    if (!Array.isArray(page.data)) throw new GraphError(false);
+    for (const media of page.data) {
+      const key = media.permalink && instagramPostKey(media.permalink);
+      if (!key || !keys.has(key)) continue;
+      const result = { measuredAt, likes: count(media.like_count), views: count(media.total_views_count), reposts: count(media.reposts_count), saves: count(media.saved_count) };
+      if (enrich) await enrich(media, result);
+      records[key] = result;
+    }
+    if (!page.paging?.next) break;
+    cursor = page.paging.cursors?.after;
+    if (!cursor || cursors.has(cursor)) throw new GraphError(false);
+    cursors.add(cursor);
+  }
+  return records;
+}
+type GraphHost = "graph.instagram.com" | "graph.facebook.com";
+type Insight = { name?: string; values?: { value?: unknown }[]; total_value?: { value?: unknown } };
+
+export function mediaReader(host: GraphHost, userId: string, version: string, token: string, request = fetch) {
+  if (!/^v\d+\.\d+$/.test(version) || !/^\d+$/.test(userId)) throw new GraphError(false);
+  async function get<T>(resource: string, params: Record<string, string>): Promise<T> {
+    const url = new URL(`https://${host}/${version}/${resource}`);
+    url.search = new URLSearchParams(params).toString();
+    const response = await request(url, {
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12000),
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      const error = (await response.json().catch(() => ({}))).error;
+      throw new GraphError([401, 403].includes(response.status) || [10, 190, 200].includes(error?.code), error?.code === 100);
+    }
+    return response.json();
+  }
+  async function page(after?: string) {
+    const params = { fields: "id,permalink,like_count", limit: "100", ...(after ? { after } : {}) };
+    // Discovery uses fields common to photos, carousels and reels on both hosts.
+    return get<GraphPage>(userId + "/media", params);
+  }
+  async function enrich(media: GraphMedia, result: MediaResult) {
+    if (!media.id || !/^\d+$/.test(media.id)) return;
+    if (host === "graph.facebook.com") {
+      // These object fields are Facebook Login only. Fetch them on each matched
+      // publication so a field rejection on an old version never breaks discovery.
+      try {
+        const native = await get<GraphMedia>(media.id, { fields: "reposts_count,saved_count" });
+        result.reposts = count(native.reposts_count);
+        result.saves = count(native.saved_count);
+      } catch { /* Keep exact reposts unknown on unsupported media/permission. */ }
+    }
+    const missing = (["views", "saved"] as const).filter(name => (name === "views" ? result.views : result.saves) === null);
+    const fill = async (names: readonly string[]) => {
+      const insights = await get<{ data: Insight[] }>(media.id + "/insights", { metric: names.join(",") });
+      for (const item of insights.data ?? []) {
+        const value = count(item.values?.[0]?.value ?? item.total_value?.value);
+        if (item.name === "views") result.views = value;
+        if (item.name === "saved") result.saves = value;
+      }
+    };
+    if (!missing.length) return;
+    try { await fill(missing); }
+    catch (error) {
+      // Some older posts reject one metric in a list. Retry the two individually
+      // only for an invalid parameter, never on quota/network/auth errors.
+      if (error instanceof GraphError && error.invalidField && missing.length > 1) {
+        for (const name of missing) {
+          try { await fill([name]); } catch { /* Other fields keep their actual measurements. */ }
+        }
+      }
+    }
+  }
+  return { page, enrich };
+}
+
+async function synchronize() {
+  if (!configured()) return;
+  const { intervalMinutes, attemptedAt, records } = await readMediaResults();
+  const now = new Date();
+  if (attemptedAt && now.getTime() - Date.parse(attemptedAt) < intervalMinutes * 60000) return;
+  const stamp = now.toISOString();
+  try {
+    const workspace = await getWorkspaceStore().read();
+    const keys = new Set<string>();
+    for (const card of workspace.cards) {
+      const key = card.publication && instagramPostKey(card.publication.url);
+      if (key) keys.add(key);
+    }
+    const host = process.env.IG_GRAPH_HOST === "graph.instagram.com" ? "graph.instagram.com" : "graph.facebook.com";
+    const reader = mediaReader(host, account(), process.env.IG_GRAPH_VERSION || "v27.0", readIgToken()!);
+    const next = await collectMediaResults(keys, reader.page, stamp, reader.enrich);
+    await atomicWrite(snapshotFile(), { status: "ready", attemptedAt: stamp, records: next });
+  } catch (error) {
+    await atomicWrite(snapshotFile(), { status: error instanceof GraphError && error.denied ? "forbidden" : "unavailable", attemptedAt: stamp, records });
+  }
+}
+
+let timer: ReturnType<typeof setInterval> | undefined;
+let inProgress = false;
+export function startMediaResultsScheduler() {
+  if (timer) return;
+  const tick = async () => {
+    if (inProgress) return;
+    inProgress = true;
+    try { await synchronize(); }
+    catch { /* Keep the last complete measurement on storage failure. */ }
+    finally { inProgress = false; }
+  };
+  void tick();
+  timer = setInterval(tick, 60000);
+  timer.unref();
+}

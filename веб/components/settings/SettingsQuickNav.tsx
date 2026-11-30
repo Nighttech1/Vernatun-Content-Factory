@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   CalendarDays,
+  ChartNoAxesColumn,
   FileText,
   Film,
   Images,
@@ -26,6 +27,7 @@ export const SETTINGS_NAV_SECTIONS: SettingsNavSection[] = [
   { id: "settings-brand", label: "Бренд", icon: Sparkles },
   { id: "settings-landscapes", label: "Персонажи", icon: Images },
   { id: "settings-platforms", label: "Площадки", icon: KeyRound },
+  { id: "settings-insights", label: "Статистика Instagram", icon: ChartNoAxesColumn },
   { id: "settings-schedule", label: "Расписание", icon: CalendarDays },
   { id: "settings-publicist", label: "Публицист", icon: Megaphone },
   { id: "settings-reels", label: "Рилсы", icon: Film },

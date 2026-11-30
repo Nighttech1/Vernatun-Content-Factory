@@ -1,0 +1,46 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
+import { currentMonth, displayMonth, moveMonth } from "./funnel-display";
+import styles from "./dynamics.module.css";
+
+export function MonthSelector({ month, onChange }: { month: string; onChange: (m: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const control = useRef<HTMLDivElement>(null);
+  const reduce = useReducedMotion();
+  const today = currentMonth();
+
+  useEffect(() => {
+    if (!open) return;
+    function outside(e: PointerEvent) {
+      if (e.target instanceof Node && !control.current?.contains(e.target)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+
+  function choose(value: string, restoreFocus = true) {
+    if (!/^20\d{2}-(0[1-9]|1[012])$/.test(value) || value > today) return;
+    onChange(value);
+    setOpen(false);
+    if (restoreFocus) trigger.current?.focus();
+  }
+
+  return <div ref={control} className={styles.period} onKeyDown={event => {
+    if (event.key === "Escape" && open) { setOpen(false); trigger.current?.focus(); }
+  }}>
+    <button type="button" aria-label="Предыдущий месяц" disabled={month <= "2000-01"} data-testid="growth-period-prev" onClick={() => choose(moveMonth(month, -1), false)}><ChevronLeft size={17} /></button>
+    <button ref={trigger} type="button" data-testid="growth-period-label" aria-expanded={open} className={styles.monthName} onClick={() => setOpen(!open)}>
+      <CalendarDays size={16} aria-hidden />{displayMonth(month)}
+    </button>
+    <button type="button" aria-label="Следующий месяц" disabled={month >= today} data-testid="growth-period-next" onClick={() => choose(moveMonth(month, 1), false)}><ChevronRight size={17} /></button>
+    {open && <motion.div className={styles.picker} initial={reduce ? false : { opacity: 0, y: -3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.14 }}>
+      <label>Перейти к месяцу<input autoFocus type="month" data-testid="growth-period-input" value={month}
+        min="2000-01" max={today} onChange={event => choose(event.target.value)} /></label>
+      <button type="button" onClick={() => choose(today)}>Текущий месяц</button>
+    </motion.div>}
+  </div>;
+}

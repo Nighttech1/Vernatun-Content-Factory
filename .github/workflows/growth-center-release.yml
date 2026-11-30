@@ -68,6 +68,9 @@ jobs:
           set -euo pipefail
           npm ci
           npx tsc --noEmit
+          node --import tsx scripts/test-growth-analytics.ts
+          node --import tsx scripts/test-growth-instagram-source.ts
+          node --import tsx scripts/test-growth-media-results.ts
           node --import tsx scripts/test-growth-editorial.ts
           npx tsx scripts/test-growth-center.ts
           node --import tsx memory/waves/W-2026-11-10-situation-center/tester-contract-boundaries.mjs
@@ -79,6 +82,7 @@ jobs:
           node ../scripts/test-growth-prepared-keyboard-state.mjs
           npm run build
           test -f .next/standalone/server.js
+          test -f .next/standalone/scripts/growth-analytics-store.py
           npx playwright install --with-deps chromium
       - name: Package standalone build for production QA
         env:
@@ -108,6 +112,13 @@ jobs:
           GROWTH_ADMIN_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
           printf '%s\n' "::add-mask::$GROWTH_ADMIN_SECRET"
           export GROWTH_ADMIN_SECRET
+          # Keys are ephemeral test fixtures and are generated after packaging.
+          for source in BOT SITE INSTAGRAM; do
+            key="$(openssl rand -hex 32)"
+            echo "::add-mask::$key"
+            export "GROWTH_${source}_EVENT_SECRET=$key"
+          done
+          unset key
           export GROWTH_ALLOWED_ORIGIN=https://localhost:3443
           export QA_WORKSPACE_ORIGIN=https://localhost:3443
           export QA_WORKSPACE_UPSTREAM=http://127.0.0.1:3000

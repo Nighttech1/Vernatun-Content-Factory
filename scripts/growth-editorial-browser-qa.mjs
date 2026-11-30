@@ -1,5 +1,6 @@
 /** Actual production bundle, isolated plan bootstrap; no production or external API calls. */
 import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';import {createRequire} from 'node:module';
+import {checkDashboardOrder} from './growth-monthly-browser-qa.mjs';
 import {startWorkspaceFixture} from './growth-workspace-qa-fixture.mjs';
 const require=createRequire(new URL('../веб/package.json',import.meta.url)),{chromium}=require('playwright');
 const out=path.resolve('qa-evidence');fs.mkdirSync(out,{recursive:true});
@@ -14,6 +15,7 @@ try{
   assert(view.editorial.plan.units.length>0);assert.equal(view.editorial.status,'bundled');assert.equal(Object.keys(view.preparedDetails).length,0);
   assert.equal(await page.getByTestId('growth-editorial-plan').count(),0,'Editorial summary must not render above the Kanban');
   const calendar=page.getByTestId('growth-publication-calendar');await calendar.waitFor();
+  await checkDashboardOrder(page);
   await calendar.getByRole('combobox').selectOption('all');
   assert.equal(await calendar.locator('details').count(),view.editorial.plan.units.length+(view.editorial.plan.announcements?.length||0));
   await calendar.getByText('Впервые в Вернатуне',{exact:true}).click();assert.match(await calendar.locator('details[open]').innerText(),/Редактор каруселей/);
