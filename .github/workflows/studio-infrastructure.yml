@@ -67,7 +67,12 @@ jobs:
               # Digest checked against the upstream release asset and published SHA2-256SUMS.
               version=2026.11.23
               digest=e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256
-              curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 60 --max-filesize 4194304 "https://github.com/yt-dlp/yt-dlp/releases/download/$version/yt-dlp" -o "$d/yt-dlp"
+              get=(--proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 60 --max-filesize 4194304)
+              # A stale, cached temporary CDN redirect can have an expired signed URL.
+              stamp="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+              if ! curl "${get[@]}" "https://github.com/yt-dlp/yt-dlp/releases/download/$version/yt-dlp?run=$stamp" -o "$d/yt-dlp"; then
+                curl "${get[@]}" -H 'Accept: application/octet-stream' "https://api.github.com/repos/yt-dlp/yt-dlp/releases/assets/784995073?run=$stamp" -o "$d/yt-dlp"
+              fi
               (cd "$d" && printf '%s  yt-dlp\n' "$digest" | sha256sum --check)
               ssh "${ssh_args[@]}" "$host" "umask 077; cat > '$stage/yt-dlp'" < "$d/yt-dlp"
               ssh "${ssh_args[@]}" "$host" "bash -se -- '$stage' '$digest' '$version'" < scripts/studio/install-reference-tool.sh
