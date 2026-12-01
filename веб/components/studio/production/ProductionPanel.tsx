@@ -58,7 +58,7 @@ export function ProductionPanel({format, onOwnerAccess, requestedCard}: {format:
     if (busy) return;
     setBusy(true); setError("");
     try {
-      await productionRequest("/session", {method: logout ? "DELETE" : "POST", body: logout ? undefined : JSON.stringify({secret})}, session?.csrfToken);
+      await productionRequest("/session", {method: logout ? "DELETE" : "POST", body: logout ? undefined : JSON.stringify({secret})}, session?.csrfToken ?? undefined);
       setSecret("");
       setSession(logout ? emptySession : await productionRequest<Session>("/session"));
     } catch (err) { setError(errorText(err)); }

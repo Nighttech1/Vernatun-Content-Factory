@@ -33,6 +33,10 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await library.waitFor();
     if (!publicDevelopment) {
       assert.equal((await page.request.get(origin+"/api/studio-production/prototypes")).status(),401);
+      const publicLogin = await ctx.request.post(origin + "/api/studio-production/session", {
+        headers: {Origin: origin}, data: {publicDevelopment:true},
+      });
+      assert.equal(publicLogin.status(), 401, "closing development access disables new public sessions");
       await page.getByTestId("production-secret").fill(secret);
       await page.getByTestId("production-signin").click();
     }
