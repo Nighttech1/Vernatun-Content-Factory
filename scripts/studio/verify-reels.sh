@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Exercise the same identity, subscription, sandbox and model as a prototype conversation.
 set -euo pipefail
+candidate="${1:-}"
+if [[ -n "$candidate" ]]; then
+  [[ "$candidate" =~ ^/var/tmp/vernatun-runtime-qa\.[[:alnum:]]+$ ]]
+  [[ ! -L "$candidate" && "$(stat -c '%u:%a' "$candidate")" = 0:755 ]]
+  [[ -f "$candidate/runtime.py" && ! -L "$candidate/runtime.py" && "$(stat -c '%u:%a' "$candidate/runtime.py")" = 0:644 ]]
+fi
 systemctl is-active --quiet vernatun-content-worker.service
 systemd-run --quiet --wait --pipe --collect \
   --property=User=vernatun-worker --property=Group=vernatun-studio \
@@ -9,11 +15,17 @@ systemd-run --quiet --wait --pipe --collect \
   --setenv=CODEX_HOME=/var/lib/vernatun-worker-private/codex \
   --setenv=STUDIO_MODEL_TIMEOUT=150 \
   --working-directory=/opt/vernatun-media/worker/current/shared/studio-worker \
-  /usr/bin/python3 -B - <<'PY'
+  /usr/bin/python3 -B - "$candidate" <<'PY'
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import re
+import sys
+if sys.argv[1]:
+    sys.path.insert(0, sys.argv[1])
 import runtime
+if sys.argv[1] and Path(runtime.__file__).resolve() != Path(sys.argv[1]) / "runtime.py":
+    raise SystemExit("Could not select candidate runtime")
+
 from runtime import Failure, model_json, subscription_session
 
 original_checked_run = runtime.checked_run

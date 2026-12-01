@@ -173,13 +173,32 @@ def subscription_session(work, guard):
     return binary, home, env
 
 
+# The Selectel npm launcher re-execs this native binary inside the tool sandbox.
+# Grant only the executable. The announcing bot's files and credentials stay outside.
+SELECTEL_CODEX_NATIVE = Path(
+    "/opt/vernatun-announce/runtime/node_modules/@openai/codex-linux-x64/"
+    "vendor/x86_64-unknown-linux-musl/bin/codex"
+)
+
+
+def sandbox_filesystem():
+    rules = ['":minimal"="read"', '":workspace_roots"="read"']
+    if SELECTEL_CODEX_NATIVE.is_file():
+        info = SELECTEL_CODEX_NATIVE.stat()
+        if (SELECTEL_CODEX_NATIVE.resolve() != SELECTEL_CODEX_NATIVE or info.st_uid != 0
+                or info.st_mode & 0o022 or not info.st_mode & 0o111):
+            raise Failure("sandbox_unavailable")
+        rules.append(f'{json.dumps(str(SELECTEL_CODEX_NATIVE))}="read"')
+    return "permissions.studio.filesystem={" + ",".join(rules) + "}"
+
+
 def model_json(work, prompt, guard, *, images=(), schema=None, public_search=False,
                requested_model=None, reasoning=None, session=None):
     binary, home, env = session or subscription_session(work, guard)
     # The native sandbox must deny arbitrary host reads, including CLI credentials.
     # Probe the installed binary with this same configuration before inference.
     config = [
-        'default_permissions="studio"', 'permissions.studio.filesystem={":minimal"="read",":workspace_roots"="read"}',
+        'default_permissions="studio"', sandbox_filesystem(),
         'permissions.studio.network.enabled=false', 'approval_policy="never"',
         'forced_login_method="chatgpt"', 'model_provider="openai"', ('web_search="live"' if public_search else 'web_search="disabled"'),
         'shell_environment_policy.inherit="none"', 'mcp_servers={}',

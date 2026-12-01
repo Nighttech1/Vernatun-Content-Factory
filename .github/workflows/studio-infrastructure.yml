@@ -55,6 +55,19 @@ jobs:
             ssh "${ssh_args[@]}" "$host" 'python3 -I - --delivery' < scripts/studio/seed-pilot.py
             exit 0
           fi
+          if [[ "$op" = verify-candidate-reels ]]; then
+            stage="$(ssh "${ssh_args[@]}" "$host" 'umask 077; mktemp -d /var/tmp/vernatun-runtime-qa.XXXXXXXX')"
+            [[ "$stage" =~ ^/var/tmp/vernatun-runtime-qa\.[[:alnum:]]+$ ]]
+            cleanup_candidate() {
+              ssh "${ssh_args[@]}" "$host" "rm -f -- '$stage/runtime.py'; rmdir -- '$stage'" || true
+              rm -rf "$d"
+            }
+            trap cleanup_candidate EXIT
+            digest="$(sha256sum shared/studio-worker/runtime.py | cut -d' ' -f1)"
+            ssh "${ssh_args[@]}" "$host" "umask 077; cat > '$stage/runtime.py' && cd '$stage' && echo '$digest  runtime.py' | sha256sum --check && chmod 0644 runtime.py && chmod 0755 ." < shared/studio-worker/runtime.py
+            ssh "${ssh_args[@]}" "$host" "bash -se -- '$stage'" < scripts/studio/verify-reels.sh
+            exit 0
+          fi
           if [[ "$op" = verify-reels ]]; then
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/verify-reels.sh
             exit 0
