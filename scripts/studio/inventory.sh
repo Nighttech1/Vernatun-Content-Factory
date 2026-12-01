@@ -2,27 +2,46 @@
 # Allow-listed host observations. Never inspect auth content or dump service environments.
 set -euo pipefail
 python3 - <<'PY'
-import json, os, pathlib, pwd, shutil, subprocess
+import json, os, shutil, subprocess
 from pathlib import Path
 def out(args):
     try: return subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=8,check=True).stdout.strip()
     except (OSError,subprocess.SubprocessError): return ""
 def active(unit):return out(["systemctl","is-active",unit])=="active"
 path=Path("/opt/content-factory/current").resolve()
+def tree_bytes(p):
+    measured=out(["du","-sb","--",str(p)]).split()
+    return int(measured[0]) if measured and measured[0].isdigit() else None
+def drive_configured():
+    env_path=Path("/etc/vernatun-content-worker.env")
+    if not env_path.is_file():return False
+    # Report a boolean only. Do not open oauth tokens or inspect other services.
+    for line in env_path.read_text().splitlines():
+        name,sep,value=line.partition("=")
+        if sep and name=="STUDIO_DRIVE_CONFIG":
+            target=Path(value.strip().strip("'\""))
+            return target.is_absolute() and target.is_file()
+    return False
+disk=shutil.disk_usage("/var/lib")
+candidate=out(["apt-cache","policy","rclone"])
 print("STUDIO_HOST="+json.dumps({
   "runningRelease":path.name if path.parent==Path("/opt/content-factory/releases") else None,
   "webActive":active("content-factory.service"),"workerActive":active("vernatun-content-worker.service"),
   "announceActive":active("vernatun-announce.service"),"backups":sum(p.is_dir() for p in Path("/opt/content-factory/backups").glob("*")),
-  "freeMiB":shutil.disk_usage("/var/lib").free//1048576,"ramMiB":int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0])//1024,
+  "diskTotalBytes":disk.total,"diskFreeBytes":disk.free,"freeMiB":disk.free//1048576,
+  "liveWebBytes":tree_bytes(path),"webDataBytes":tree_bytes("/var/lib/content-factory"),
+  "studioStateBytes":tree_bytes("/var/lib/vernatun-content"),"workerPrivateBytes":tree_bytes("/var/lib/vernatun-worker-private"),
+  "workerSoftwareBytes":tree_bytes("/opt/vernatun-media"),"sameDisk":os.stat("/var/lib").st_dev==os.stat("/opt/content-factory").st_dev,
+  "rclone":bool(shutil.which("rclone")),"rcloneAptCandidate":next((x.partition(":")[2].strip() for x in candidate.splitlines() if x.strip().startswith("Candidate:")),None),"driveConfigPresent":drive_configured(),"ramMiB":int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0])//1024,
   "vCPUs":os.cpu_count(),"load1":os.getloadavg()[0],
   "ffmpeg":bool(shutil.which("ffmpeg")),"ffprobe":bool(shutil.which("ffprobe")),"python3":bool(shutil.which("python3")),
   "node":out(["node","--version"]),"systemd":out(["systemctl","--version"]).splitlines()[0],
   "sandbox":bool(shutil.which("bwrap")),"landlockOrUserNS":Path("/proc/self/ns/user").exists(),
   "codex":bool(shutil.which("codex")) or Path("/opt/vernatun-announce/runtime/node_modules/.bin/codex").exists(),
-  "whisperCLI":bool(shutil.which("whisper-cli")) or Path("/opt/vernatun-media/bin/whisper-cli").exists(),
-  "whisperWeights":any(p.stat().st_size>10000000 for p in Path("/opt/vernatun-media/models").glob("ggml-*.bin") if not p.name.endswith(".en.bin")),
+  "whisperCLI":bool(shutil.which("whisper-cli")) or Path("/opt/vernatun-media/asr/whisper-cli").exists(),
+  "whisperWeights":any(p.stat().st_size>10000000 for p in Path("/opt/vernatun-media/asr/models").glob("ggml-*.bin") if not p.name.endswith(".en.bin")),
   "chromium":bool(shutil.which("chromium")) or any(Path("/var/cache/content-factory/ms-playwright").glob("chromium-*")),
   "existingMediaRoot":Path("/opt/vernatun-media").is_dir(),
-  "dedicatedAuthConfigured":any(p.is_file() for p in [Path("/var/lib/vernatun-content/codex-home/auth.json"),Path("/var/lib/vernatun-content-worker/codex-home/auth.json")]),
+  "dedicatedAuthConfigured":Path("/var/lib/vernatun-worker-private/codex/auth.json").is_file(),
 },separators=(",",":")))
 PY
