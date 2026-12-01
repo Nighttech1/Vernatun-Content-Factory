@@ -12,7 +12,36 @@ systemd-run --quiet --wait --pipe --collect \
   /usr/bin/python3 -B - <<'PY'
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import re
+import runtime
 from runtime import Failure, model_json, subscription_session
+
+original_checked_run = runtime.checked_run
+
+
+def test_native_profile(argv, cwd, guard, **kwargs):
+    if argv[1] != "sandbox":
+        return original_checked_run(argv, cwd, guard, **kwargs)
+    version = runtime.run([argv[0], "--version"], cwd, guard, env=kwargs["env"])[1]
+    match = re.search(rb"\b\d+\.\d+\.\d+\b", version)
+    if match:
+        print("STUDIO_CODEX_VERSION=" + match[0].decode(), flush=True)
+    indicators = ("unexpected argument", "unrecognized subcommand", "usage:", "permission denied",
+                  "operation not permitted", "failed to spawn", "no such file", "bubblewrap", "bwrap",
+                  "failed to parse", "unknown field", "invalid type", "unknown variant", "unrecognized",
+                  "invalid config", "not found", "failed to load", "not supported", "apparmor", "cannot create",
+                  "permission profile", "read-only", "sandbox", "namespace")
+    for label, candidate in [("installed", argv), ("linux", [*argv[:2], "linux", *argv[2:]])]:
+        rc, out, err = runtime.run(candidate, cwd, guard, env=kwargs["env"], timeout=30)
+        diagnostic = (err + out).decode(errors="replace").lower()
+        hints = ",".join(term for term in indicators if term in diagnostic)
+        print(f"STUDIO_SANDBOX_PROBE syntax={label} exit={rc} signals={hints or 'none'}", flush=True)
+        if rc == 0:
+            return out
+    raise Failure("sandbox_unavailable")
+
+
+runtime.checked_run = test_native_profile
 
 try:
     with TemporaryDirectory(dir="/var/lib/vernatun-worker-private/attempts") as temp:
