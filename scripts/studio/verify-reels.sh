@@ -36,6 +36,16 @@ def test_native_profile(argv, cwd, guard, **kwargs):
         diagnostic = (err + out).decode(errors="replace").lower()
         hints = ",".join(term for term in indicators if term in diagnostic)
         print(f"STUDIO_SANDBOX_PROBE syntax={label} exit={rc} signals={hints or 'none'}", flush=True)
+        if rc and label == "installed":
+            # These diagnostics come only from the fixed offline shell probe. Never
+            # print login, model, configuration, environment or subprocess stdout.
+            for line in err.decode(errors="replace").splitlines():
+                if line.startswith(("bwrap:", "error: ", "Error: ", "sandbox:", "failed to spawn")):
+                    line = line.replace(str(cwd), "<workspace>")
+                    line = re.sub(r"/var/lib/vernatun-worker-private/attempts/[^ '/:]+", "<testfile>", line)
+                    if re.search(r"(?:bearer|token=|secret=|api[_-]?key=|://.*@)", line, re.I):
+                        continue
+                    print("STUDIO_OFFLINE_DIAGNOSTIC " + line[:500], flush=True)
         if rc == 0:
             return out
     raise Failure("sandbox_unavailable")
