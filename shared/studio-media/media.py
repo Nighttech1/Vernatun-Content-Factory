@@ -13,6 +13,8 @@ import sys
 import tempfile
 from fractions import Fraction
 
+from vendor.ffmpeg_skill.platforms import safe_margins_px
+
 SHARED = Path(__file__).resolve().parents[1]
 ASR = SHARED / "skills/reel-dialogue-transcription/transcribe_cpp.py"
 FORMATS = "mov,matroska,wav,mp3,flac,aac,ogg"
@@ -110,7 +112,7 @@ def crop_filter(stream, width, height, fps, zoom, duration):
     return ",".join([*filters, "setsar=1", "format=yuv420p"])
 
 
-def fit_hook(tmp, width, height):
+def fit_hook(tmp, width, height, usable_width):
     """Measure the real font raster against the mobile safe area before encoding."""
     size = round(width * .071)
     for _ in range(4):
@@ -123,7 +125,7 @@ def fit_hook(tmp, width, height):
         box = re.search(r"\bw:(\d+) h:(\d+) crop=", result.stderr)
         if not box:
             raise ValueError("Unreadable hook glyphs")
-        fit = min(width * .83 / int(box[1]), height * .23 / int(box[2]))
+        fit = min(usable_width / int(box[1]), height * .23 / int(box[2]))
         if fit >= 1:
             return size
         size = int(size * fit * .98)
@@ -205,8 +207,13 @@ def render(job, out, tmp):
         (tmp / "hook.txt").write_text(text, encoding="utf-8")
         end = num(hook["end"], .01, duration)
         start = num(hook["start"], 0, end - .01)
-        size = fit_hook(tmp, width, height)
-        overlay = f"drawtext=fontfile=hook-font:textfile=hook.txt:expansion=none:fontcolor=white:fontsize={size}:text_align=center:box=1:boxcolor=black@0.55:boxborderw={round(width*.012)}:shadowcolor=black@0.35:shadowy=1:line_spacing={max(2,size//8)}:x=(w-text_w)/2:y=h*0.16:enable='between(t,{start},{end})'"
+        margins = safe_margins_px("reels", width, height)
+        border = round(width * .012)
+        usable_width = width - margins["left"] - margins["right"] - 2 * border
+        size = fit_hook(tmp, width, height, usable_width)
+        center_x = margins["left"] + border + usable_width / 2
+        top = max(round(height * .16), margins["top"] + border)
+        overlay = f"drawtext=fontfile=hook-font:textfile=hook.txt:expansion=none:fontcolor=white:fontsize={size}:text_align=center:box=1:boxcolor=black@0.55:boxborderw={border}:shadowcolor=black@0.35:shadowy=1:line_spacing={max(2,size//8)}:x={center_x}-text_w/2:y={top}:enable='between(t,{start},{end})'"
         cmd += ["-vf", overlay]
     cmd += ["-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "17",
             "-r", str(fps), "-fps_mode", "cfr", "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709",
@@ -264,6 +271,10 @@ def quality(out, tmp, kit):
         if not (tmp / frame).stat().st_size:
             raise ValueError("Missing review frame")
         frames.append({"file": frame, "at": round(time, 3), "sha256": sha(tmp / frame)})
+    sheet = tmp / "contact-sheet.jpg"
+    run(["bash", SHARED / "studio-media/vendor/iart_motion/contact-sheet.sh",
+         sheet, *(tmp / frame["file"] for frame in frames)], timeout=40)
+    publish(sheet, out / sheet.name)
     asr = {"status": "ASR_RUNTIME_MISSING"}
     if kit:
         asr, srt = transcribe(file, kit, tmp / "asr")
@@ -271,7 +282,8 @@ def quality(out, tmp, kit):
     info = {"sha256": sha(file), "bytes": file.stat().st_size, "duration": duration,
             "width": v["width"], "height": v["height"], "fps": float(Fraction(v["avg_frame_rate"])),
             "videoCodec": v["codec_name"], "audioCodec": a["codec_name"], "transfer": v.get("color_transfer"),
-            "decoded": True, "signals": signals, "frames": frames, "asr": asr, "status": "technical_checks_passed",
+            "decoded": True, "signals": signals, "frames": frames,
+            "contactSheet": {"file": sheet.name, "sha256": sha(sheet)}, "asr": asr, "status": "technical_checks_passed",
             "artReview": "requires_full_playback_and_editor_review"}
     for frame in frames:
         publish(tmp / frame["file"], out / frame["file"])

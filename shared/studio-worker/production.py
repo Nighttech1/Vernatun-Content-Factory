@@ -248,6 +248,12 @@ def execute(root, job, work, guard, progress):
         frames = [checked_file(work / "output", f["file"]) for f in qa["frames"]]
         if not frames or not all(f.is_file() and not f.is_symlink() for f in frames):
             raise Failure("waiting_material")
+        sheet = qa.get("contactSheet")
+        if sheet:
+            comparison = checked_file(work / "output", sheet["file"])
+            if sha256(comparison) != sheet.get("sha256"):
+                raise Failure("invalid_result")
+            frames.append(comparison)
         result = inference("Reel Art Director Final: inspect the supplied actual frames and the master's audio evidence. Evaluate only the supplied evidence. A separate human gate handles continuous motion and audio playback; flag concrete defects in the evidence.", frames[:24])
         evidence["directorReview"] = result["data"]
         editorial = inference("Editor: independently inspect the frames, timing and speech evidence. Check director findings and previous remarks. Return your editorial verdict.", frames[:24])

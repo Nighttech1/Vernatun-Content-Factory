@@ -46,6 +46,22 @@ jobs:
           if [[ "$(jq -r .operation .github/ops/studio-infrastructure.json)" = install-drive-tool ]]; then
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
           fi
+          if [[ "$(jq -r .operation .github/ops/studio-infrastructure.json)" = update-worker-software ]]; then
+            previous="$(jq -r .previousWorker .github/ops/studio-infrastructure.json)"
+            [[ "$previous" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+            git archive --format=tar.gz --output="$d/worker.tgz" "$GITHUB_SHA" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' scripts/studio/seed-pilot.py
+            [[ "$(wc -c < "$d/worker.tgz")" -lt 67108864 ]]
+            digest="$(sha256sum "$d/worker.tgz" | cut -d' ' -f1)"
+            stage="$(ssh "${ssh_args[@]}" "$host" 'umask 077; mktemp -d /var/tmp/vernatun-worker-code.XXXXXXXX')"
+            [[ "$stage" =~ ^/var/tmp/vernatun-worker-code\.[a-zA-Z0-9]+$ ]]
+            cleanup() {
+              ssh "${ssh_args[@]}" "$host" "rm -f -- '$stage/worker.tgz'; rmdir -- '$stage'" || true
+              rm -rf "$d"
+            }
+            trap cleanup EXIT
+            ssh "${ssh_args[@]}" "$host" "umask 077; cat > '$stage/worker.tgz'" < "$d/worker.tgz"
+            ssh "${ssh_args[@]}" "$host" "bash -se -- '$previous' '$GITHUB_SHA' '$digest' '$stage'" < scripts/studio/apply-worker-software.sh
+          fi
           ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/inventory.sh
       - name: Prepare one-time public recipient for the owner's licensed template fonts
         if: success()

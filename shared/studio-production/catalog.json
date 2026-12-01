@@ -163,6 +163,7 @@
             "reel-scriptwriter"
           ],
           "skills": [
+            "shared/studio-media/vendor/iart_motion/retention-pacing.md",
             "веб/.claude/skills/reels-scriptwriter/SKILL.md"
           ],
           "outputs": [
@@ -208,6 +209,7 @@
             "reel-motion-designer"
           ],
           "skills": [
+            "shared/studio-media/vendor/iart_motion/retention-pacing.md",
             "shared/skills/reel-motion-design/SKILL.md"
           ],
           "outputs": [
