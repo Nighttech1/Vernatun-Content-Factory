@@ -33,7 +33,7 @@ print("STUDIO_HOST="+json.dumps({
   "liveWebBytes":tree_bytes(path),"webDataBytes":tree_bytes("/var/lib/content-factory"),
   "studioStateBytes":tree_bytes("/var/lib/vernatun-content"),"workerPrivateBytes":tree_bytes("/var/lib/vernatun-worker-private"),
   "workerSoftwareBytes":tree_bytes("/opt/vernatun-media"),"sameDisk":os.stat("/var/lib").st_dev==os.stat("/opt/content-factory").st_dev,
-  "rclone":bool(shutil.which("rclone")),"rcloneAptCandidate":next((x.partition(":")[2].strip() for x in candidate.splitlines() if x.strip().startswith("Candidate:")),None),"driveConfigPresent":drive_configured(),"ramMiB":int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0])//1024,
+  "ytDlp":bool(shutil.which("yt-dlp")),"rclone":bool(shutil.which("rclone")),"rcloneAptCandidate":next((x.partition(":")[2].strip() for x in candidate.splitlines() if x.strip().startswith("Candidate:")),None),"driveConfigPresent":drive_configured(),"ramMiB":int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0])//1024,
   "vCPUs":os.cpu_count(),"load1":os.getloadavg()[0],
   "ffmpeg":bool(shutil.which("ffmpeg")),"ffprobe":bool(shutil.which("ffprobe")),"python3":bool(shutil.which("python3")),
   "node":out(["node","--version"]),"systemd":out(["systemctl","--version"]).splitlines()[0],

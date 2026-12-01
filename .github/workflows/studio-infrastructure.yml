@@ -46,21 +46,35 @@ jobs:
           if [[ "$(jq -r .operation .github/ops/studio-infrastructure.json)" = install-drive-tool ]]; then
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
           fi
-          if [[ "$(jq -r .operation .github/ops/studio-infrastructure.json)" = update-worker-software ]]; then
-            previous="$(jq -r .previousWorker .github/ops/studio-infrastructure.json)"
-            [[ "$previous" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-            git archive --format=tar.gz --output="$d/worker.tgz" "$GITHUB_SHA" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' scripts/studio/seed-pilot.py
-            [[ "$(wc -c < "$d/worker.tgz")" -lt 67108864 ]]
-            digest="$(sha256sum "$d/worker.tgz" | cut -d' ' -f1)"
+          op="$(jq -r .operation .github/ops/studio-infrastructure.json)"
+          if [[ "$op" = update-worker-software || "$op" = install-reference-tool ]]; then
             stage="$(ssh "${ssh_args[@]}" "$host" 'umask 077; mktemp -d /var/tmp/vernatun-worker-code.XXXXXXXX')"
             [[ "$stage" =~ ^/var/tmp/vernatun-worker-code\.[a-zA-Z0-9]+$ ]]
             cleanup() {
-              ssh "${ssh_args[@]}" "$host" "rm -f -- '$stage/worker.tgz'; rmdir -- '$stage'" || true
+              ssh "${ssh_args[@]}" "$host" "rm -f -- '$stage/worker.tgz' '$stage/yt-dlp'; rmdir -- '$stage'" || true
               rm -rf "$d"
             }
             trap cleanup EXIT
-            ssh "${ssh_args[@]}" "$host" "umask 077; cat > '$stage/worker.tgz'" < "$d/worker.tgz"
-            ssh "${ssh_args[@]}" "$host" "bash -se -- '$previous' '$GITHUB_SHA' '$digest' '$stage'" < scripts/studio/apply-worker-software.sh
+            if [[ "$op" = update-worker-software ]]; then
+              previous="$(jq -r .previousWorker .github/ops/studio-infrastructure.json)"
+              [[ "$previous" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+              git archive --format=tar.gz --output="$d/worker.tgz" "$GITHUB_SHA" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' scripts/studio/seed-pilot.py
+              [[ "$(wc -c < "$d/worker.tgz")" -lt 67108864 ]]
+              digest="$(sha256sum "$d/worker.tgz" | cut -d' ' -f1)"
+              ssh "${ssh_args[@]}" "$host" "umask 077; cat > '$stage/worker.tgz'" < "$d/worker.tgz"
+              ssh "${ssh_args[@]}" "$host" "bash -se -- '$previous' '$GITHUB_SHA' '$digest' '$stage'" < scripts/studio/apply-worker-software.sh
+            else
+              # Digest checked against the upstream release asset and published SHA2-256SUMS.
+              version=2026.11.23
+              digest=e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256
+              curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 60 --max-filesize 4194304 "https://github.com/yt-dlp/yt-dlp/releases/download/$version/yt-dlp" -o "$d/yt-dlp"
+              (cd "$d" && printf '%s  yt-dlp\n' "$digest" | sha256sum --check)
+              ssh "${ssh_args[@]}" "$host" "umask 077; cat > '$stage/yt-dlp'" < "$d/yt-dlp"
+              ssh "${ssh_args[@]}" "$host" "bash -se -- '$stage' '$digest' '$version'" < scripts/studio/install-reference-tool.sh
+            fi
+            # Remove the transport copy before taking the final disk measurement.
+            ssh "${ssh_args[@]}" "$host" "rm -f -- '$stage/worker.tgz' '$stage/yt-dlp'; rmdir -- '$stage'"
+            trap 'rm -rf "$d"' EXIT
           fi
           ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/inventory.sh
       - name: Prepare one-time public recipient for the owner's licensed template fonts
