@@ -1,0 +1,53 @@
+.panel,.dialog {
+  --line:var(--border-glass,#363b40); --surface:var(--bg-elevated,#20242a); --ink:var(--text-primary,#f6f6f3);
+  --muted:var(--text-muted,#b5babf); --accent:var(--accent-yellow,#f5ce54);
+  color:var(--ink); font:inherit; line-height:1.45; background:var(--bg-canvas,#121518);
+  border:1px solid var(--line); border-radius:16px;
+}
+.panel { display:flex; flex-flow:column; gap:14px; padding:16px; min-width:0; min-height:0; overflow:auto; }
+.heading,.actions,.segments,.tags,.selects {display:flex; align-items:center; flex-wrap:wrap; gap:8px;}
+.heading {gap:10px; flex-wrap:nowrap;}
+.heading h2 {font-size:clamp(1.1rem,1.6vw,1.45rem); font-weight:650; line-height:1.2; overflow-wrap:anywhere;}
+.heading :first-child:is(svg) {color:var(--accent);flex-shrink:0;}
+.heading>button:last-child {margin-left:auto;flex-shrink:0;}
+.panel button,.dialog button,.media a {
+  color:inherit; background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:7px 11px; min-height:38px;
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; cursor:pointer; font-size:14px; font-weight:500; text-align:start;
+  transition:background-color .15s,border-color .15s,transform .15s;
+}
+.panel button:hover:enabled,.dialog button:hover:enabled,.media a:hover {border-color:var(--accent);}
+.panel .primary,.dialog .primary {background:var(--accent); color:#151612; border-color:var(--accent);font-weight:650;}
+.panel button:disabled,.dialog button:disabled {opacity:.5;cursor:default;}
+.panel :is(input,select,button,summary,a):focus-visible,.dialog :is(input,select,textarea,button,summary,a):focus-visible {outline:2px solid var(--accent);outline-offset:3px;}
+.panel .subtle,.panel .back {background:transparent; color:var(--muted); font-size:12px;}
+.panel .back {align-self:start;}
+.locked,.empty,.form {padding:14px; border:1px solid var(--line); border-radius:10px; display:grid; gap:12px;}
+.locked button {justify-self:start;}
+.filters,.form,.controls,.media {display:grid; gap:12px;}
+.form {background:var(--surface);}
+.panel label,.dialog label {display:grid;gap:4px; min-width:0;color:var(--muted);font-size:12px;}
+.panel :is(input,select),.dialog :is(input,select) {width:100%;min-width:0;min-height:38px;color:var(--ink);background:var(--bg-canvas,#121518);border:1px solid var(--line);border-radius:7px;padding:6px 8px;font-size:14px;}
+.segments {gap:4px;}
+.segments button {font-size:12px; border-radius:999px; padding:5px 9px; min-height:30px; background:transparent;}
+.segments button[aria-pressed=true] {border-color:var(--accent); color:var(--accent);}
+.selects {align-items:end;}
+.selects label {flex:1 1 105px;}
+.panel small,.dialog small,.status,.empty,.locked p,.controls>p {font-size:13px;color:var(--muted);}
+.rows {display:grid;align-content:start;gap:6px;}
+.panel .row {padding:10px; min-width:0;width:100%; justify-content:flex-start;gap:10px;border-radius:9px;}
+.play {color:var(--accent);display:grid;place-items:center;width:38px;height:48px;flex-shrink:0;}
+.rowText {display:grid;gap:4px; min-width:0; margin-right:auto;}
+.rowText strong {overflow-wrap:anywhere;font-size:15px;font-weight:600;}
+.tags {gap:4px;}
+.tags span {color:var(--muted); background:var(--bg-canvas,#121518);border:1px solid var(--line);border-radius:5px;font-size:12px;padding:1px 5px;overflow-wrap:anywhere;}
+.dialog {position:fixed; inset:0; margin:auto; width:min(930px,calc(100vw - 24px)); max-height:calc(100dvh - 32px); padding:18px; overflow-y:auto; overscroll-behavior:contain;}
+.dialog[open] {animation:open .16s ease-out;}
+.dialog::backdrop {background:rgb(0 0 0 / .73);}
+.detail {margin-top:16px;display:grid;grid-template-columns:minmax(230px,.85fr) minmax(0,1.15fr);gap:18px;align-items:start;}
+.controls,.media {min-width:0; align-content:start;}
+.media iframe {width:100%;height:clamp(360px,66dvh,640px);border:0;background:white;border-radius:9px;}
+.media a {justify-self:start;text-decoration:none;}
+.error,.panel .error,.dialog .error {color:#ffb2af;}
+@keyframes open {from {opacity:.6;transform:translateY(6px);}to {opacity:1;transform:translateY(0);}}
+@media (max-width:640px) {.panel {padding:12px;} .detail {grid-template-columns:1fr;} .dialog {padding:12px;} .media iframe {height:min(460px,65dvh);} }
+@media (prefers-reduced-motion:reduce) {.dialog[open] {animation:none;} .panel button,.dialog button {transition:none;}}

@@ -1,0 +1,94 @@
+"""Real SQLite regression tests for retention, deduplication, and source validation."""
+import datetime as dt
+import sqlite3
+import unittest
+
+import studio_prototypes as prototypes
+
+
+def require(condition, code, status):
+    if not condition:
+        raise ValueError(code, status)
+
+
+class Prototypes(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.row_factory = sqlite3.Row
+        self.day = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+
+    def api(self, op, days=0, **fields):
+        return prototypes.run(self.db, {"op": "prototype" + op, **fields}, require,
+                              self.day + dt.timedelta(days=days))
+
+    def scout(self, code="Source1"):
+        return {"url": "https://instagram.com/reel/" + code + "/", "title": "Лучший хук",
+                "discoveredAt": prototypes.iso(self.day), "tags": ["Хук"], "views": 3020}
+
+    def test_strict_input(self):
+        for url in ("https://www.instagram.com.evil/reel/abc", "https://instagram.com@evil.test/reel/abc",
+                    "https://evil.test@instagram.com/reel/abc", "http://instagram.com/reel/abc",
+                    "https://www.instagram.com:8443/reel/abc/", "https://instagram.com/explore",
+                    "https://instagram.com/reel/abc%2Fother", "https://instagram.com/reel/abc\\foo",
+                    "https://instagram.com/reel/ab\ncd"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                self.api("Create", url=url)
+        entry = self.api("Create", url="https://m.instagram.com/reels/AA_bb-1/?igsh=secret", tags=[" Хук ", "#хук"])["item"]
+        self.assertEqual(entry["url"], "https://www.instagram.com/reel/AA_bb-1/")
+        self.assertEqual(entry["tags"], ["Хук"])
+        self.assertEqual(entry["source"], "manual")
+        self.assertIsNone(entry["expiresAt"])
+        with self.assertRaises(ValueError):
+            self.api("Update", id=entry["id"], tags=["bad\x00tag"])
+
+    def test_drive_file_manual_only(self):
+        first = self.api("Create", url="https://drive.google.com/open?id=example_1")["item"]
+        self.assertEqual(first["url"], "https://drive.google.com/file/d/example_1/view")
+        self.assertEqual(self.api("Create", url=first["url"])["item"]["id"], first["id"])
+        for url in ("https://drive.google.com/drive/folders/example_1", "https://drive.google.com/open?id=a&id=b",
+                    "https://drive.google.com.evil/file/d/example_1/view"):
+            with self.assertRaises(ValueError):
+                self.api("Create", url=url)
+        self.assertIsNone(prototypes.canonical(first["url"]))
+
+    def test_expiry_and_rediscovery(self):
+        found = self.api("List", suggestions=[self.scout(code) for code in ("Save", "Manual", "Expire")])
+        by_url = {item["url"].split("/")[-2]: item for item in found["items"]}
+        self.api("Update", id=by_url["Save"]["id"], pinned=True, tags=["Отложено"])
+        manual = self.api("Create", url=self.scout("Manual")["url"], title="Мой вариант")["item"]
+        self.assertEqual(manual["id"], by_url["Manual"]["id"])
+        self.assertEqual(manual["tags"], ["Хук"])
+        self.assertEqual(len(self.api("List", days=29)["items"]), 3)
+        self.api("Maintain", days=30)
+        rows = self.api("List", days=31, suggestions=[{**self.scout("Expire"), "discoveredAt": "2026-12-31T00:00:00Z"}])["items"]
+        self.assertEqual({item["id"] for item in rows}, {manual["id"], by_url["Save"]["id"]})
+        self.assertTrue(all(item["expiresAt"] is None for item in rows))
+
+    def test_deleted_references_and_housekeeping(self):
+        row = self.api("List", suggestions=[self.scout()])["items"][0]
+        self.api("Delete", id=row["id"])
+        self.assertEqual(self.api("List", suggestions=[self.scout()])["items"], [])
+        row = self.api("Create", url=row["url"])["item"]
+        self.assertEqual(row["source"], "manual")
+        self.assertEqual(self.api("List", days=150)["items"][0]["id"], row["id"])
+        self.api("Retention", retentionDays=90)
+        self.api("List", days=31, suggestions=[self.scout("Another")])
+        self.assertEqual(len(self.api("List", days=60)["items"]), 2)
+        self.api("Retention", days=60, retentionDays=30)
+        self.assertEqual(len(self.api("List", days=60)["items"]), 1)
+        with self.assertRaises(ValueError):
+            self.api("Retention", retentionDays=0)
+
+    def test_scout_refresh_preserves_owned_fields(self):
+        entry = self.api("List", suggestions=[self.scout()])["items"][0]
+        self.api("Update", id=entry["id"], tags=["Субтитры"], title="Наше название")
+        updated = self.api("List", days=1, suggestions=[{**self.scout(), "views": 22000}])["items"][0]
+        self.assertEqual(updated["title"], "Наше название")
+        self.assertEqual(updated["tags"], ["Субтитры"])
+        self.assertEqual(updated["views"], 22000)
+        self.assertEqual(updated["createdAt"], entry["createdAt"])
+
+
+if __name__ == "__main__":
+    unittest.main()

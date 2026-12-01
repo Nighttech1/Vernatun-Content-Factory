@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
-import {checkDashboardOrder, checkArchive, checkHistoricalRows, checkMissingMetrics, checkMetricSettings, checkSampleMetrics} from './growth-monthly-browser-qa.mjs';
+import {checkDashboardOrder, checkPlanColumns, checkArchive, checkHistoricalRows, checkMissingMetrics, checkMetricSettings, checkSampleMetrics} from './growth-monthly-browser-qa.mjs';
 import {startWorkspaceFixture} from './growth-workspace-qa-fixture.mjs';
 const require=createRequire(new URL('../веб/package.json',import.meta.url));
 const {chromium}=require('playwright');
@@ -21,8 +21,8 @@ async function context(options={}){
  await c.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin===origin||['data:','blob:'].includes(u.protocol))return r.continue();report.external.push({host:u.hostname,method:r.request().method()});return r.abort()});return c;
 }
 async function read(c){const r=await c.request.get(origin+'/api/growth-workspace');assert(r.ok(),'Shared workspace GET failed');return r.json()}
-async function load(p){await p.goto(origin+'/growth',{waitUntil:'networkidle'});await p.getByTestId('growth-kanban').waitFor();await p.getByTestId('growth-content-card').first().waitFor()}
-async function selectStage(id){await page.getByTestId('growth-stage-'+id).click();await page.waitForFunction(id=>document.querySelector('[data-testid="growth-kanban"]')?.dataset.stageId===id&&document.querySelector('[data-testid="growth-dynamics"]')?.dataset.stageId===id,id)}
+async function load(p){await p.goto(origin+'/plan',{waitUntil:'networkidle'});await p.getByTestId('growth-kanban').waitFor();await p.getByTestId('growth-content-card').first().waitFor()}
+async function selectStage(id){await page.getByLabel('Этап воронки').selectOption(id);await page.waitForFunction(id=>document.querySelector('[data-testid="growth-kanban"]')?.dataset.stageId===id,id)}
 async function idle(id){await page.waitForFunction(id=>{const n=document.querySelector(`[data-testid="growth-move-${id}"]`);return n&&!n.disabled},id)}
 async function waitColumn(id,column){await page.waitForFunction(({id,column})=>document.querySelector(`[data-card-id="${id}"]`)?.dataset.column===column,{id,column});await idle(id)}
 async function move(id,column){await idle(id);await page.getByTestId('growth-move-'+id).selectOption(column);await waitColumn(id,column)}
@@ -45,25 +45,26 @@ try{
  for(width of [1440,412,390,360]){
   const c=await context({viewport:{width,height:1000},hasTouch:true,isMobile:width!==1440,storageState:state});page=await c.newPage();
   page.on('pageerror',e=>report.errors.push(redact(`${width}: ${e.message}`)));page.on('console',m=>{if(m.type()==='error')report.errors.push(redact(`${width}: ${m.text()}`))});await load(page);
+  const dashboard=await c.newPage();await dashboard.goto(origin+'/growth',{waitUntil:'networkidle'});
   action='clean board and actual stage catalog';let view=await read(c);
   assert(view.cards.length===24&&view.archivedCardCount===18,'24 legacy IDs not preserved');
   assert(!view.capabilities.gitConfigured&&view.git.commitSha===null,'Fixture falsely claims runtime Git');
   for(const id of ['growth-update-data','growth-owner-dialog','growth-fact-editor'])assert(await page.getByTestId(id).count()===0,'Removed service entry remains: '+id);
   assert(await page.getByRole('button',{name:/Обновить/}).count()===0,'Update action remains');
-  const text=await page.getByTestId('growth-center').innerText();assert(!/GitHub|Сервер:|Редактирование не настроено|очередь|AI|ИИ/.test(text),'Service runtime copy remains');
-  assert(await page.locator('button[data-testid^="growth-stage-"]').count()===6&&await page.getByRole('tab').count()===0,'Compact six-stage UI regressed');
+  const text=await page.getByTestId('content-plan').innerText();assert(!/GitHub|Сервер:|Редактирование не настроено|очередь|AI|ИИ/.test(text),'Service runtime copy remains');
+  assert(await dashboard.locator('button[data-testid^="growth-stage-"]').count()===6&&await page.getByRole('tab').count()===0,'Compact six-stage UI regressed');
   const nav=width===1440?page.locator('aside[aria-label="Главная навигация"] nav'):page.getByRole('navigation',{name:'Разделы фабрики',exact:true});
-  assert(JSON.stringify(await nav.getByRole('link').evaluateAll(ns=>ns.map(n=>n.getAttribute('href'))))===JSON.stringify(['/studio','/schedule','/settings','/growth']),'Four navigation routes changed');
-  for(const s of stages){await selectStage(s);const rendered=await page.getByTestId('growth-content-card').evaluateAll(ns=>ns.map(n=>n.dataset.cardId).sort());const expected=view.cards.filter(card=>ids.has(card.id)&&card.stageIds.includes(s)).map(card=>card.id).sort();assert(JSON.stringify(rendered)===JSON.stringify(expected),'Stage leaked archive or lost prepared material: '+s);assert(await page.getByTestId('growth-dynamics').count()===1,'More than one graph');if(!expected.length)assert((await page.getByTestId('growth-catalog-empty').innerText()).includes('Утверждённых материалов'),'Unprepared empty stage invents content')}
+  assert(JSON.stringify(await nav.getByRole('link').evaluateAll(ns=>ns.map(n=>n.getAttribute('href'))))===JSON.stringify(['/studio','/plan','/schedule','/settings','/growth']),'Plan navigation routes changed');
+  for(const s of stages){await selectStage(s);await dashboard.getByTestId('growth-stage-'+s).click();const rendered=await page.getByTestId('growth-content-card').evaluateAll(ns=>ns.map(n=>n.dataset.cardId).sort());const expected=view.cards.filter(card=>ids.has(card.id)&&card.stageIds.includes(s)).map(card=>card.id).sort();assert(JSON.stringify(rendered)===JSON.stringify(expected),'Stage leaked archive or lost prepared material: '+s);assert(await dashboard.getByTestId('growth-dynamics').count()===1,'More than one graph');if(!expected.length)assert((await page.getByTestId('growth-catalog-empty').innerText()).includes('Утверждённых материалов'),'Unprepared empty stage invents content')}
   await selectStage('awareness');
-  await checkDashboardOrder(page);
+  await checkDashboardOrder(dashboard);await checkPlanColumns(page);
   const colors=await page.locator('section[data-testid^="growth-column-"]:not([data-testid="growth-column-result"])>h3').evaluateAll(ns=>ns.map(n=>getComputedStyle(n).color));assert(colors.length===5&&colors.every(color=>{const [r,g,b]=color.match(/[\d.]+/g).map(Number);return b>r&&b>g}),'Not five blue headers');
-  const layout=await page.getByTestId('growth-kanban').evaluate(n=>({height:n.getBoundingClientRect().height,columns:[...n.querySelectorAll('section')].map(s=>s.getBoundingClientRect().height),graphBeforeBoard:document.querySelector('[data-testid="growth-dynamics"]').compareDocumentPosition(n)===Node.DOCUMENT_POSITION_FOLLOWING,viewport:innerHeight}));
-  assert(layout.height<=layout.viewport&&Math.max(...layout.columns)-Math.min(...layout.columns)<=2&&layout.graphBeforeBoard,'Bounded board/graph layout regressed');await noOverflow();await page.screenshot({path:`${out}/prepared-client-hero-${width}.png`});
+  const layout=await page.getByTestId('growth-kanban').evaluate(n=>({height:n.getBoundingClientRect().height,columns:[...n.querySelectorAll('section')].map(s=>s.getBoundingClientRect().height),viewport:innerHeight}));
+  assert(layout.height<=layout.viewport&&Math.max(...layout.columns)-Math.min(...layout.columns)<=2,'Bounded board/graph layout regressed');await noOverflow();await page.screenshot({path:`${out}/prepared-client-hero-${width}.png`});
   const correction=await checkHistoricalRows(view);
-  const weekly=await checkArchive(page, correction);
+  const weekly=await checkArchive(dashboard, correction);
   await weekly.screenshot({path:`${out}/prepared-client-weekly-${width}.png`});
-  await page.getByTestId('growth-period-months').click();
+  await dashboard.getByTestId('growth-period-months').click();
   const selected=view.cards.find(card=>ids.has(card.id)),id=selected.id,details=view.preparedDetails[id];
   action='inline task/provenance instead of Git brief';await page.getByTestId('growth-open-'+id).click();const dialog=page.getByTestId('growth-card-dialog');await dialog.waitFor();
   const briefText=await page.getByTestId('growth-card-brief').innerText();for(const field of ['goal','audience','barrier','keyMessage','cta','deliverable'])assert(briefText.includes(details.brief[field]),'Brief missing '+field);for(const value of details.brief.requirements)assert(briefText.includes(value),'Brief requirements omitted');

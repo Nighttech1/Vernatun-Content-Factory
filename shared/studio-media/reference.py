@@ -127,7 +127,7 @@ class Loopback(socketserver.BaseRequestHandler):
             relay(self.request, uplink, lambda _: True)
 
 
-def inside(url):
+def inside(url, metadata_only=False):
     # This branch executes only in the disconnected bubblewrap network namespace.
     class Forwarder(socketserver.ThreadingTCPServer):
         daemon_threads = True
@@ -138,8 +138,12 @@ def inside(url):
                 "--no-playlist", "--playlist-items", "1", "--socket-timeout", "8", "--retries", "1",
                 "--fragment-retries", "1", "--max-filesize", str(MAX_FILE), "--no-part",
                 "--proxy", "http://127.0.0.1:" + str(server.server_address[1]),
-                "--format", "best[ext=mp4][height<=1080]/best[ext=mp4]/best[ext=webm]",
-                "--write-info-json", "--output", "/output/original", "--", url]
+                "--write-info-json", "--output", "/output/original"]
+        if metadata_only:
+            argv += ["--skip-download", "--ignore-no-formats-error"]
+        else:
+            argv += ["--format", "best[ext=mp4][height<=1080]/best[ext=mp4]/best[ext=webm]"]
+        argv += ["--", url]
         return subprocess.run(argv, stdin=subprocess.DEVNULL, timeout=115, check=False).returncode
 
 
@@ -153,7 +157,7 @@ def observed_stats(item, url, observed_at):
     return result
 
 
-def fetch(url, output):
+def fetch(url, output, *, metadata_only=False):
     provider, url = public_url(url)
     bwrap = shutil.which("bwrap")
     ytdlp = shutil.which("yt-dlp") or "/opt/vernatun-media/bin/yt-dlp"
@@ -183,6 +187,8 @@ def fetch(url, output):
                  "--ro-bind", str(gateway), "/gateway", "--bind", str(results), "/output",
                  "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8",
                  "--chdir", "/output", "--", "/usr/bin/python3", "/tool/reference.py", "--inside", "--url", url]
+        if metadata_only:
+            argv.append("--metadata-only")
         with UnixGateway(gateway / "socket", provider) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
@@ -190,6 +196,13 @@ def fetch(url, output):
                                stderr=subprocess.DEVNULL, check=True)
             finally:
                 server.shutdown()
+        if metadata_only:
+            metadata = results / "original.info.json"
+            if metadata.is_symlink() or not metadata.is_file() or metadata.stat().st_size > 2 * 1024**2:
+                raise ValueError("Public metadata unavailable")
+            info = json.loads(metadata.read_text(encoding="utf-8"))
+            return {key: info.get(key) for key in ("id", "webpage_url", "title", "description",
+                    "uploader", "channel", "uploader_id", "view_count", "like_count", "upload_date", "timestamp")}
         file = results / "original"
         if file.is_symlink() or not file.is_file() or not 0 < file.stat().st_size <= MAX_FILE:
             raise ValueError("Public source unavailable; upload the original file")
@@ -207,13 +220,17 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--url", required=True)
     cli.add_argument("--output", type=Path)
+    cli.add_argument("--metadata-only", action="store_true")
     cli.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     args = cli.parse_args()
     if args.inside:
-        sys.exit(inside(args.url))
+        sys.exit(inside(args.url, args.metadata_only))
     if not args.output:
         cli.error("--output is required")
     try:
+        if args.metadata_only:
+            print(json.dumps(fetch(args.url, args.output, metadata_only=True), ensure_ascii=False))
+            sys.exit(0)
         stats = fetch(args.url, args.output)
         print(json.dumps({"status": "downloaded", "bytes": args.output.stat().st_size, "verifiedStats": stats}))
     except (OSError, ValueError, subprocess.SubprocessError):

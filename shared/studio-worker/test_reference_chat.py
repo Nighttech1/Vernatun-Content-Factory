@@ -1,0 +1,113 @@
+"""Durable chat/queue integration without credentials or subscription usage."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from reference_chat import get_evidence
+from runtime import model_json
+from runtime import Failure, read_json
+from worker import Queue
+
+WEB = Path(__file__).resolve().parents[2] / "веб/scripts"
+sys.path.insert(0, str(WEB))
+import studio_prototypes
+spec = importlib.util.spec_from_file_location("chat_store_test", WEB / "studio-production-store.py")
+store = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(store)
+
+
+class ReferenceChatTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.work = Path(tmp.name)
+        self.root = self.work / "state"
+        self.root.mkdir()
+        self.ref = str(uuid4())
+        self.query = {"op":"readReferenceChat","refId":self.ref}
+        self.send = {**self.query,"op":"sendReferenceChat","message":"Разбери хук","requestId":str(uuid4()),"analyze":True}
+        root = patch.object(store, "ROOT", self.root)
+        root.start(); self.addCleanup(root.stop)
+        environment = patch.dict(os.environ, {"STUDIO_RESERVE_MIB":"0"})
+        environment.start(); self.addCleanup(environment.stop)
+        with store.db_open() as db:
+            studio_prototypes.schema(db)
+            db.execute("INSERT INTO reel_prototypes VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       (self.ref,"abc","https://www.instagram.com/reel/abc/","Рилс","[]","scout",0,store.stamp(),None,None))
+        self.queue = Queue(self.root,self.work / "scratch")
+
+    def test_chat_retry_followup_and_explicit_removal(self):
+        first = store.run(self.send)["turns"][0]
+        self.assertEqual(store.run(self.send)["turns"][0]["id"], first["id"])
+        with self.assertRaises(store.Problem):
+            store.run({**self.send,"message":"Другой вопрос"})
+        with self.assertRaises(store.Problem):
+            store.run({**self.send,"requestId":str(uuid4())})
+        with store.db_open() as db:
+            self.assertEqual(db.execute("SELECT pinned FROM reel_prototypes WHERE id=?",(self.ref,)).fetchone()[0],1)
+        job_path = self.root / "queue" / (first["id"]+".json")
+        with (patch("reference_chat.subscription_session",return_value=object()),
+              patch("reference_chat.download_references",side_effect=Failure("waiting_material")),
+              patch("reference_chat.model_json",return_value={"reply":"Видео недоступно. Пришлите описание."}) as model):
+            self.queue.attempt(job_path)
+            self.assertEqual(model.call_args.kwargs["requested_model"],"gpt-6.2-astra")
+            self.assertEqual(model.call_args.kwargs["reasoning"],"high")
+            self.assertEqual(model.call_args.kwargs["images"],[])
+        first = store.run(self.query)["turns"][0]
+        self.assertEqual((first["status"],first["evidence"],first["model"]),("succeeded","unavailable","gpt-6.2-astra"))
+        second = store.run({**self.send,"message":"Сделай сценарий","requestId":str(uuid4()),"analyze":False})["turns"][1]
+        context = read_json(self.root / "queue" / (second["id"]+".json"))["context"]
+        self.assertFalse(context["observe"])
+        self.assertEqual(context["history"][-1]["text"],first["reply"])
+        with store.db_open() as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            store.cancel_reference_chat(db,self.ref)
+            db.execute("DELETE FROM reel_prototypes WHERE id=?",(self.ref,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0],0)
+        self.assertTrue((self.root / "cancel" / (second["id"]+".json")).exists())
+        with self.assertRaises(store.Problem):
+            store.run(self.query)
+
+    def test_login_blocks_before_download(self):
+        first = store.run(self.send)["turns"][0]
+        with patch("reference_chat.subscription_session",side_effect=Failure("auth_required")), patch("reference_chat.download_references") as dl:
+            self.queue.attempt(self.root / "queue" / (first["id"]+".json"))
+            dl.assert_not_called()
+        first = store.run(self.query)["turns"][0]
+        self.assertEqual(first["errorCode"],"auth_required")
+        self.assertIsNone(first["reply"])
+
+    def test_strict_subscription_invocation(self):
+        home = self.work / "private-login"
+        home.mkdir(mode=0o700)
+        run_commands = []
+        def fake_cli(argv, cwd, guard, **kwargs):
+            run_commands.append(argv)
+            self.assertNotIn("OPENAI_API_KEY", kwargs["env"])
+            if argv[1:3] == ["login", "status"]:
+                return 0, b"Logged in using ChatGPT", b""
+            if argv[1] == "sandbox":
+                return 0, b"", b""
+            Path(argv[argv.index("-o")+1]).write_text('{"reply":"OK"}')
+            return 0, b"", b""
+        with (patch.dict(os.environ, {"CODEX_HOME":str(home), "STUDIO_CODEX_MODEL":"different-model",
+                                      "OPENAI_API_KEY":"unit-test-must-not-be-inherited"}),
+              patch("runtime.run",side_effect=fake_cli)):
+            model_json(self.queue.scratch, "test", lambda:None, requested_model="gpt-6.2-astra", reasoning="high")
+        argv = run_commands[-1]
+        self.assertEqual(argv[argv.index("--model")+1],"gpt-6.2-astra")
+        self.assertIn('model_reasoning_effort="high"',argv)
+        self.assertIn('forced_login_method="chatgpt"',argv)
+        self.assertIn('web_search="disabled"',argv)
+
+    def test_drive_requires_configured_source(self):
+        job={"jobId":str(uuid4()),"context":{"links":[{"url":"https://drive.google.com/file/d/unit/view"}]}}
+        with patch("reference_chat.Drive.from_config",side_effect=Failure("drive_unavailable")), patch("reference_chat.download_references") as public:
+            self.assertEqual(get_evidence(job,self.work,lambda:None),([],[],[]))
+            public.assert_not_called()

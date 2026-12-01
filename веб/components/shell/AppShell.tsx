@@ -1,6 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
+import { WorkspaceMobileNav } from "@/components/growth-center/WorkspaceMobileNav";
 import { NavPendingOverlay } from "./NavPendingOverlay";
 import { SidebarNavigation } from "./SidebarNavigation";
 import { useSidebarWidth } from "@/lib/shell/sidebar-width";
@@ -13,11 +14,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const reduceMotion = useReducedMotion();
   const { widthPx, setWidthPx, commitWidth } = useSidebarWidth();
   const pathname = usePathname();
-  const isMarketing = pathname === "/marketing" || pathname === "/growth";
+  const isStudio = pathname === "/studio" || pathname.startsWith("/studio/");
+  const useMobileNav = isStudio || pathname === "/marketing" || pathname === "/growth" || pathname === "/plan";
 
   return (
     <div
-      className={`min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] ${isMarketing ? growthStyles.marketingShell : ""}`}
+      className={`min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] ${useMobileNav ? growthStyles.marketingShell : ""}`}
       style={
         {
           "--cf-sidebar-width": `${widthPx}px`,
@@ -31,13 +33,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onWidthCommit={commitWidth}
       />
       <NavPendingOverlay />
-      <div className={isMarketing ? growthStyles.marketingContent : undefined} style={{ paddingLeft: widthPx }}>
+      <div className={useMobileNav ? growthStyles.marketingContent : undefined} style={{ paddingLeft: widthPx }}>
         <motion.main
           className="min-h-screen px-6 py-8 md:px-8"
           initial={false}
           animate={{ opacity: 1, y: 0 }}
           transition={reduceMotion ? { duration: 0 } : SPRING}
         >
+          {isStudio && <WorkspaceMobileNav current="/studio" />}
           {children}
         </motion.main>
       </div>

@@ -77,7 +77,8 @@ const GenerationDrawer = dynamic(
 );
 
 const ProductionPanel = dynamic(() => import("./production/ProductionPanel").then(m => m.ProductionPanel));
-import type { Format } from "./production/client";
+const PrototypeLibrary = dynamic(() => import("./reels/PrototypeLibrary").then(m => m.PrototypeLibrary));
+import type { CardSummary, Format } from "./production/client";
 
 export type StudioModuleWorkspaceProps = {
   format?: Format;
@@ -96,6 +97,8 @@ function newDraftId(): string {
 export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnavailable }: StudioModuleWorkspaceProps) {
   const reduceMotion = useReducedMotion();
   const router = useRouter();
+  const [ownerCsrf, setOwnerCsrf] = useState<string | null>(null);
+  const [requestedCard, setRequestedCard] = useState<CardSummary | null>(null);
   const role = useSessionStore((s) => s.role);
   const customModules = useStudioStore((s) => s.customModules);
   const hydrateCustomModules = useStudioStore((s) => s.hydrateCustomModules);
@@ -401,6 +404,31 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     [competitors, reelsPageSize],
   );
 
+  const competitorFeed = (
+    <VerticalPostCarousel
+      title="Конкуренты"
+      tone="competitors"
+      moduleId={moduleId}
+      posts={competitorsView}
+      loading={
+        competitors.length === 0
+          ? feedLoading || competitorsLoading
+          : feedRefreshing || competitorsLoading
+      }
+      emptyLabel={competitorsEmptyLabel}
+      testId="carousel-competitors"
+      layout={feedLayout}
+      aspectRatio={feedAspect}
+      showRazborButton={!isCarouselEngine}
+      onRazborClick={
+        isCarouselEngine ? undefined : openRazbor
+      }
+      showEditorButton={isReels}
+      onEditorClick={isReels ? openCompetitorEditor : undefined}
+      onCompetitorsTopicSearch={handleCompetitorsTopicSearch}
+    />
+  );
+
   return (
     <>
       <motion.div
@@ -478,7 +506,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
         </header>
 
         {catalogUnavailable && <p role="status">Производственная карточка недоступна. Серверу нужен каталог форматов из STUDIO_REPO_ROOT.</p>}
-        {format && <ProductionPanel key={format.id} format={format}/>}
+        {format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} requestedCard={moduleId === "custom-reels" ? requestedCard : null}/>}
 
         {!unknown && !productionOnly ? (
           <>
@@ -526,28 +554,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                   openDraftsNonce={openDraftsNonce}
                   onSelectDraft={openDraftPreview}
                 />
-                <VerticalPostCarousel
-                  title="Конкуренты"
-                  tone="competitors"
-                  moduleId={moduleId}
-                  posts={competitorsView}
-                  loading={
-                    competitors.length === 0
-                      ? feedLoading || competitorsLoading
-                      : feedRefreshing || competitorsLoading
-                  }
-                  emptyLabel={competitorsEmptyLabel}
-                  testId="carousel-competitors"
-                  layout={feedLayout}
-                  aspectRatio={feedAspect}
-                  showRazborButton={!isCarouselEngine}
-                  onRazborClick={
-                    isCarouselEngine ? undefined : openRazbor
-                  }
-                  showEditorButton={isReels}
-                  onEditorClick={isReels ? openCompetitorEditor : undefined}
-                  onCompetitorsTopicSearch={handleCompetitorsTopicSearch}
-                />
+                {isCustomReels ? <PrototypeLibrary csrf={ownerCsrf} onCard={setRequestedCard} legacy={competitorFeed}/> : competitorFeed}
               </div>
             </div>
           </>

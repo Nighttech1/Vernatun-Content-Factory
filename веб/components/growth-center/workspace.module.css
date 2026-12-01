@@ -135,3 +135,6 @@
 .trackingLink > label { flex: 1 1 225px; min-width: 0; margin: 0; }
 .trackingLink > [role=status] { flex-basis: 100%; }
 .trackingLink > [role=status]:empty { display: none; }
+
+.planFilter{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--text-muted);font-size:13px}
+.planFilter select{min-height:44px;max-width:100%;padding:6px 12px;background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border-glass);border-radius:7px}

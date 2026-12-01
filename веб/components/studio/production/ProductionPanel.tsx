@@ -9,7 +9,7 @@ import styles from "./production.module.css";
 type Session = {configured: boolean; authenticated: boolean; csrfToken?: string};
 const emptySession: Session = {configured: true, authenticated: false};
 
-export function ProductionPanel({format}: {format: Format}) {
+export function ProductionPanel({format, onOwnerAccess, requestedCard}: {format: Format; onOwnerAccess?: (csrf: string | null) => void; requestedCard?: CardSummary | null}) {
   const [session, setSession] = useState<Session | null>(null);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,6 +28,12 @@ export function ProductionPanel({format}: {format: Format}) {
     setSession(emptySession);
     setError("Сессия завершилась. Войдите снова.");
   }, []);
+
+  useEffect(() => {onOwnerAccess?.(session?.authenticated ? session.csrfToken || null : null);}, [session, onOwnerAccess]);
+  useEffect(() => {
+    window.addEventListener("studio-owner-session-expired", expired);
+    return () => window.removeEventListener("studio-owner-session-expired", expired);
+  }, [expired]);
 
   async function authenticate(logout: boolean) {
     if (busy) return;
@@ -52,11 +58,11 @@ export function ProductionPanel({format}: {format: Format}) {
       <LockKeyhole size={18} aria-hidden="true" /><label>Пароль владельца<input autoComplete="current-password" type="password" id="production-create-entry" value={secret} data-testid="production-secret" onChange={e => setSecret(e.target.value)} required /></label>
       <button className={styles.primary} type="submit" data-testid="production-signin" disabled={busy || !secret}>{busy ? "Входим…" : "Войти в производство"}</button>
     </form>}
-    {session?.authenticated && session.csrfToken && <CardLibrary key={format.id} format={format} csrf={session.csrfToken} onExpired={expired}/>}
+    {session?.authenticated && session.csrfToken && <CardLibrary key={format.id} format={format} csrf={session.csrfToken} onExpired={expired} requestedCard={requestedCard}/>}
   </section>;
 }
 
-function CardLibrary({format, csrf, onExpired}: {format: Format; csrf: string; onExpired: () => void}) {
+function CardLibrary({format, csrf, onExpired, requestedCard}: {format: Format; csrf: string; onExpired: () => void; requestedCard?: CardSummary | null}) {
   const [cards, setCards] = useState<CardSummary[]>([]);
   const [id, setId] = useState("");
   const [title, setTitle] = useState("");
@@ -81,6 +87,13 @@ function CardLibrary({format, csrf, onExpired}: {format: Format; csrf: string; o
       }).finally(() => {if (!controller.signal.aborted) setLoading(false);});
     return () => controller.abort();
   }, [format.id, onExpired, attempt]);
+
+  useEffect(() => {
+    if (!requestedCard) return;
+    setCards(prev => [requestedCard, ...prev.filter(row => row.id !== requestedCard.id)]);
+    setId(requestedCard.id);
+    document.getElementById("production-card-select")?.focus();
+  }, [requestedCard]);
 
   async function createCard() {
     const name = title.trim();
@@ -109,7 +122,7 @@ function CardLibrary({format, csrf, onExpired}: {format: Format; csrf: string; o
 
   return <>
     <div className={styles.library}>
-      <label>Карточка производства<select data-testid="production-card-select" value={id} disabled={loading || !cards.length || busy} onChange={e => setId(e.target.value)}>
+      <label>Карточка производства<select id="production-card-select" data-testid="production-card-select" value={id} disabled={loading || !cards.length || busy} onChange={e => setId(e.target.value)}>
         {!cards.length && <option value="">{loading ? "Загрузка карточек…" : "Карточек пока нет"}</option>}
         {cards.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
       </select></label>

@@ -13,6 +13,8 @@ import { chromium } from "playwright";
 import { startWorkspaceFixture } from "../../scripts/growth-workspace-qa-fixture.mjs";
 import { acceptStudioProduction } from "./test-studio-production-browser-spec.mjs";
 
+import { acceptReelLibrary } from "./test-reel-library-browser.mjs";
+
 const web = fileURLToPath(new URL("..", import.meta.url));
 const bundle = path.resolve(process.env.STUDIO_QA_BUNDLE || path.join(web, ".next", "standalone"));
 const root = await mkdtemp(path.join(os.tmpdir(), "vernatun-studio-qa-"));
@@ -90,6 +92,7 @@ try {
   const music = path.join(root, "контрольный-тон.wav");
   execFileSync("ffmpeg", ["-nostdin","-loglevel","error","-i",original,"-vn","-c:a","pcm_s16le",music]);
   const report = await acceptStudioProduction({ browser, origin, noOwnerOrigin, secret, original, png, music, storage });
+  Object.assign(report.checks, await acceptReelLibrary({ browser, origin, secret }));
   assert(Object.values(report.checks).every(Boolean));
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 } finally {

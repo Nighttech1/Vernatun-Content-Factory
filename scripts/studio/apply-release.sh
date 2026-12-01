@@ -21,6 +21,23 @@ saved="/opt/content-factory/backups/studio-$source_id-$(date -u +%Y%m%dT%H%M%S)"
 install -d -m 0700 "$saved"
 test -f "$web_env" && test ! -L "$web_env"
 if [[ "$mode" = full ]]; then cp -p -- "$web_env" "$saved/web.env"; fi
+if [[ "$mode" = full ]]; then
+  python3 - "$saved" <<'STUDIO_SNAPSHOT'
+import pathlib, sqlite3, sys
+from contextlib import closing
+database = pathlib.Path("/var/lib/vernatun-content/web/studio.sqlite3")
+dest = pathlib.Path(sys.argv[1]) / "studio-sqlite"
+if database.exists() or database.is_symlink():
+    if database.resolve(strict=True) != database or not database.is_file():
+        raise SystemExit("Unexpected Studio database location")
+    dest.mkdir(mode=0o700, exist_ok=True)
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as source:
+        with closing(sqlite3.connect(dest / database.name)) as snapshot:
+            source.backup(snapshot, pages=256)
+            if snapshot.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                raise SystemExit("Studio SQLite snapshot failed integrity check")
+STUDIO_SNAPSHOT
+fi
 old_worker=""
 if [[ -L "$link" ]]; then old_worker="$(readlink -f "$link")"; fi
 [[ ! -e "$link" || ( -L "$link" && "$old_worker" = /opt/vernatun-media/worker/releases/* ) ]]
@@ -81,7 +98,10 @@ if [[ ! -e "$worker_env" ]]; then
 fi
 # Mount only the already-verified, offline inference kit. Keep originals and existing models.
 kit=/opt/vernatun-media/asr
-if [[ ! -d "$kit" ]]; then
+if [[ -f "$stage/asr-installed.sha256" ]]; then
+  [[ -d "$kit" && ! -L "$kit" ]]
+  (cd "$kit" && sha256sum --check "$stage/asr-installed.sha256")
+elif [[ ! -d "$kit" ]]; then
   newkit="$(mktemp -d /opt/vernatun-media/.whisper.XXXXXX)"
   tar --no-same-owner -xzf asr.tar.gz -C "$newkit"
   (cd "$newkit" && sha256sum --check SHA256SUMS)
@@ -143,6 +163,16 @@ bash web-release.sh "$source_id" "$stage/app.tar.gz" "$revision"
 curl -fsS --max-time 30 https://content.vernatunspeakclub.com/api/studio-production/session | python3 -c 'import sys,json;x=json.load(sys.stdin);assert x.get("configured") is True and x.get("authenticated") is False'
 curl -fsS --max-time 30 https://content.vernatunspeakclub.com/studio/custom-reels -o /dev/null
 [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 https://content.vernatunspeakclub.com/api/studio-production/cards)" = 401 ]]
+if [[ -f "$stage/asr-installed.sha256" ]]; then
+  # Public route checks are read-only. Read complete responses before testing
+  # markers so curl is never SIGPIPE'd by an early grep match.
+  origin=https://content.vernatunspeakclub.com
+  curl -fsS --max-time 30 "$origin/plan" | python3 -c 'import sys; assert "data-testid=\"content-plan\"" in sys.stdin.read()'
+  curl -fsS --max-time 30 "$origin/growth" | python3 -c 'import sys; page=sys.stdin.read(); assert "growth-center-funnel" in page and "growth-dynamics" in page and "growth-kanban" not in page'
+  curl -fsS --max-time 30 "$origin/api/growth-workspace/analytics" | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin)["counts"],dict)'
+  [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$origin/api/studio-production/prototypes")" = 401 ]]
+  echo STUDIO_PLAN_GROWTH_PROTOTYPES_OK
+fi
 systemctl is-active --quiet vernatun-content-worker.service
 echo 'STUDIO_WEB_WORKER_RELEASE_OK'
 trap - ERR

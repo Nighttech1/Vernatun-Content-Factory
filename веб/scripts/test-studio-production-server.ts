@@ -38,12 +38,38 @@ async function test() {
   }
   try {
     assert.equal((await req("GET","cards")).status,401);
+    assert.equal((await req("GET", "prototypes")).status, 401);
     assert.equal((await ok("GET","session")).configured,true);
     const login = await req("POST","session",{secret:process.env.STUDIO_ADMIN_SECRET});
     assert.equal(login.status,200);
     cookie = login.headers.get("Set-Cookie")!.split(";")[0];
     csrf = (await login.json()).csrfToken;
     assert(cookie.startsWith("studio_production_session="));
+    const linked = {url:"https://instagram.com/reel/fixture_123/?igsh=private", tags:["Хук"]};
+    assert.equal((await req("POST", "prototypes", linked, {"X-Growth-CSRF":""})).status, 403);
+    assert.equal((await req("POST", "prototypes", {...linked, source:"scout"})).status, 422);
+    const ref = (await ok("POST", "prototypes", linked)).item;
+    assert.equal(ref.url, "https://www.instagram.com/reel/fixture_123/");
+    assert.equal((await ok("PATCH", "prototypes/"+ref.id, {tags:["Монтаж"]})).item.tags[0], "Монтаж");
+    await mkdir(path.join(root, "scout"), {recursive:true});
+    await writeFile(path.join(root, "scout", "reel-prototypes.json"), JSON.stringify([
+      {...linked, url:"https://instagram.com/reel/scouted-1/", discoveredAt:new Date().toISOString(), views:5200}
+    ]));
+    const refs = await ok("GET", "prototypes");
+    assert.equal(refs.items.find((row: {source: string}) => row.source === "scout").views, 5200);
+    assert.equal(refs.retentionDays, 30);
+    const linkedCard = "prototype-" + ref.id;
+    await ok("POST", "cards", {id:linkedCard, format:"custom-reels", title:"Наша версия", brief:"Правки владельца"});
+    const append = (reply:string) => ok("POST", "prototypes/"+ref.id+"/brief", {reply});
+    const [first, second] = await Promise.all([append("Хук А"), append("Хук Б")]);
+    assert(first.appended && second.appended);
+    assert.equal((await append("Хук А")).appended, false);
+    const edited = (await ok("GET", "cards/"+linkedCard)).brief.split("\n\n");
+    assert.deepEqual(new Set(edited), new Set(["Правки владельца","Хук А","Хук Б"]));
+    assert.equal(edited.length, 3);
+    assert.equal((await req("POST", "prototypes/"+ref.id+"/brief", {reply:"я".repeat(12000)})).status, 422);
+    assert.equal((await ok("DELETE", "prototypes/"+ref.id)).deleted, true);
+    assert.equal((await ok("GET", "prototypes")).items.length, 1);
     assert.equal((await ok("GET","session")).authenticated,true);
     assert.equal((await req("POST","cards", {title:"x"}, {"X-Growth-CSRF":"x"})).status,403);
     assert.equal((await req("POST","cards",{title:"x"},{Origin:"https://elsewhere.test"})).status,403);
@@ -51,7 +77,7 @@ async function test() {
     await ok("POST","cards",{id:"test-reel",title:"Сценарий"});
     await ok("POST","cards",{id:"test-reel",title:"Сценарий"});
     assert.equal((await req("POST","cards",{id:"test-reel",title:"Другой заголовок"})).status,409);
-    assert.equal((await ok("GET","cards?format=custom-reels")).cards.length,1);
+    assert.deepEqual(new Set((await ok("GET","cards?format=custom-reels")).cards.map((c: {id:string}) => c.id)), new Set(["test-reel", linkedCard]));
     assert.equal((await req("PATCH",base,{links:[{url:"https://instagram.com.not-allowed.example/abc"}]})).status,422);
     const wav = Buffer.alloc(44 + 48000);
     wav.write("RIFF"); wav.writeUInt32LE(wav.length-8,4); wav.write("WAVEfmt ",8);

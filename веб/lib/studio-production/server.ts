@@ -4,6 +4,7 @@ import { open, realpath } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { z } from "zod";
+import { maintainPrototypes, prototypeRoute } from "./prototypes";
 import { getWorkspaceAuth, issueSession, readWorkspaceJson, requireWorkspaceMutation, requireWorkspaceOrigin, revokeSession, type OwnerSessionStore, SESSION_COOKIE } from "@/lib/growth-center/workspace-auth";
 import { WorkspaceError } from "@/lib/growth-center/workspace-store";
 
@@ -69,8 +70,12 @@ async function body<T>(request: Request, schema: z.ZodType<T>) {
   return result.data;
 }
 const messages: Record<string, string> = {
+  brief_too_long: "Текст задания вместе с ответом превышает 12 000 знаков. Сократите задание и повторите.",
+  invalid_prototype_url: "Вставьте ссылку на ролик Instagram или на видеофайл Google Диска.",
   authentication_required: "Войдите как владелец Студии.", invalid_credentials: "Ключ владельца не принят.",
   workspace_auth_not_configured: "Не настроен вход владельца на сервере.", csrf_forbidden: "Обновите сессию владельца.",
+  chat_busy: "Дождитесь ответа на предыдущее сообщение.",
+  chat_limit: "Эта беседа достигла лимита сохранённых сообщений.",
   invalid_parameters: "Проверьте поля карточки или файла.", limit_reached: "Недостаточно свободного места или достигнут лимит Студии.",
   offset_conflict: "Позиция загрузки изменилась. Продолжите с подтверждённого байта.", invalid_media: "Файл не распознан как поддерживаемое видео или аудио.",
   probe_unavailable: "ffprobe на сервере недоступен.", job_not_ready: "Сначала завершите предыдущий этап и согласование.",
@@ -160,6 +165,15 @@ async function chunkBody(req: Request) {
 
 async function dispatch(req: Request, p: string[]) {
   const method = req.method;
+  if (p[0] === "prototypes") return json(await prototypeRoute(req, p, store));
+  if (p.length === 2 && p[0] === "references-chat" && uuid.test(p[1])) {
+    if (method === "GET") return json(await store("readReferenceChat", { refId: p[1] }));
+    if (method === "POST") {
+      const turn = await body(req, z.object({ requestId: z.string().uuid(), message: z.string().trim().min(1).max(4000),
+        analyze: z.boolean().default(false) }).strict());
+      return json(await store("sendReferenceChat", { refId: p[1], ...turn }));
+    }
+  }
   if (p.length === 1 && p[0] === "catalog" && method === "GET") return json(await store("catalog"));
   if (p[0] !== "cards") fail("not_found", 404);
   if (p.length === 1) {
@@ -243,10 +257,18 @@ let scheduler: ReturnType<typeof setInterval> | undefined;
 export function startProductionScheduler() {
   if (scheduler || !process.env.STUDIO_PRODUCTION_ROOT) return;
   let running = false;
+  let nextPrototypeSweep = 0;
   const tick = async () => {
     if (running) return;
     running = true;
-    try { await store("pump"); }
+    try {
+      await store("pump");
+      if (Date.now() >= nextPrototypeSweep) {
+        nextPrototypeSweep = Date.now() + 5 * 60_000;
+        await maintainPrototypes(store);
+        nextPrototypeSweep = Date.now() + 60 * 60_000;
+      }
+    }
     catch { console.warn("Очередь Студии временно недоступна."); }
     finally { running = false; }
   };

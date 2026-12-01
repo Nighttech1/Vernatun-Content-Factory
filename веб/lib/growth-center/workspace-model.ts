@@ -53,8 +53,8 @@ export function validateWorkspaceCommand(input: unknown): { ok: true; data: Work
   const result = workspaceCommandSchema.safeParse(input);
   return result.success ? { ok: true, data: result.data } : { ok: false, errors: result.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`) };
 }
-export function getStageCards(view: WorkspaceView, stage: WorkspaceStageId): WorkspaceCard[] {
-  return view.cards.filter(card => card.stageIds.includes(stage)).sort((a, b) => BOARD_COLUMNS.indexOf(a.column) - BOARD_COLUMNS.indexOf(b.column) || a.order - b.order || a.id.localeCompare(b.id));
+export function getStageCards(view: WorkspaceView, stage?: WorkspaceStageId): WorkspaceCard[] {
+  return view.cards.filter(card => !stage || card.stageIds.includes(stage)).sort((a, b) => BOARD_COLUMNS.indexOf(a.column) - BOARD_COLUMNS.indexOf(b.column) || a.order - b.order || a.id.localeCompare(b.id));
 }
 export function getWeeklySeries(view: WorkspaceView, stage: WorkspaceStageId) {
   const latest = new Map<string, WeekSnapshot>();

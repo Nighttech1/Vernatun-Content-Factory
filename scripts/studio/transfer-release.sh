@@ -25,21 +25,33 @@ mode="${STUDIO_DEPLOY_SCOPE:-full}"
 cd payload
 if [[ "$font_source" = bundle ]]; then sha256sum brand-fonts.tar.gz >> checksums; fi
 sha256sum --check checksums
+asr_input=asr.tar.gz
+if [[ -f asr-installed.sha256 ]]; then
+  [[ ! -e asr.tar.gz ]]
+  asr_input=asr-installed.sha256
+  asr=0
+else
+  asr="$(gzip -l "$asr_input" | awk 'NR==2{print $2}')"
+fi
 if [[ "$mode" = worker ]]; then
   # Application binaries, the web service and its data are excluded in this mode.
   cp ../scripts/studio/apply-release.sh deploy-worker.sh
-  sha256sum asr.tar.gz worker.tar.gz deploy-worker.sh > checksums
-  size="$(du -bc asr.tar.gz worker.tar.gz deploy-worker.sh checksums | tail -1 | cut -f1)"
+  sha256sum "$asr_input" worker.tar.gz deploy-worker.sh > checksums
+  size="$(du -bc "$asr_input" worker.tar.gz deploy-worker.sh checksums | tail -1 | cut -f1)"
 else
   size="$(du -sb . | cut -f1)"
 fi
 app="$(gzip -l app.tar.gz | awk 'NR==2{print $2}')"
-asr="$(gzip -l asr.tar.gz | awk 'NR==2{print $2}')"
 [[ "$size" =~ ^[0-9]+$ && "$app" =~ ^[0-9]+$ && "$asr" =~ ^[0-9]+$ ]]
 ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$STUDIO_PREVIOUS' '$size' '$app' '$asr' '$remote' '$mode'" <<'PREFLIGHT'
 set -eu
 [[ "$(readlink -f /opt/content-factory/current)" = "/opt/content-factory/releases/$1" ]]
 systemctl is-active --quiet content-factory.service
+if [[ "$4" = 0 ]]; then
+  kit=/opt/vernatun-media/asr
+  [[ -x "$kit/whisper-cli" && -s "$kit/SHA256SUMS" ]]
+  (cd "$kit" && sha256sum --check SHA256SUMS >/dev/null)
+fi
 old="$(du -sb /opt/content-factory/releases/"$1" | cut -f1)"
 data="$(du -sb /var/lib/content-factory | cut -f1)"
 # Reserve space for the original application's verified backup gate and the model.
@@ -58,13 +70,13 @@ mkdir "$5"
 PREFLIGHT
 # Clean only the freshly created directory owned by this run, including after SCP failure.
 cleanup() {
-  ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,deploy-worker.sh,dataset.json}; rmdir -- '$remote'" || true
+  ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,asr-installed.sha256,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,deploy-worker.sh,dataset.json,restore-runtime.sh}; rmdir -- '$remote'" || true
   rm -rf "$temp"
 }
 trap cleanup EXIT
-files=(app.tar.gz worker.tar.gz asr.tar.gz checksums web-release.sh apply-release.sh dataset.json)
+files=(app.tar.gz worker.tar.gz "$asr_input" checksums web-release.sh apply-release.sh dataset.json)
 installer=apply-release.sh
-if [[ "$mode" = worker ]]; then files=(asr.tar.gz worker.tar.gz checksums deploy-worker.sh); installer=deploy-worker.sh; fi
+if [[ "$mode" = worker ]]; then files=("$asr_input" worker.tar.gz checksums deploy-worker.sh); installer=deploy-worker.sh; fi
 case "$font_source" in
   sealed) files+=(fonts.cms) ;;
   bundle) files+=(brand-fonts.tar.gz) ;;
@@ -103,4 +115,13 @@ ssh "${opts[@]}" -p "$port" "$host" "bash '$remote/$installer' '$STUDIO_SOURCE' 
 
 if [[ "$font_source" = sealed ]]; then
   ssh "${opts[@]}" -p "$port" "$host" 'rm -f -- /etc/vernatun-content-provision/fonts.key /etc/vernatun-content-provision/fonts.crt'
+fi
+
+if [[ "$mode" = full && "$asr_input" = asr-installed.sha256 ]]; then
+  scp "${opts[@]}" -P "$port" ../scripts/studio/restore-runtime.sh "$host:$remote/restore-runtime.sh"
+  # Compaction is verified independently of the already healthy web release.
+  # The original full backup stays in place on a failed reconstruction.
+  if ! ssh "${opts[@]}" -p "$port" "$host" "nice -n 10 ionice -c 3 bash -se -- '$STUDIO_SOURCE' '$STUDIO_PREVIOUS' '$remote'" < ../scripts/studio/compact-release-snapshot.sh; then
+    echo "::warning::Studio backup compaction was not verified. Inspect the retained snapshot before the next release."
+  fi
 fi

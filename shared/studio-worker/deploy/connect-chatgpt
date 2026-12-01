@@ -1,0 +1,12 @@
+#!/bin/sh
+# Show the device code only on the owner's interactive Selectel terminal.
+set -eu
+test -t 0 && test -t 1 || { echo 'Откройте интерактивную консоль Selectel.' >&2; exit 1; }
+test "$(id -u)" = 0 || { echo 'Запустите через sudo.' >&2; exit 1; }
+exec systemd-run --quiet --wait --collect --pty \
+  --property=User=vernatun-worker --property=Group=vernatun-studio \
+  --property=UMask=0077 --property=NoNewPrivileges=true \
+  --property=EnvironmentFile=/etc/vernatun-content-worker.env \
+  --setenv=CODEX_HOME=/var/lib/vernatun-worker-private/codex \
+  --working-directory=/var/lib/vernatun-worker-private \
+  /usr/bin/python3 -B /opt/vernatun-media/worker/current/shared/studio-worker/connect_chatgpt.py

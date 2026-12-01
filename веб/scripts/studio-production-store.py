@@ -779,6 +779,76 @@ def card_view(db,c):
             "uploads":[upload_view(row) for row in uploads if not row["digest"]],"assets":[asset_view(row) for row in uploads if row["digest"]]}
 
 
+def cancel_reference_chat(db, ref_id):
+    # Deleting the parent removes its turn rows and outbox. Stop any already-published work.
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reel_chat_turns'").fetchone():
+        return
+    for job in db.execute("SELECT j.* FROM jobs j JOIN reel_chat_turns t ON t.job=j.id WHERE t.ref=?", (ref_id,)):
+        if job["state"] is not None and status(job)["status"] not in TERMINAL:
+            atomic_json(ROOT / "cancel" / (job["id"]+".json"), {"jobId":job["id"], "cardId":job["card"], "at":stamp()})
+
+
+def reference_chat(db, p):
+    ref_id = p["refId"]
+    require(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reel_prototypes'").fetchone(),
+            "not_found", 404)
+    db.execute("""CREATE TABLE IF NOT EXISTS reel_chat_turns(
+        ref TEXT NOT NULL REFERENCES reel_prototypes(id) ON DELETE CASCADE,
+        request TEXT NOT NULL, job TEXT NOT NULL UNIQUE, analyze INTEGER NOT NULL,
+        PRIMARY KEY(ref,request))""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS reel_chat_cleanup AFTER DELETE ON reel_chat_turns
+                  BEGIN DELETE FROM jobs WHERE id=OLD.job AND type='reel_prototype_chat'; END""")
+    db.execute("BEGIN IMMEDIATE")
+    ref = db.execute("SELECT title,url,tags FROM reel_prototypes WHERE id=?", (ref_id,)).fetchone()
+    require(ref, "not_found", 404)
+    ref_card = "ref-" + ref_id
+    def turns():
+        rows = db.execute("""SELECT j.* FROM jobs j JOIN reel_chat_turns t ON j.id=t.job
+                             WHERE t.ref=? ORDER BY j.created, j.rowid""", (ref_id,))
+        result = []
+        for row in rows:
+            view = status(row)
+            answer = review_data(view)
+            result.append({"id":row["id"], "message":row["notes"], "createdAt":row["created"],
+                           "status":view["status"], "error":view.get("message"), "errorCode":view.get("errorCode"),
+                           "reply":answer.get("reply"), "evidence":answer.get("evidence"),
+                           "model":answer.get("model"), "reasoning":answer.get("reasoning")})
+        return result
+    history = turns()
+    if p["op"] == "sendReferenceChat":
+        msg = p["message"]
+        replay = db.execute("""SELECT j.notes,t.analyze FROM reel_chat_turns t JOIN jobs j ON j.id=t.job
+                               WHERE ref=? AND request=?""", (ref_id, p["requestId"])).fetchone()
+        if replay:
+            require(replay["notes"] == msg and bool(replay["analyze"]) == p["analyze"], "id_conflict", 409)
+        else:
+            require(all(t["status"] in TERMINAL for t in history), "chat_busy", 409)
+            require(len(history) < 180, "chat_limit", 409)
+            context = []
+            budget = 48_000
+            for t in reversed(history):
+                if t["status"] != "succeeded" or not isinstance(t["reply"], str):
+                    continue
+                exchange = [{"role":"user","text":t["message"]}, {"role":"assistant","text":t["reply"]}]
+                size = sum(len(entry["text"]) for entry in exchange)
+                if size > budget or len(context) >= 40:
+                    break
+                context[0:0] = exchange
+                budget -= size
+            jid = str(uuid4())
+            at = stamp()
+            payload = {"jobId":jid, "type":"reel_prototype_chat", "cardId":ref_card, "assetIds":[],
+                       "context":{"title":ref["title"], "links":[{"url":ref["url"]}], "tags":json.loads(ref["tags"]),
+                                  "message":msg, "history":context, "observe":p["analyze"] or not context}}
+            db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,?,?,?)",
+                       (jid,ref_card,payload["type"],msg,at,encoded(payload)))
+            db.execute("INSERT INTO reel_chat_turns VALUES(?,?,?,?)", (ref_id,p["requestId"],jid,int(p["analyze"])))
+            db.execute("UPDATE reel_prototypes SET pinned=1 WHERE id=?", (ref_id,))
+    # Use the standard SQLite outbox, including after a restart between commit and queue publish.
+    pump(db, ref_card)
+    return {"turns":turns()} if p["op"] == "sendReferenceChat" else {"turns":history}
+
+
 def run(p):
     op = p["op"]
     if op == "catalog":
@@ -786,6 +856,8 @@ def run(p):
         return {"schemaVersion":data["schemaVersion"],"formats":data["formats"]}
     db = db_open()
     try:
+        if op in {"readReferenceChat","sendReferenceChat"}:
+            return reference_chat(db, p)
         if op in {"addSession","findSession","revokeSession"}:
             if op == "findSession":
                 row = db.execute("SELECT id,token csrfToken,expires expiresAt FROM sessions WHERE id=? AND expires>?",(p["id"],stamp())).fetchone()
@@ -800,6 +872,9 @@ def run(p):
                 else:
                     db.execute("DELETE FROM sessions WHERE id=?",(p["id"],))
             return {"ok":True}
+        if op.startswith("prototype"):
+            from studio_prototypes import run as run_prototypes
+            return run_prototypes(db, p, require, cancel_chat=cancel_reference_chat)
         if op == "pump":
             db.execute("BEGIN IMMEDIATE")
             pump(db)
@@ -841,6 +916,7 @@ def run(p):
             return {"relative":str(Path("jobs")/id/"output"/art["name"]), "name":art["name"],"mime":art["mimeType"]}
         db.execute("BEGIN IMMEDIATE")
         if op == "update":
+            c = card_row(db, p["cardId"])  # Read untouched fields under the write lock, including appended chat answers.
             fields = p["fields"]
             db.execute("UPDATE cards SET title=?,brief=?,links=? WHERE id=?", (
                 fields.get("title",c["title"]), fields.get("brief",c["brief"]), encoded(fields.get("links",json.loads(c["links"]))),c["id"]))

@@ -18,6 +18,7 @@ MESSAGES = {
     "invalid_job": "Некорректное задание или привязка файла к карточке.",
     "invalid_result": "Результат не прошёл проверку контракта этапа.",
     "auth_required": "Войдите через ChatGPT под отдельным пользователем Content Worker.",
+    "astra_unavailable": "GPT-6.2 Astra High недоступна исполнителю с текущей подпиской. Проверьте доступ к модели и версию Codex CLI.",
     "model_unavailable": "Модель временно недоступна. Исполнитель повторит попытку в пределах лимита.",
     "quota": "Достигнут лимит подписки ChatGPT. Повторите после восстановления лимита.",
     "timeout": "Превышено отведённое этапу время.",
@@ -159,7 +160,7 @@ def subscription_env(home):
     return env
 
 
-def model_json(work, prompt, guard, *, images=(), schema=None, public_search=False):
+def subscription_session(work, guard):
     binary = os.environ.get("STUDIO_CODEX_BIN", "/usr/local/bin/codex")
     home = Path(os.environ.get("CODEX_HOME", "/var/lib/vernatun-worker-private/codex"))
     env = subscription_env(home)
@@ -169,6 +170,12 @@ def model_json(work, prompt, guard, *, images=(), schema=None, public_search=Fal
     if rc or b"logged in using chatgpt" not in (out + err).lower():
         raise Failure("auth_required")
 
+    return binary, home, env
+
+
+def model_json(work, prompt, guard, *, images=(), schema=None, public_search=False,
+               requested_model=None, reasoning=None, session=None):
+    binary, home, env = session or subscription_session(work, guard)
     # The native sandbox must deny arbitrary host reads, including CLI credentials.
     # Probe the installed binary with this same configuration before inference.
     config = [
@@ -177,6 +184,8 @@ def model_json(work, prompt, guard, *, images=(), schema=None, public_search=Fal
         'forced_login_method="chatgpt"', 'model_provider="openai"', ('web_search="live"' if public_search else 'web_search="disabled"'),
         'shell_environment_policy.inherit="none"', 'mcp_servers={}',
     ]
+    if reasoning:
+        config.append(f'model_reasoning_effort="{reasoning}"')
     opts = [arg for item in config for arg in ("-c", item)]
     with tempfile.NamedTemporaryFile(dir=work.parent) as private, tempfile.NamedTemporaryFile(dir=work) as visible:
         # An unsupported profile, missing namespace, or permissive successful run all fail closed.
@@ -191,7 +200,7 @@ def model_json(work, prompt, guard, *, images=(), schema=None, public_search=Fal
         for feature in ('shell_tool', 'unified_exec', 'apps', 'plugins', 'image_generation',
                         'browser_use', 'computer_use', 'multi_agent'):
             argv += ['--disable', feature]
-        model = os.environ.get("STUDIO_CODEX_MODEL")
+        model = requested_model or os.environ.get("STUDIO_CODEX_MODEL")
         if model:
             argv += ['--model', model]
         if schema:
@@ -210,6 +219,8 @@ def model_json(work, prompt, guard, *, images=(), schema=None, public_search=Fal
                 raise Failure("auth_required")
             if any(x in diagnostic for x in (b"unknown feature", b"unexpected argument", b"invalid config", b"unknown field")):
                 raise Failure("sandbox_unavailable")
+            if requested_model and any(x in diagnostic for x in (b"not supported", b"not found", b"not available", b"unsupported model")):
+                raise Failure("astra_unavailable")
             raise Failure("model_unavailable")
         try:
             result = read_json(final)

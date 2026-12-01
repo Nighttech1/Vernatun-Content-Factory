@@ -28,9 +28,10 @@ jobs:
           python3 - <<'PY'
           import json,subprocess,re,os
           d=json.load(open(".github/ops/studio-release.json"))
-          assert set(d) in ({"source","previous","attempt"}, {"source","previous","attempt","buildOnly"})
+          assert {"source","previous","attempt"} <= set(d) <= {"source","previous","attempt","buildOnly","reuseInstalledAsr"}
           assert type(d["attempt"]) is int and 1<=d["attempt"]<=10
-          assert isinstance(d.get("buildOnly",False), bool)
+          assert isinstance(d.get("buildOnly",False), bool) and isinstance(d.get("reuseInstalledAsr",False), bool)
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f: print("reuse_asr="+str(d.get("reuseInstalledAsr",False)).lower(),file=f)
           with open(os.environ["GITHUB_OUTPUT"],"a") as f: print("build_only="+str(d.get("buildOnly",False)).lower(),file=f)
           for key in ("source","previous"):
               value=d[key];assert re.fullmatch("[0-9a-f]{40}",value)
@@ -41,6 +42,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: веб/package-lock.json
       - name: Prepare clean production source and local build tools
         env:
           SOURCE: ${{ steps.source.outputs.source }}
@@ -48,7 +51,7 @@ jobs:
         run: |
           python3 scripts/studio/prepare-release.py "$SOURCE" "$PREVIOUS" "$RUNNER_TEMP/studio-release"
           sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg espeak-ng cmake build-essential
+          sudo apt-get install -y ffmpeg
       - name: Build Studio and exercise the actual HTTPS owner workspace
         env:
           NEXT_TELEMETRY_DISABLED: '1'
@@ -58,11 +61,23 @@ jobs:
           cd "$RUNNER_TEMP/studio-release/веб"
           npm ci
           npx --no-install tsc --noEmit
+          for spec in test-growth-analytics test-growth-instagram-source test-growth-media-results; do npx --no-install tsx "scripts/$spec.ts"; done
           npm run build
-          test -f .next/standalone/scripts/studio-production-store.py
+          for script in studio-production-store.py studio_prototypes.py growth-analytics-store.py; do test -s ".next/standalone/scripts/$script"; done
           npx --no-install playwright install --with-deps chromium
           node scripts/test-studio-production-browser.mjs
+      - name: Select installed and verified multilingual Whisper kit
+        if: steps.source.outputs.reuse_asr == 'true'
+        env:
+          SOURCE: ${{ steps.source.outputs.source }}
+        run: |
+          set -eu
+          installed=18ccac527cce59ec9c4cc2c3546135f75de126af
+          git diff --exit-code "$installed" "$SOURCE" -- shared/skills/reel-dialogue-transcription/build_offline_kit.sh shared/skills/reel-dialogue-transcription/fixtures/
+          mkdir payload
+          printf '%s  models/ggml-small-q5_1.bin\n' ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb > payload/asr-installed.sha256
       - name: Build reusable multilingual Whisper kit with Russian synthetic self-test
+        if: steps.source.outputs.reuse_asr != 'true'
         run: |
           mkdir payload
           bash "$RUNNER_TEMP/studio-release/shared/skills/reel-dialogue-transcription/build_offline_kit.sh" "$PWD/payload/asr.tar.gz"
@@ -80,7 +95,9 @@ jobs:
           git show 980bcc94bc2a0f94ce835a5550f9db2633d39f85:scripts/deploy-growth-center.sh > payload/web-release.sh
           cp scripts/studio/apply-release.sh payload/
           cd payload
-          sha256sum app.tar.gz asr.tar.gz worker.tar.gz web-release.sh dataset.json apply-release.sh > checksums
+          asr_input=asr.tar.gz
+          if [[ -f asr-installed.sha256 ]]; then asr_input=asr-installed.sha256; fi
+          sha256sum app.tar.gz "$asr_input" worker.tar.gz web-release.sh dataset.json apply-release.sh > checksums
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: studio-tested-runtime
@@ -94,7 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     if: needs.build.outputs.build_only != 'true'
-    timeout-minutes: 15
+    timeout-minutes: 23
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

@@ -32,5 +32,10 @@ try:
             "brief":"Белый хук AA Logotyper. Приближение на парня перед внутренним голосом. Сохранить финальный перевод камеры на девушку одним дублем. Использовать оригиналы IMG_4692, 4693, 4696–4701. IMG_4702.MOV исключён. Ожидаются отдельная запись внутреннего голоса и музыка с подтверждёнными правами."},csrf)
     assert api("cards/"+pilot).get("id") == pilot
     print("STUDIO_PRIVATE_PILOT_BRIEF_OK")
+    library = api("prototypes")
+    assert isinstance(library["items"], list) and library["retentionDays"] in (30, 60, 90)
+    status = library["scout"]["status"]
+    assert status in {"waiting", "running", "ready", "empty", "auth_required", "quota", "unavailable"}
+    print(f"STUDIO_OWNER_PROTOTYPES_OK items={len(library['items'])} retention={library['retentionDays']} scout={status}")
 finally:
     if csrf: api("session","DELETE",{},csrf)

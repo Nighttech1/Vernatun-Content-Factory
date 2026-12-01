@@ -15,6 +15,7 @@ import time
 from drive_files import Drive, checked_receipt, file_name
 from production import NAME, UUID, checked_file, disk_check, execute, video_cover
 from legacy_video import migrate_master
+from prototype_scout import run_scout
 from runtime import sha256
 from runtime import Failure, MESSAGES, atomic_json, read_json, sync_dir
 
@@ -44,6 +45,7 @@ class Queue:
         self.clock = time.time
         self.legacy_jobs = iter(())
         self.next_legacy_scan = 0
+        self.next_scout_check = 0
         for name in ("queue", "running", "results", "failed", "cancel", "jobs"):
             (root / name).mkdir(exist_ok=True, parents=True)
             if (root / name).is_symlink():
@@ -277,6 +279,19 @@ class Queue:
             return False
         return True
 
+    def scout_idle(self):
+        if self.clock() < self.next_scout_check or os.environ.get("REELS_SCOUT_ENABLED") == "0":
+            return
+        self.next_scout_check = self.clock() + 60
+        def guard():
+            if self.stopping:
+                raise Shutdown()
+            if any((self.root / "queue").glob("*.json")):
+                raise Failure("interrupted")
+        # A corrupt scout checkpoint cannot reset the cadence or stall production jobs.
+        with contextlib.suppress(OSError, ValueError, TypeError, Failure):
+            run_scout(self.root / "scout", self.scratch, guard)
+
     def serve(self, once=False):
         with self.lock() as acquired:
             if not acquired:
@@ -301,6 +316,7 @@ class Queue:
                 if once:
                     return
                 if not worked:
+                    self.scout_idle()
                     time.sleep(1)
 
 

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
-import { Calendar, Rocket, Settings, TrendingUp } from "lucide-react";
+import { Calendar, ClipboardList, Rocket, Settings, TrendingUp } from "lucide-react";
 import {
   MenuVertical,
   type MenuVerticalItem,
@@ -25,6 +25,7 @@ type NavItem = {
 /** C-136 + S48 — Studio / Schedule / Settings / Ситуационный центр. */
 const NAV_ITEMS: NavItem[] = [
   { href: "/studio", label: "Студия", icon: Rocket, testId: "nav-studio" },
+  { href: "/plan", label: "План", icon: ClipboardList, testId: "nav-plan" },
   { href: "/schedule", label: "Расписание", icon: Calendar },
   {
     href: "/settings",
@@ -39,6 +40,7 @@ const NAV_ITEMS: NavItem[] = [
 /** C-68 / S48 — warm critical routes after idle (prod + warm turbopack). */
 const PREFETCH_HREFS = [
   "/studio",
+  "/plan",
   "/schedule",
   "/settings",
   "/growth",

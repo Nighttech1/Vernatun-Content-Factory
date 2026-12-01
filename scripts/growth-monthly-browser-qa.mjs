@@ -16,9 +16,13 @@ export async function checkDashboardOrder(page) {
     '[data-testid="growth-kanban"]',
     '[data-testid="growth-publication-calendar"]',
   ].join(',')).evaluateAll(nodes => nodes.map(node => node.dataset.testid));
-  assert.deepEqual(sequence.slice(0, 2), ['growth-center-funnel', 'growth-dynamics']);
-  assert(sequence.includes('growth-kanban'));
+  assert.deepEqual(sequence, ['growth-center-funnel', 'growth-dynamics']);
   assert.equal(await page.getByTestId('growth-weekly-chart').count(), 0);
+}
+
+export async function checkPlanColumns(page) {
+  await page.getByTestId('growth-kanban').waitFor();
+  assert.equal(await page.getByTestId('growth-dynamics').count(), 0);
   const columns = await page.getByTestId('growth-kanban').locator('section[data-testid^="growth-column-"]').evaluateAll(
     nodes => nodes.map(node => node.dataset.testid.replace('growth-column-', '')),
   );

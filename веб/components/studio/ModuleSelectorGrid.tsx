@@ -30,6 +30,8 @@ export function ModuleSelectorGrid({productionModules = []}: {productionModules?
   const known = new Set(tiles.map(tile => tile.id));
   tiles.push(...productionModules.filter(tile => !known.has(tile.id)));
 
+  tiles.sort((a, b) => Number(b.id === "custom-reels") - Number(a.id === "custom-reels"));
+
   const gridVariants = {
     hidden: {},
     show: {
@@ -94,7 +96,7 @@ export function ModuleSelectorGrid({productionModules = []}: {productionModules?
                   >
                     <div className="flex flex-col gap-1">
                       <span className="text-[15px] font-semibold leading-snug text-[var(--text-primary)]">
-                        {mod.label}
+                        {mod.id === "custom-reels" ? "Рилсы" : mod.label}
                       </span>
                       <p className="text-pretty text-xs leading-snug text-[var(--text-muted)]">
                         {mod.description}

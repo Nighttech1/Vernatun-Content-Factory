@@ -1,0 +1,218 @@
+"""Vernatun Reel references. Owner changes and scout imports share a single SQLite transaction."""
+import datetime as dt
+import hashlib
+import json
+import re
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+CAPACITY = 2000
+RETENTION = {30, 60, 90}
+CODE = re.compile(r"/(?:reel|reels)/([A-Za-z0-9_-]{1,64})/?")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def schema(db):
+    db.executescript("""
+    PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS reel_prototypes(
+        id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, url TEXT NOT NULL, title TEXT NOT NULL,
+        tags TEXT NOT NULL, source TEXT NOT NULL CHECK(source IN ('manual','scout')),
+        pinned INTEGER NOT NULL, created_at TEXT NOT NULL, author TEXT, views INTEGER);
+    CREATE INDEX IF NOT EXISTS reel_prototypes_expiry ON reel_prototypes(source,pinned,created_at);
+    CREATE TABLE IF NOT EXISTS reel_prototype_settings(
+        id INTEGER PRIMARY KEY CHECK(id=1), retention_days INTEGER NOT NULL DEFAULT 30);
+    INSERT OR IGNORE INTO reel_prototype_settings(id) VALUES(1);
+    CREATE TABLE IF NOT EXISTS reel_prototype_hidden(code TEXT PRIMARY KEY);
+    """)
+
+
+def canonical(value, *, allow_drive=False):
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if len(raw) > 2048 or CONTROL.search(raw) or "\\" in raw:
+        return None
+    try:
+        parsed = urlsplit(raw)
+    except ValueError:
+        return None
+    if parsed.scheme != "https":
+        return None
+    if allow_drive and parsed.netloc.lower() == "drive.google.com":
+        file_match = re.fullmatch(r"/file/d/([A-Za-z0-9_-]{1,160})(?:/view|/preview)?/?", parsed.path)
+        file_id = file_match.group(1) if file_match else None
+        if parsed.path == "/open":
+            ids = parse_qs(parsed.query).get("id", [])
+            if len(ids) == 1 and re.fullmatch(r"[A-Za-z0-9_-]{1,160}", ids[0]):
+                file_id = ids[0]
+        return (f"drive:{file_id}", f"https://drive.google.com/file/d/{file_id}/view") if file_id else None
+    if parsed.netloc.lower() not in {"www.instagram.com", "instagram.com", "m.instagram.com"}:
+        return None
+    match = CODE.fullmatch(parsed.path)
+    if match:
+        code = match.group(1)
+        return code, f"https://www.instagram.com/reel/{code}/"
+    return None
+
+
+def clean_tags(values):
+    if not isinstance(values, list) or len(values) > 16:
+        return None
+    tags, seen = [], set()
+    for raw in values:
+        if not isinstance(raw, str) or CONTROL.search(raw):
+            return None
+        tag = " ".join(raw.strip().lstrip("#").split())
+        if not 1 <= len(tag) <= 40:
+            return None
+        if tag.casefold() not in seen:
+            tags.append(tag)
+            seen.add(tag.casefold())
+    return tags
+
+
+def iso(value):
+    return value.astimezone(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def discovered(raw):
+    try:
+        value = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        return iso(value) if value.tzinfo else None
+    except (ValueError, TypeError, AttributeError, OverflowError):
+        return None
+
+
+def prune(db, cutoff, cancel_chat):
+    expired = "SELECT code FROM reel_prototypes WHERE source='scout' AND pinned=0 AND created_at <= ?"
+    # Keep only the code, so a repeated scout snapshot cannot resurrect a deletion.
+    if cancel_chat:
+        for row in db.execute("SELECT id FROM reel_prototypes WHERE source='scout' AND pinned=0 AND created_at <= ?", (cutoff,)):
+            cancel_chat(db, row["id"])
+    db.execute("INSERT OR IGNORE INTO reel_prototype_hidden(code) " + expired, (cutoff,))
+    db.execute("DELETE FROM reel_prototypes WHERE source='scout' AND pinned=0 AND created_at <= ?", (cutoff,))
+
+
+def ingest(db, suggestions, cutoff, now):
+    count = db.execute("SELECT COUNT(*) FROM reel_prototypes").fetchone()[0]
+    for entry in suggestions[:200]:
+        if not isinstance(entry, dict):
+            continue
+        parsed = canonical(entry.get("url"))
+        date = discovered(entry.get("discoveredAt"))
+        if not parsed or not date or not cutoff < date <= now:
+            continue
+        code, url = parsed
+        tags = clean_tags(entry.get("tags", []))
+        title = entry.get("title") or f"Reel {code}"
+        if tags is None or not isinstance(title, str) or CONTROL.search(title):
+            continue
+        author = entry.get("author")
+        author = author if isinstance(author, str) and re.fullmatch(r"@?[A-Za-z0-9_.]{1,30}", author) else None
+        views = entry.get("views")
+        views = views if type(views) is int and 0 <= views <= 2**53-1 else None
+        existing = db.execute("SELECT id,source FROM reel_prototypes WHERE code=?", (code,)).fetchone()
+        if existing:
+            if existing["source"] == "scout":
+                db.execute("UPDATE reel_prototypes SET views=COALESCE(?,views), author=COALESCE(?,author) WHERE id=?",
+                           (views, author, existing["id"]))
+            continue
+        if count >= CAPACITY or db.execute("SELECT 1 FROM reel_prototype_hidden WHERE code=?", (code,)).fetchone():
+            continue
+        db.execute("INSERT INTO reel_prototypes VALUES(?,?,?,?,?,'scout',0,?,?,?)",
+                   (str(uuid4()), code, url, title.strip()[:240] or f"Reel {code}", json.dumps(tags), date, author, views))
+        count += 1
+
+
+def view(row, days):
+    expires = None
+    if row["source"] == "scout" and not row["pinned"]:
+        expires = iso(dt.datetime.fromisoformat(row["created_at"].replace("Z", "+00:00")) + dt.timedelta(days=days))
+    return {"id": row["id"], "url": row["url"], "title": row["title"], "tags": json.loads(row["tags"]),
+            "source": row["source"], "pinned": bool(row["pinned"]), "createdAt": row["created_at"],
+            "expiresAt": expires, "author": row["author"], "views": row["views"]}
+
+
+def run(db, p, require, now=None, cancel_chat=None):
+    """Called only by the authenticated Studio router or its trusted local scheduler."""
+    schema(db)
+    now = now or dt.datetime.now(dt.timezone.utc)
+    action = p["op"]
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if action == "prototypeRetention":
+            require(type(p.get("retentionDays")) is int and p["retentionDays"] in RETENTION, "invalid_parameters", 422)
+            db.execute("UPDATE reel_prototype_settings SET retention_days=? WHERE id=1", (p["retentionDays"],))
+        days = db.execute("SELECT retention_days FROM reel_prototype_settings WHERE id=1").fetchone()[0]
+        cutoff = iso(now - dt.timedelta(days=days))
+        prune(db, cutoff, cancel_chat)
+        if action in {"prototypeList", "prototypeMaintain"}:
+            ingest(db, p.get("suggestions", []), cutoff, iso(now))
+            if action == "prototypeMaintain":
+                return {"ok": True}
+            rows = db.execute("SELECT * FROM reel_prototypes ORDER BY created_at DESC,id ASC")
+            return {"items": [view(row, days) for row in rows], "retentionDays": days}
+        if action == "prototypeRetention":
+            return {"retentionDays": days}
+        if action == "prototypeCreate":
+            parsed = canonical(p.get("url"), allow_drive=True)
+            require(parsed, "invalid_prototype_url", 422)
+            code, url = parsed
+            fallback_title = "Видео Google Диска" if code.startswith("drive:") else f"Reel {code}"
+            row = db.execute("SELECT * FROM reel_prototypes WHERE code=?", (code,)).fetchone()
+            if row is None:
+                require(db.execute("SELECT COUNT(*) FROM reel_prototypes").fetchone()[0] < CAPACITY, "limit_reached", 409)
+            tags = clean_tags(p.get("tags", []))
+            require(tags is not None, "invalid_parameters", 422)
+            title = p.get("title", "").strip()
+            require(len(title) <= 240 and not CONTROL.search(title), "invalid_parameters", 422)
+            db.execute("DELETE FROM reel_prototype_hidden WHERE code=?", (code,))
+            if row:
+                old_tags = json.loads(row["tags"])
+                combined = clean_tags(list(dict.fromkeys(old_tags + tags)))
+                require(combined is not None, "invalid_parameters", 422)
+                db.execute("UPDATE reel_prototypes SET source='manual',pinned=1,title=?,tags=? WHERE id=?",
+                           (title or row["title"], json.dumps(combined), row["id"]))
+            else:
+                db.execute("INSERT INTO reel_prototypes VALUES(?,?,?,?,?,'manual',1,?,NULL,NULL)",
+                           (str(uuid4()), code, url, title or fallback_title, json.dumps(tags), iso(now)))
+            row = db.execute("SELECT * FROM reel_prototypes WHERE code=?", (code,)).fetchone()
+            return {"item": view(row, days)}
+        row = db.execute("SELECT * FROM reel_prototypes WHERE id=?", (p["id"],)).fetchone()
+        require(row, "not_found", 404)
+        if action == "prototypeAppendBrief":
+            card_id = "prototype-" + row["id"]
+            card = db.execute("SELECT format,brief FROM cards WHERE id=?", (card_id,)).fetchone()
+            require(card and card["format"] == "custom-reels", "not_found", 404)
+            reply = p["reply"].strip()
+            require(0 < len(reply) <= 12000, "invalid_parameters", 422)
+            digest = hashlib.sha256(reply.encode()).hexdigest()
+            request_id = "prototype-brief:" + digest
+            previous = db.execute("SELECT 1 FROM requests WHERE card=? AND id=?", (card_id, request_id)).fetchone()
+            if previous:
+                return {"cardId": card_id, "appended": False}
+            current = card["brief"]
+            # Account for the first request, which may already have created a card containing this answer.
+            present = reply == current or ("\n\n" + reply + "\n\n") in ("\n\n" + current + "\n\n")
+            if not present:
+                updated = current + ("\n\n" if current else "") + reply
+                require(len(updated) <= 12000, "brief_too_long", 422)
+                db.execute("UPDATE cards SET brief=? WHERE id=?", (updated, card_id))
+            db.execute("INSERT INTO requests VALUES(?,?,?,?)", (card_id, request_id, digest, card_id))
+            return {"cardId": card_id, "appended": not present}
+        if action == "prototypeDelete":
+            if cancel_chat:
+                cancel_chat(db, row["id"])
+            db.execute("INSERT OR IGNORE INTO reel_prototype_hidden VALUES(?)", (row["code"],))
+            db.execute("DELETE FROM reel_prototypes WHERE id=?", (row["id"],))
+            return {"deleted": True}
+        require(action == "prototypeUpdate", "not_found", 404)
+        title = p.get("title", row["title"]).strip()
+        tags = clean_tags(p.get("tags", json.loads(row["tags"])))
+        pinned = p.get("pinned", bool(row["pinned"]))
+        require(0 < len(title) <= 240 and not CONTROL.search(title) and tags is not None and type(pinned) is bool,
+                "invalid_parameters", 422)
+        db.execute("UPDATE reel_prototypes SET title=?,tags=?,pinned=? WHERE id=?", (title, json.dumps(tags), int(pinned), row["id"]))
+        # A newly unpinned recommendation past its expiry is removed at the next list or scheduled sweep.
+        return {"item": view(db.execute("SELECT * FROM reel_prototypes WHERE id=?", (row["id"],)).fetchone(), days)}

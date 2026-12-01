@@ -17,7 +17,7 @@ install -d -m 2750 -o root -g vernatun-studio "$root"
 install -d -m 0700 -o "$web_user" -g vernatun-studio "$root/web"
 install -d -m 2750 -o "$web_user" -g vernatun-studio "$root/cards"
 for name in queue cancel; do install -d -m 2770 -o root -g vernatun-studio "$root/$name"; done
-for name in running results failed jobs; do install -d -m 2750 -o vernatun-worker -g vernatun-studio "$root/$name"; done
+for name in running results failed jobs scout; do install -d -m 2750 -o vernatun-worker -g vernatun-studio "$root/$name"; done
 install -o root -g root -m 0644 "$repo/shared/studio-worker/deploy/systemd/vernatun-content-worker.service" /etc/systemd/system/
 systemctl daemon-reload
 echo "Service installed. Initialize its private ChatGPT login and run doctor before enabling it."
