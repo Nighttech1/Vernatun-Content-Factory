@@ -51,6 +51,10 @@ jobs:
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
           fi
           op="$(jq -r .operation .github/ops/studio-infrastructure.json)"
+          if [[ "$op" = verify-reel-delivery ]]; then
+            ssh "${ssh_args[@]}" "$host" 'python3 -I - --delivery' < scripts/studio/seed-pilot.py
+            exit 0
+          fi
           if [[ "$op" = verify-reels ]]; then
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/verify-reels.sh
             exit 0

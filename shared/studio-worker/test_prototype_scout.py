@@ -3,65 +3,129 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from prototype_scout import CADENCE, MONTH, recommendation, run_scout
-from runtime import Failure, read_json
+from prototype_scout import MONTH, RETRY, iso, recommendation, run_scout
+from runtime import Failure, atomic_json, read_json
+
+
+def utc(day, hour=7):
+    return datetime(2026, 12, day, hour, tzinfo=timezone.utc).timestamp()
 
 
 class ScoutTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.folder = Path(tmp.name) / "scout"
-        self.folder.mkdir()
         self.scratch = Path(tmp.name)
-        self.now = datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp()
+        self.folder = self.scratch / "scout"
+        self.folder.mkdir()
+        self.state = self.folder / "status.json"
+        self.feed = self.folder / "reel-prototypes.json"
+        self.now = utc(1, 12)
         self.url = "https://www.instagram.com/reel/Valid_1/"
         self.row = {"url": self.url, "tags": ["Диаспора", "not allowed"], "views": 9999999}
-        self.info = {"webpage_url": self.url, "timestamp": self.now-86400, "uploader_id": "example",
-                     "description": "Armenian diaspora", "view_count": 11000, "like_count": 600}
+        self.info = {"webpage_url": self.url, "timestamp": self.now - 86400, "uploader_id": "example",
+                     "description": "Armenian diaspora", "view_count": 11000, "like_count": 600,
+                     "comment_count": 0, "save_count": -2, "repost_count": True}
+
+    def candidates(self, *ids):
+        return [{**self.row, "url": f"https://www.instagram.com/reel/Valid_{i}/"} for i in ids]
 
     def run_at(self, now=None, **kw):
         opts = {"now": self.now if now is None else now, "logged_in": True,
-                "find": lambda *_: [self.row, self.row], "observe": lambda *_: self.info}
+                "find": lambda *_: [self.row, self.row],
+                "observe": lambda _, url, __: {**self.info, "webpage_url": url}}
         opts.update(kw)
         run_scout(self.folder, self.scratch, lambda: None, **opts)
+        return read_json(self.state)
 
-    def test_fresh_public_metadata_and_shared_schedule(self):
-        seen = []
-        self.run_at(observe=lambda _, url, __: seen.append(url) or self.info)
-        self.assertEqual(seen, [self.url])
-        items = read_json(self.folder / "reel-prototypes.json")
-        self.assertEqual([(x["views"], x["tags"]) for x in items], [(11000, ["Диаспора"])])
-        self.run_at(now=self.now+CADENCE-1, find=self.fail)
-        self.run_at(now=self.now+CADENCE, find=lambda *_: [])
-        self.assertEqual(read_json(self.folder / "status.json")["status"], "empty")
+    def test_one_pilot_then_top_three_on_each_calendar_day(self):
+        def observe(_, url, __):
+            return {**self.info, "webpage_url": url, "view_count": int(url[-2]) * 10000}
 
-    def test_failure_preserves_previous_snapshot_and_cadence(self):
+        def run_batch(ts, *ids):
+            return self.run_at(ts, find=lambda *_: self.candidates(*ids), observe=observe)
+
+        atomic_json(self.state, {"status": "ready", "nextRunAt": iso(utc(7))})  # legacy 72h state
+        pilot = run_batch(self.now, 1, 2, 3, 4)
+        self.assertEqual([i["views"] for i in read_json(self.feed)], [40000, 30000, 20000])
+        self.assertEqual((pilot["nextRunAt"], pilot["deliveredCount"]), (iso(utc(3)), 3))
+        self.run_at(utc(3)-1, find=self.fail)
+        thursday = run_batch(utc(3), 4, 5, 6, 7)
+        self.assertEqual(thursday["nextRunAt"], iso(utc(5)))
+        self.run_at(utc(5)-1, find=self.fail)
+        saturday = run_batch(utc(5), 7, 1, 8, 9)
+        self.assertEqual(saturday["nextRunAt"], iso(utc(10)))
+        self.assertEqual(len({i["url"] for i in read_json(self.feed)}), 9)
+
+    def test_new_install_on_thursday_before_ten_waits_and_delivers_one_batch(self):
+        state = self.run_at(utc(3)-60, find=self.fail)
+        self.assertEqual(state["nextRunAt"], iso(utc(3)))
+        self.run_at(utc(3), find=lambda *_: self.candidates(1, 2, 3))
+        self.run_at(utc(3)+1, find=self.fail)
+        self.assertEqual(len(read_json(self.feed)), 3)
+
+    def test_partial_retry_excludes_delivered_and_rejected_and_uses_remaining_capacity(self):
+        observed = []
+        def observe(_, url, __):
+            observed.append(url)
+            return {**self.info, "webpage_url": url, "description": "off topic" if "Valid_2" in url else "երաժշտություն"}
+        state = self.run_at(find=lambda *_: self.candidates(1, 1, 2), observe=observe)
+        self.assertEqual((state["status"], state["deliveredCount"]), ("partial", 1))
+        item, = read_json(self.feed)
+        self.assertEqual((item["views"], item["likes"], item["comments"], item["tags"]),
+                         (11000, 600, 0, ["Диаспора"]))
+        self.assertNotIn("saves", item)
+        self.assertNotIn("shares", item)
+        self.assertEqual(item["metricsObservedAt"], iso(self.now))
+        def find(_, __, ___, excluded):
+            self.assertTrue({"Valid_1", "Valid_2"} <= set(excluded))
+            return self.candidates(1, 2, 3, 4, 5)
+        self.run_at(self.now + RETRY - 1, find=self.fail)
+        state = self.run_at(self.now + RETRY, find=find, observe=observe)
+        self.assertEqual((state["status"], state["deliveredCount"]), ("ready", 3))
+        self.assertEqual(len(observed), 5)
+        self.assertEqual(len(read_json(self.feed)), 3)
+
+    def test_restart_after_feed_write_cannot_overdeliver(self):
+        state = self.run_at(find=lambda *_: self.candidates(1, 2, 3))
+        atomic_json(self.state, {**state, "deliveredCount": 0, "status": "running", "nextRunAt": iso(self.now + 10)})
+        recovered = self.run_at(self.now + 10, find=self.fail)
+        self.assertEqual((recovered["deliveredCount"], recovered["nextRunAt"]), (3, iso(utc(3))))
+
+    def test_partial_failure_does_not_erase_previous_snapshot_or_block_next_slot(self):
         self.run_at()
-        previous = (self.folder / "reel-prototypes.json").read_bytes()
+        previous = self.feed.read_bytes()
         def fail(*_): raise Failure("quota")
-        self.run_at(now=self.now+CADENCE, find=fail)
-        self.assertEqual(read_json(self.folder / "status.json")["status"], "quota")
-        self.assertEqual((self.folder / "reel-prototypes.json").read_bytes(), previous)
-        self.run_at(now=self.now+CADENCE+60, find=self.fail)
+        self.assertEqual(self.run_at(self.now + RETRY, find=fail)["status"], "quota")
+        self.assertEqual(self.feed.read_bytes(), previous)
+        state = self.run_at(utc(3), find=lambda *_: self.candidates(2, 3, 4))
+        self.assertEqual((state["slotAt"], state["status"]), (iso(utc(3)), "ready"))
+        self.assertEqual(len(read_json(self.feed)), 4)
 
     def test_waiting_for_account_does_not_start_search(self):
-        self.run_at(logged_in=False, find=self.fail)
-        self.assertEqual(read_json(self.folder / "status.json")["status"], "auth_required")
-        self.run_at(now=self.now+300)
-        self.assertEqual(read_json(self.folder / "status.json")["status"], "ready")
+        self.assertEqual(self.run_at(logged_in=False, find=self.fail)["status"], "auth_required")
+        self.assertEqual(self.run_at(self.now + 300)["status"], "partial")
 
     def test_unverified_search_recommendations_never_import(self):
-        for changes in ({"timestamp": self.now-MONTH-1}, {"uploader_id": "mosarmclub"},
+        for changes in ({"timestamp": self.now - MONTH - 1}, {"uploader_id": "mosarmclub"},
                         {"description": "London museum"}, {"webpage_url": "https://example.org"},
                         {"view_count": None, "like_count": None}):
             self.assertIsNone(recommendation(self.row, {**self.info, **changes}, self.now))
-        def bad(*_): self.fail("untrusted link should never be fetched")
-        self.run_at(find=lambda *_: [{"url": "https://instagram.com.example.org/reel/x01/"}], observe=bad)
-        self.assertEqual(read_json(self.folder / "reel-prototypes.json"), [])
+        state = self.run_at(find=lambda *_: [{"url": "https://instagram.com.example.org/reel/x01/"}], observe=self.fail)
+        self.assertEqual(state["status"], "empty")
+        self.assertFalse(self.feed.exists())
 
-    def test_metadata_unavailable_retains_last_good(self):
-        self.run_at()
-        self.run_at(now=self.now+CADENCE, observe=lambda *_: None)
-        self.assertEqual(read_json(self.folder / "status.json")["status"], "unavailable")
-        self.assertEqual(len(read_json(self.folder / "reel-prototypes.json")), 1)
+    def test_preexisting_manual_or_hidden_codes_do_not_consume_quota(self):
+        (self.scratch / "cards").mkdir()
+        atomic_json(self.scratch / "cards/.prototype-exclusions.json", ["Valid_1", "Valid_2"])
+        self.run_at(find=lambda *_: self.candidates(1, 2, 3, 4, 5))
+        self.assertEqual(len(read_json(self.feed)), 3)
+        self.assertNotIn(self.url, [i["url"] for i in read_json(self.feed)])
+
+    def test_metadata_unavailable_and_genuine_zero_are_distinct(self):
+        self.assertEqual(self.run_at(observe=lambda *_: None)["status"], "unavailable")
+        self.assertFalse(self.feed.exists())
+        self.assertEqual(read_json(self.state)["checkedCodes"], ["Valid_1"])
+        result = recommendation(self.row, {**self.info, "view_count": None, "like_count": 1000}, self.now)
+        self.assertNotIn("views", result[1])
+        self.assertEqual(result[1]["likes"], 1000)

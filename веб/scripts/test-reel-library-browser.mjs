@@ -1,13 +1,25 @@
 import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 
 // The application, owner session, prototype database and queue are real. Embeds
 // are replaced locally so this acceptance run never sends test data to a provider.
-export async function acceptReelLibrary({ browser, origin, secret }) {
+export async function acceptReelLibrary({ browser, origin, secret, storage }) {
   const ctx = await browser.newContext({ignoreHTTPSErrors:true, viewport:{width:1366,height:900}});
   const page = await ctx.newPage();
   try {
     await ctx.route(/^https:\/\/(www\.instagram\.com|drive\.google\.com)\//, route =>
       route.fulfill({status:200, contentType:"text/html", body:"<body>Player fixture</body>"}));
+    const scout = path.join(storage, "scout");
+    const seen = new Date(Date.now() - 60_000).toISOString();
+    const sample = [1, 2, 3].map(i => ({
+      title: "QA · армянский рилс " + i, author: "fixture", url: `https://www.instagram.com/reel/QASchedule${i}/`,
+      tags: ["Юмор"], likes: 500 + i, comments: 0, discoveredAt: seen, metricsObservedAt: seen, publishedAt: seen,
+    }));
+    await mkdir(scout, {recursive:true});
+    await writeFile(path.join(scout,"reel-prototypes.json"), JSON.stringify(sample));
+    await writeFile(path.join(scout,"status.json"), JSON.stringify({status:"ready", deliveredCount:3, slotAt:seen,
+      lastSuccessAt:seen, nextRunAt:new Date(Date.now() + 86400_000).toISOString()}));
     await page.goto(origin + "/studio");
     const first = page.getByTestId("module-card").first();
     await first.waitFor();
@@ -18,6 +30,21 @@ export async function acceptReelLibrary({ browser, origin, secret }) {
     assert.equal((await page.request.get(origin+"/api/studio-production/prototypes")).status(),401);
     await page.getByTestId("production-secret").fill(secret);
     await page.getByTestId("production-signin").click();
+    await library.getByText(/Подборка по четвергам и субботам в 10:00 МСК/).waitFor();
+    await library.getByText(/3 из 3/).waitFor();
+    const found = library.getByRole("button",{name:/QA · армянский рилс/});
+    assert.equal(await found.count(),3);
+    await library.getByLabel("Сортировка").selectOption("likes");
+    await found.first().click();
+    const statsDialog = page.getByRole("dialog",{name:sample[2].title});
+    const stats = statsDialog.getByRole("region",{name:"Показатели Instagram"});
+    await stats.getByText("503",{exact:true}).waitFor();
+    await stats.getByText("0",{exact:true}).waitFor();
+    assert.equal(await stats.getByText("Нет данных",{exact:true}).count(),3);
+    await statsDialog.getByRole("button",{name:"Закрыть прототип"}).click();
+    const exclusions = path.join(storage,"cards",".prototype-exclusions.json");
+    assert.deepEqual(JSON.parse(await readFile(exclusions, "utf8")).filter(code => code.startsWith("QASchedule")),
+      ["QASchedule1","QASchedule2","QASchedule3"]);
     await library.getByRole("button",{name:"Добавить рилс"}).click();
     const name = "Проверка прототипа и чата";
     await library.locator('input[type="url"]').fill("https://www.instagram.com/reel/VernatunTest1/?igsh=qa");
@@ -72,7 +99,7 @@ export async function acceptReelLibrary({ browser, origin, secret }) {
     await page.getByRole("heading",{name:"План",exact:true}).waitFor();
     await page.locator('[data-testid^="growth-column-"]').first().waitFor();
     assert.equal(new URL(page.url()).pathname,"/plan");
-    return {prototypeLibrary:true, perPrototypeConversation:true, retention:true, planAndStudioNavigation:true};
+    return {scheduledReelsMetrics:true, prototypeLibrary:true, perPrototypeConversation:true, retention:true, planAndStudioNavigation:true};
   } catch (error) {
     const panels = page.getByTestId("reel-prototypes");
     console.error("QA prototype controls:", await panels.locator("button,select,label").allTextContents());

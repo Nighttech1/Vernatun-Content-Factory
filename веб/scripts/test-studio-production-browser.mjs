@@ -92,7 +92,7 @@ try {
   const music = path.join(root, "контрольный-тон.wav");
   execFileSync("ffmpeg", ["-nostdin","-loglevel","error","-i",original,"-vn","-c:a","pcm_s16le",music]);
   const report = await acceptStudioProduction({ browser, origin, noOwnerOrigin, secret, original, png, music, storage });
-  Object.assign(report.checks, await acceptReelLibrary({ browser, origin, secret }));
+  Object.assign(report.checks, await acceptReelLibrary({ browser, origin, secret, storage }));
   assert(Object.values(report.checks).every(Boolean));
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 } finally {

@@ -45,6 +45,12 @@
 .dialog::backdrop {background:rgb(0 0 0 / .73);}
 .detail {margin-top:16px;display:grid;grid-template-columns:minmax(230px,.85fr) minmax(0,1.15fr);gap:18px;align-items:start;}
 .controls,.media {min-width:0; align-content:start;}
+.metrics {display:grid;gap:6px;}
+.metrics h3 {font-size:15px;font-weight:650;}
+.metrics dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:6px;margin:0;}
+.metrics dl div {border:1px solid var(--line);border-radius:7px;padding:6px 8px;min-width:0;}
+.metrics dt {font-size:12px;color:var(--muted);}
+.metrics dd {margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
 .media iframe {width:100%;height:clamp(360px,66dvh,640px);border:0;background:white;border-radius:9px;}
 .media a {justify-self:start;text-decoration:none;}
 .error,.panel .error,.dialog .error {color:#ffb2af;}

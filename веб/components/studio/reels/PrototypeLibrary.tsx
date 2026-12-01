@@ -7,24 +7,28 @@ import { ReferenceChat } from "./ReferenceChat";
 import { ProductionVideoPicker } from "./ProductionVideoPicker";
 import styles from "./prototypes.module.css";
 
-type Prototype = {
+const metrics = {views: "Просмотры", likes: "Лайки", comments: "Комментарии", shares: "Репосты", saves: "Сохранения"};
+type Metric = keyof typeof metrics;
+type Prototype = Record<Metric, number | null> & {
   id: string; title: string; url: string; tags: string[]; source: "manual" | "scout";
-  pinned: boolean; createdAt: string; expiresAt: string | null; author: string | null; views: number | null;
+  pinned: boolean; createdAt: string; expiresAt: string | null; author: string | null; metricsObservedAt: string | null; publishedAt: string | null;
 };
 type ScoutStatus = {
-  status: "waiting" | "running" | "ready" | "empty" | "auth_required" | "quota" | "unavailable";
-  lastSuccessAt: string | null; nextRunAt: string | null;
+  status: "waiting" | "running" | "ready" | "partial" | "empty" | "auth_required" | "quota" | "unavailable";
+  lastSuccessAt: string | null; nextRunAt: string | null; slotAt: string | null; deliveredCount: number | null;
 };
 type Library = {items: Prototype[]; retentionDays: number; scout?: ScoutStatus};
 type Props = {csrf: string | null; onCard: (card: CardSummary) => void; legacy: ReactNode};
 const date = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", timeZone: "Europe/Moscow"});
+const moscowTime = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow"});
+const metricKeys = Object.keys(metrics) as Metric[];
 const count = new Intl.NumberFormat("ru-RU");
 const splitTags = (text: string) => [...new Set(text.split(",").map(t => t.trim().replace(/^#+/, "")).filter(Boolean))];
-const sortOptions = {recent: "Сначала новые", views: "По просмотрам", tags: "По тегам", title: "По названию"};
+const sortOptions = {recent: "Сначала новые", views: "По просмотрам", likes: "По лайкам", tags: "По тегам", title: "По названию"};
 const sourceFilters = {all: "Все", manual: "Мои", scout: "Подборка", pinned: "Закреплённые"};
 const scoutLabels: Record<ScoutStatus["status"], string> = {
   waiting: "Подборка ожидает первого поиска", running: "Идёт поиск рилсов", ready: "Подборка обновлена",
-  empty: "Новых подходящих рилсов пока нет", auth_required: "Для автоматического поиска нужен вход в ChatGPT на сервере",
+  partial: "Подборка пополняется", empty: "Новых подходящих рилсов пока нет", auth_required: "Для автоматического поиска нужен вход в ChatGPT на сервере",
   quota: "Поиск приостановлен до восстановления лимита подписки", unavailable: "Последний поиск не завершился",
 };
 
@@ -138,7 +142,7 @@ function OwnerLibrary({csrf, onCard}: {csrf: string; onCard: Props["onCard"]}) {
   const activeTag = tags.includes(tag) ? tag : "";
   const rows = all.filter(row => (source === "all" || (source === "pinned" ? row.pinned : row.source === source)) && (!activeTag || row.tags.includes(activeTag))).sort((a,b) => {
     if (sort === "title") return a.title.localeCompare(b.title,"ru");
-    if (sort === "views") return (b.views ?? -1) - (a.views ?? -1) || b.createdAt.localeCompare(a.createdAt);
+    if (sort === "views" || sort === "likes") return (b[sort] ?? -1) - (a[sort] ?? -1) || b.createdAt.localeCompare(a.createdAt);
     if (sort === "tags") return Number(!a.tags.length) - Number(!b.tags.length) || (a.tags[0] || "").localeCompare(b.tags[0] || "","ru") || b.createdAt.localeCompare(a.createdAt);
     return b.createdAt.localeCompare(a.createdAt);
   });
@@ -158,12 +162,18 @@ function OwnerLibrary({csrf, onCard}: {csrf: string; onCard: Props["onCard"]}) {
       <button type="button" aria-pressed={source === value} key={value} onClick={() => setSource(value as keyof typeof sourceFilters)}>{label}</button>)}</div>
       <div className={styles.selects}><label>Тег<select aria-label="Тег" value={activeTag} onChange={e => setTag(e.target.value)}><option value="">Все теги</option>{tags.map(t => <option key={t}>{t}</option>)}</select></label>
       <label>Сортировка<select aria-label="Сортировка" value={sort} onChange={e => setSort(e.target.value as keyof typeof sortOptions)}>{Object.entries(sortOptions).map(([v,t]) => <option key={v} value={v}>{t}</option>)}</select></label></div></div>
-    {data?.scout && (source === "all" || source === "scout") && <p className={styles.status}>{scoutLabels[data.scout.status]}{data.scout.status === "ready" && data.scout.lastSuccessAt ? ` · ${date.format(new Date(data.scout.lastSuccessAt))}` : ""}
-      {data.scout.nextRunAt ? ` · Следующий поиск ${date.format(new Date(data.scout.nextRunAt))}` : ""}</p>}
+    {data?.scout && (source === "all" || source === "scout") && <div className={styles.status}>
+      <p>Подборка по четвергам и субботам в 10:00 МСК · 3 рилса</p>
+      <p>{scoutLabels[data.scout.status]}
+        {data.scout.slotAt && data.scout.deliveredCount != null && ` · Выпуск ${date.format(new Date(data.scout.slotAt))}: ${data.scout.deliveredCount} из 3`}
+        {data.scout.nextRunAt && ` · Следующая проверка ${moscowTime.format(new Date(data.scout.nextRunAt))} МСК`}</p>
+    </div>}
     {error && !detail && <div role="alert" className={styles.error}>{error} <button type="button" onClick={() => void refresh()}>Обновить</button></div>}
     <div className={styles.rows}>{rows.map(row => <button key={row.id} type="button" className={styles.row} onClick={() => {setError(""); setSelected(row.id);}}>
       <span className={styles.play}><Play size={17} fill="currentColor" aria-hidden/></span>
-      <span className={styles.rowText}><strong>{row.title}</strong><small>{row.source === "scout" ? "Подборка" : "Мой прототип"} · {row.author ? `@${row.author.replace(/^@/, "")} · ` : ""}{row.views !== null ? `${count.format(row.views)} просмотров · ` : ""}{date.format(new Date(row.createdAt))}</small>
+      <span className={styles.rowText}><strong>{row.title}</strong><small>{row.source === "scout" ? "Подборка" : "Мой прототип"} · {row.author ? `@${row.author.replace(/^@/, "")} · ` : ""}{date.format(new Date(row.createdAt))}</small>
+        {metricKeys.some(key => row[key] != null) && <small>{metricKeys.filter(key => row[key] != null)
+          .map(key => `${metrics[key]} · ${count.format(row[key]!)}`).join("  /  ")}</small>}
         {row.tags.length > 0 && <span className={styles.tags}>{row.tags.map(t => <span key={t}>#{t}</span>)}</span>}</span>
       {row.pinned && <Bookmark size={16} aria-label="Закреплён" fill="currentColor"/>}
     </button>)}
@@ -218,6 +228,12 @@ function PrototypeDetail({item, csrf, busy, error, save, remove, produce, close,
       <small>{isDrive ? "Видео доступно только тем, кому открыт доступ на Диске. Если плеер просит войти, откройте файл на Диске." : "Для просмотра здесь автор должен разрешить встраивание публичного рилса."}</small></div>
     <div className={styles.controls}><div className={styles.tags}>{item.tags.map(t => <span key={t}>#{t}</span>)}</div>
       <p>{item.source === "manual" ? "Добавлен вами" : "Подборка для клуба"} · {item.expiresAt && !item.pinned ? `До ${date.format(new Date(item.expiresAt))}` : "Хранится до ручного удаления"}</p>
+      {(item.source === "scout" || metricKeys.some(key => item[key] != null)) && <section className={styles.metrics} aria-label="Показатели Instagram">
+        <h3>Показатели Instagram</h3>
+        <dl>{metricKeys.map(key => <div key={key}><dt>{metrics[key]}</dt><dd>{item[key] == null ? "Нет данных" : count.format(item[key])}</dd></div>)}</dl>
+        {item.publishedAt && <small>Ролик опубликован {date.format(new Date(item.publishedAt))}</small>}
+        {item.metricsObservedAt && <small>Проверено {moscowTime.format(new Date(item.metricsObservedAt))} МСК</small>}
+      </section>}
       <div className={styles.actions}><button type="button" className={styles.primary} aria-expanded={chat} onClick={() => setChat(v => !v)}>Разобрать в чате</button>
         <button type="button" disabled={busy} onClick={() => produce()}>Сделать свой Reels</button></div>
       {chat && <ReferenceChat referenceId={item.id} csrfToken={csrf} onUseReply={produce} onSaved={refresh}/>}

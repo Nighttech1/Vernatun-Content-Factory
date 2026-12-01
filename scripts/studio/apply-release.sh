@@ -153,13 +153,15 @@ if append:
   st=p.stat();os.fchown(f.fileno(),st.st_uid,st.st_gid);os.fchmod(f.fileno(),st.st_mode & 0o777);f.write(old.rstrip(b'\n')+b'\n'+append.encode());f.flush();os.fsync(f.fileno())
  os.replace(tmp,p)
 PY
-systemctl enable --now vernatun-content-worker.service
-systemctl restart vernatun-content-worker.service
-systemctl is-active --quiet vernatun-content-worker.service
 # The existing web release adapter checks service identity, backs up live data,
 # swaps the immutable release and verifies public health. It rolls back on failure.
 revision="$(python3 -c 'import json;print(json.load(open("dataset.json"))["revision"])')"
 bash web-release.sh "$source_id" "$stage/app.tar.gz" "$revision"
+# Persist all owner and hidden URLs on the new web release before the first scheduled search.
+python3 "$release/scripts/studio/seed-pilot.py" --library-only
+systemctl enable --now vernatun-content-worker.service
+systemctl restart vernatun-content-worker.service
+systemctl is-active --quiet vernatun-content-worker.service
 curl -fsS --max-time 30 https://content.vernatunspeakclub.com/api/studio-production/session | python3 -c 'import sys,json;x=json.load(sys.stdin);assert x.get("configured") is True and x.get("authenticated") is False'
 curl -fsS --max-time 30 https://content.vernatunspeakclub.com/studio/custom-reels -o /dev/null
 [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 https://content.vernatunspeakclub.com/api/studio-production/cards)" = 401 ]]

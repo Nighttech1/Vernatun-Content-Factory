@@ -80,6 +80,30 @@ class Prototypes(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.api("Retention", retentionDays=0)
 
+    def test_three_reels_and_observed_metrics_survive_refresh(self):
+        stamp = prototypes.iso(self.day)
+        three = [{**self.scout("Batch" + str(i)), "views": None, "likes": 700 + i, "comments": 0,
+                  "shares": -1, "saves": True, "metricsObservedAt": stamp,
+                  "publishedAt": "2026-11-30T18:00:00+03:00"} for i in range(3)]
+        first = self.api("List", suggestions=three)["items"]
+        self.assertEqual(len(first), 3)
+        self.assertEqual(sorted(r["likes"] for r in first), [700, 701, 702])
+        for r in first:
+            self.assertEqual(r["metricsObservedAt"], stamp)
+            self.assertEqual(r["publishedAt"], "2026-11-30T15:00:00.000Z")
+            self.assertEqual(r["comments"], 0)
+            for key in ("views", "shares", "saves"):
+                self.assertIsNone(r[key])
+        self.api("Maintain", suggestions=three)
+        stale = {**self.scout("Batch0"), "metricsObservedAt": "2026-11-30T20:00:00Z"}
+        latest = self.api("List", days=1, suggestions=[stale, self.scout("Batch0")])["items"]
+        self.assertEqual(first, latest)
+        newer = {**three[0], "likes": None, "views": 12345,
+                 "metricsObservedAt": prototypes.iso(self.day + dt.timedelta(hours=1))}
+        row = next(r for r in self.api("List", days=1, suggestions=[newer])["items"] if "Batch0" in r["url"])
+        self.assertEqual(row["views"], 12345)
+        self.assertIsNone(row["likes"])
+
     def test_scout_refresh_preserves_owned_fields(self):
         entry = self.api("List", suggestions=[self.scout()])["items"][0]
         self.api("Update", id=entry["id"], tags=["Субтитры"], title="Наше название")

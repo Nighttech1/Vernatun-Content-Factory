@@ -7,6 +7,9 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 CAPACITY = 2000
+COUNTERS = ("views", "likes", "comments", "shares", "saves")
+READ_PROTOTYPES = """SELECT p.*, m.payload AS metrics, m.observed_at FROM reel_prototypes p
+                     LEFT JOIN reel_prototype_metrics m ON m.ref=p.id"""
 RETENTION = {30, 60, 90}
 CODE = re.compile(r"/(?:reel|reels)/([A-Za-z0-9_-]{1,64})/?")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -19,6 +22,9 @@ def schema(db):
         id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, url TEXT NOT NULL, title TEXT NOT NULL,
         tags TEXT NOT NULL, source TEXT NOT NULL CHECK(source IN ('manual','scout')),
         pinned INTEGER NOT NULL, created_at TEXT NOT NULL, author TEXT, views INTEGER);
+    CREATE TABLE IF NOT EXISTS reel_prototype_metrics(
+        ref TEXT PRIMARY KEY REFERENCES reel_prototypes(id) ON DELETE CASCADE,
+        payload TEXT NOT NULL, observed_at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS reel_prototypes_expiry ON reel_prototypes(source,pinned,created_at);
     CREATE TABLE IF NOT EXISTS reel_prototype_settings(
         id INTEGER PRIMARY KEY CHECK(id=1), retention_days INTEGER NOT NULL DEFAULT 30);
@@ -110,19 +116,36 @@ def ingest(db, suggestions, cutoff, now):
             continue
         author = entry.get("author")
         author = author if isinstance(author, str) and re.fullmatch(r"@?[A-Za-z0-9_.]{1,30}", author) else None
-        views = entry.get("views")
-        views = views if type(views) is int and 0 <= views <= 2**53-1 else None
+        counters = {key: value for key in COUNTERS if type(value := entry.get(key)) is int and 0 <= value <= 2**53-1}
         existing = db.execute("SELECT id,source FROM reel_prototypes WHERE code=?", (code,)).fetchone()
         if existing:
-            if existing["source"] == "scout":
-                db.execute("UPDATE reel_prototypes SET views=COALESCE(?,views), author=COALESCE(?,author) WHERE id=?",
-                           (views, author, existing["id"]))
-            continue
-        if count >= CAPACITY or db.execute("SELECT 1 FROM reel_prototype_hidden WHERE code=?", (code,)).fetchone():
-            continue
-        db.execute("INSERT INTO reel_prototypes VALUES(?,?,?,?,?,'scout',0,?,?,?)",
-                   (str(uuid4()), code, url, title.strip()[:240] or f"Reel {code}", json.dumps(tags), date, author, views))
-        count += 1
+            ref_id = existing["id"]
+            if existing["source"] == "scout" and author:
+                db.execute("UPDATE reel_prototypes SET author=? WHERE id=?", (author, ref_id))
+        else:
+            if count >= CAPACITY or db.execute("SELECT 1 FROM reel_prototype_hidden WHERE code=?", (code,)).fetchone():
+                continue
+            ref_id = str(uuid4())
+            db.execute("INSERT INTO reel_prototypes VALUES(?,?,?,?,?,'scout',0,?,?,?)",
+                       (ref_id, code, url, title.strip()[:240] or f"Reel {code}", json.dumps(tags), date, author,
+                        counters.get("views")))
+            count += 1
+        observed = discovered(entry.get("metricsObservedAt"))
+        if observed and observed <= now and counters:
+            payload = {**counters, "publishedAt": discovered(entry.get("publishedAt"))}
+            db.execute("""INSERT INTO reel_prototype_metrics(ref,payload,observed_at) VALUES(?,?,?)
+                          ON CONFLICT(ref) DO UPDATE SET payload=excluded.payload, observed_at=excluded.observed_at
+                          WHERE excluded.observed_at > reel_prototype_metrics.observed_at""",
+                       (ref_id, json.dumps(payload), observed))
+        elif not observed and counters.get("views") is not None and existing and existing["source"] == "scout":
+            # Older snapshots carry views only and have no observation timestamp.
+            db.execute("UPDATE reel_prototypes SET views=? WHERE id=?", (counters["views"], ref_id))
+
+
+def metric_view(row):
+    values = json.loads(row["metrics"]) if row["metrics"] else {"views": row["views"]}
+    return {**{key: values.get(key) for key in COUNTERS}, "metricsObservedAt": row["observed_at"],
+            "publishedAt": values.get("publishedAt")}
 
 
 def view(row, days):
@@ -131,7 +154,7 @@ def view(row, days):
         expires = iso(dt.datetime.fromisoformat(row["created_at"].replace("Z", "+00:00")) + dt.timedelta(days=days))
     return {"id": row["id"], "url": row["url"], "title": row["title"], "tags": json.loads(row["tags"]),
             "source": row["source"], "pinned": bool(row["pinned"]), "createdAt": row["created_at"],
-            "expiresAt": expires, "author": row["author"], "views": row["views"]}
+            "expiresAt": expires, "author": row["author"], **metric_view(row)}
 
 
 def run(db, p, require, now=None, cancel_chat=None):
@@ -151,7 +174,7 @@ def run(db, p, require, now=None, cancel_chat=None):
             ingest(db, p.get("suggestions", []), cutoff, iso(now))
             if action == "prototypeMaintain":
                 return {"ok": True}
-            rows = db.execute("SELECT * FROM reel_prototypes ORDER BY created_at DESC,id ASC")
+            rows = db.execute(READ_PROTOTYPES + " ORDER BY p.created_at DESC,p.id ASC")
             return {"items": [view(row, days) for row in rows], "retentionDays": days}
         if action == "prototypeRetention":
             return {"retentionDays": days}
@@ -177,7 +200,7 @@ def run(db, p, require, now=None, cancel_chat=None):
             else:
                 db.execute("INSERT INTO reel_prototypes VALUES(?,?,?,?,?,'manual',1,?,NULL,NULL)",
                            (str(uuid4()), code, url, title or fallback_title, json.dumps(tags), iso(now)))
-            row = db.execute("SELECT * FROM reel_prototypes WHERE code=?", (code,)).fetchone()
+            row = db.execute(READ_PROTOTYPES + " WHERE p.code=?", (code,)).fetchone()
             return {"item": view(row, days)}
         row = db.execute("SELECT * FROM reel_prototypes WHERE id=?", (p["id"],)).fetchone()
         require(row, "not_found", 404)
@@ -215,4 +238,4 @@ def run(db, p, require, now=None, cancel_chat=None):
                 "invalid_parameters", 422)
         db.execute("UPDATE reel_prototypes SET title=?,tags=?,pinned=? WHERE id=?", (title, json.dumps(tags), int(pinned), row["id"]))
         # A newly unpinned recommendation past its expiry is removed at the next list or scheduled sweep.
-        return {"item": view(db.execute("SELECT * FROM reel_prototypes WHERE id=?", (row["id"],)).fetchone(), days)}
+        return {"item": view(db.execute(READ_PROTOTYPES + " WHERE p.id=?", (row["id"],)).fetchone(), days)}

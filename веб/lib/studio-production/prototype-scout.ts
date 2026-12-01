@@ -3,11 +3,13 @@ import path from "node:path";
 import { readScoutSnapshot } from "@/lib/studio/scout-snapshot-store";
 
 export type ScoutedPrototype = {
-  url: string; title?: string; tags?: string[]; author?: string; views?: number; discoveredAt: string;
+  url: string; title?: string; tags?: string[]; author?: string; views?: number; likes?: number; comments?: number;
+  shares?: number; saves?: number; metricsObservedAt?: string; publishedAt?: string; discoveredAt: string;
 };
-const states = ["waiting", "running", "ready", "empty", "auth_required", "quota", "unavailable"] as const;
+const states = ["waiting", "running", "ready", "partial", "empty", "auth_required", "quota", "unavailable"] as const;
 export type PrototypeScoutStatus = {
   status: (typeof states)[number]; lastAttemptAt: string | null; lastSuccessAt: string | null; nextRunAt: string | null;
+  slotAt: string | null; deliveredCount: number | null;
 };
 const date = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null;
 async function read(name: string): Promise<unknown> {
@@ -33,8 +35,12 @@ export async function getScoutedPrototypes(): Promise<ScoutedPrototype[]> {
       if (!post || post.source !== "competitor" || post.sourceMode !== "live" || post.mediaType !== "VIDEO"
         || !post.permalink || !/^https:\/\/(?:www\.)?instagram\.com\/reels?\/[A-Za-z0-9_-]+\/?(?:\?.*)?$/.test(post.permalink)
         || (typeof post.username === "string" && post.username.toLowerCase() === "mosarmclub")) continue;
+      // Older feed mappers use 0 for unavailable counters as well as actual zero.
+      const recorded = (value?: number) => value && Number.isSafeInteger(value) && value > 0 ? value : undefined;
       legacy.push({url: post.permalink, title: post.title, tags: post.topicTags, author: post.username,
-        views: post.metrics?.views, discoveredAt: old.updatedAt});
+        views: recorded(post.metrics?.views), likes: recorded(post.metrics?.likes), comments: recorded(post.metrics?.comments),
+        shares: recorded(post.metrics?.shares), saves: recorded(post.metrics?.saves), metricsObservedAt: old.updatedAt,
+        discoveredAt: old.updatedAt});
     }
   }
   return [...fresh, ...legacy].slice(0, 200);
@@ -44,5 +50,7 @@ export async function getPrototypeScoutStatus(): Promise<PrototypeScoutStatus> {
   const row = await read("status.json").catch(() => ({status:"unavailable"})) as Partial<PrototypeScoutStatus> | null;
   const status = row && states.includes(row.status!) ? row.status! : row ? "unavailable" : "waiting";
   return {status, lastAttemptAt:date(row?.lastAttemptAt), lastSuccessAt:date(row?.lastSuccessAt),
-    nextRunAt:date(row?.nextRunAt)};
+    nextRunAt:date(row?.nextRunAt), slotAt:date(row?.slotAt),
+    deliveredCount: typeof row?.deliveredCount === "number" && Number.isInteger(row.deliveredCount)
+      && row.deliveredCount >= 0 && row.deliveredCount <= 3 ? row.deliveredCount : null};
 }

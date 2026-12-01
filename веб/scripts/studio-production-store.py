@@ -792,6 +792,8 @@ def reference_chat(db, p):
     ref_id = p["refId"]
     require(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reel_prototypes'").fetchone(),
             "not_found", 404)
+    from studio_prototypes import READ_PROTOTYPES, metric_view, schema as prototype_schema
+    prototype_schema(db)
     db.execute("""CREATE TABLE IF NOT EXISTS reel_chat_turns(
         ref TEXT NOT NULL REFERENCES reel_prototypes(id) ON DELETE CASCADE,
         request TEXT NOT NULL, job TEXT NOT NULL UNIQUE, analyze INTEGER NOT NULL,
@@ -799,7 +801,7 @@ def reference_chat(db, p):
     db.execute("""CREATE TRIGGER IF NOT EXISTS reel_chat_cleanup AFTER DELETE ON reel_chat_turns
                   BEGIN DELETE FROM jobs WHERE id=OLD.job AND type='reel_prototype_chat'; END""")
     db.execute("BEGIN IMMEDIATE")
-    ref = db.execute("SELECT title,url,tags FROM reel_prototypes WHERE id=?", (ref_id,)).fetchone()
+    ref = db.execute(READ_PROTOTYPES + " WHERE p.id=?", (ref_id,)).fetchone()
     require(ref, "not_found", 404)
     ref_card = "ref-" + ref_id
     def turns():
@@ -839,7 +841,7 @@ def reference_chat(db, p):
             at = stamp()
             payload = {"jobId":jid, "type":"reel_prototype_chat", "cardId":ref_card, "assetIds":[],
                        "context":{"title":ref["title"], "links":[{"url":ref["url"]}], "tags":json.loads(ref["tags"]),
-                                  "message":msg, "history":context, "observe":p["analyze"] or not context}}
+                                  "message":msg, "history":context, "metrics":metric_view(ref), "observe":p["analyze"] or not context}}
             db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,?,?,?)",
                        (jid,ref_card,payload["type"],msg,at,encoded(payload)))
             db.execute("INSERT INTO reel_chat_turns VALUES(?,?,?,?)", (ref_id,p["requestId"],jid,int(p["analyze"])))
@@ -874,7 +876,20 @@ def run(p):
             return {"ok":True}
         if op.startswith("prototype"):
             from studio_prototypes import run as run_prototypes
-            return run_prototypes(db, p, require, cancel_chat=cancel_reference_chat)
+            result = run_prototypes(db, p, require, cancel_chat=cancel_reference_chat)
+            # Serialize the projection of committed data with other exports. The worker reads
+            # only public Instagram shortcodes and has no access to the Studio database.
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                path = ROOT / "cards" / ".prototype-exclusions.json"
+                codes = [row[0] for row in db.execute("""
+                    SELECT code FROM reel_prototypes WHERE code NOT LIKE 'drive:%'
+                    UNION SELECT code FROM reel_prototype_hidden WHERE code NOT LIKE 'drive:%'
+                    ORDER BY code""")]
+                payload = encoded(codes).encode()
+                if not path.is_file() or path.read_bytes() != payload:
+                    atomic_json(path, codes)
+            return result
         if op == "pump":
             db.execute("BEGIN IMMEDIATE")
             pump(db)
