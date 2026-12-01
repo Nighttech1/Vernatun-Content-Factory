@@ -265,6 +265,15 @@ async function checkQueueAndMaster({ page, headers, base, cardId, source, storag
   await page.getByTestId("production-final-player").waitFor();
   assert([403,404,409].includes((await page.request.get(movie + "?download=1")).status()), "master download available before acceptance");
   assert.equal(await page.getByTestId("production-download").count(), 0);
+  const legacyOutput = path.join(storage,"jobs",initial.id,"output","master.mp4");
+  const helper = fileURLToPath(new URL("./test-studio-production-drive-fixture.py", import.meta.url));
+  execFileSync("python3", ["-B",helper,storage,initial.id,"migrate-corrupt"], {timeout:30000});
+  assert.equal(sha256(await readFile(legacyOutput)), initial.digest, "corrupt Drive copy replaced the legacy master");
+  execFileSync("python3", ["-B",helper,storage,initial.id,"migrate"], {timeout:30000});
+  const index = JSON.parse(await readFile(path.join(storage,"jobs",initial.id,"drive-master.json"),"utf8"));
+  assert.equal(index.sha256, initial.digest);
+  await assert.rejects(access(legacyOutput), {code:"ENOENT"});
+  await verifyDriveCover(page, index.driveVideo.driveUrl);
   const badReview = await start("reel_art_review");
   const review = { renderJobId: initial.id, masterSha256: initial.digest, artVerdict: "ACCEPT", editorVerdict: "ACCEPT", findings: [] };
   await end(badReview, "reel_art_review", { data: { ...review, artVerdict: "REWORK", findings: [{ timecode: "00:00", issue: "Текст обрезан" }] } });

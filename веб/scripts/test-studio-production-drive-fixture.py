@@ -68,7 +68,7 @@ def archive(root, job_id, mode):
             if params.get("alt") != "media":
                 raise AssertionError("Expected a byte readback")
             file = remote / self.files[path[1:]]["name"]
-            if mode == "corrupt-readback":
+            if mode in {"corrupt-readback", "migrate-corrupt"}:
                 bad = bytearray(file.read_bytes())
                 bad[-1] ^= 1
                 return io.BytesIO(bad)
@@ -79,6 +79,11 @@ def archive(root, job_id, mode):
         # Only a generated test pattern enters local ffmpeg in this fixture.
         # The worker lifecycle and on-disk envelopes are the real implementation.
         queue = Queue(root, qa / "worker-attempts")
+        if mode in {"migrate", "migrate-corrupt"}:
+            # Exercise the actual idle scanner after a production job completes.
+            if queue.migrate_idle() != (mode == "migrate"):
+                raise AssertionError("Unexpected migration result")
+            return
         # Advance the retry clock locally, leaving production delays intact.
         queue.clock = lambda: time.time() + (3600 if mode == "recover" else 0)
         queue.attempt(root / "queue" / (job_id + ".json"))
