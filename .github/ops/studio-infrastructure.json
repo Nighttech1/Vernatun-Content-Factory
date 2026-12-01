@@ -1,1 +1,1 @@
-{"operation":"compact-backups","request":"retain-every-recovery-point-20261201"}
+{"operation": "prune-releases", "request": "post-rollout-20261201"}
