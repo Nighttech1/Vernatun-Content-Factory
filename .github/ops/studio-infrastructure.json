@@ -1,5 +1,1 @@
-{
-  "operation": "rotate-backup-base",
-  "archive": "20261201T074131Z-18ccac527cce59ec9c4cc2c3546135f75de126af",
-  "sha256": "8545529760ae6d6f3dc77f3b1a688e1457588238dc3953f947a321c4f45c6fcf"
-}
+{"operation":"verify-reels","attempt":1}
