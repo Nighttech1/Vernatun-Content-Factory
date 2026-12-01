@@ -41,7 +41,12 @@ jobs:
           [[ "$STUDIO_SSH_USER" =~ ^[A-Za-z0-9_-]+$ ]]
           port="${STUDIO_SSH_PORT:-22}"
           [[ "$port" =~ ^[0-9]+$ ]]
-          ssh -i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12 "$STUDIO_SSH_USER@content.vernatunspeakclub.com" 'bash -se' < scripts/studio/inventory.sh
+          ssh_args=(-i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12)
+          host="$STUDIO_SSH_USER@content.vernatunspeakclub.com"
+          if [[ "$(jq -r .operation .github/ops/studio-infrastructure.json)" = install-drive-tool ]]; then
+            ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
+          fi
+          ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/inventory.sh
       - name: Prepare one-time public recipient for the owner's licensed template fonts
         if: success()
         env:

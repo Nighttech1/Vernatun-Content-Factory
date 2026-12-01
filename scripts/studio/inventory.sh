@@ -29,6 +29,7 @@ print("STUDIO_HOST="+json.dumps({
   "webActive":active("content-factory.service"),"workerActive":active("vernatun-content-worker.service"),
   "announceActive":active("vernatun-announce.service"),"backups":sum(p.is_dir() for p in Path("/opt/content-factory/backups").glob("*")),
   "diskTotalBytes":disk.total,"diskFreeBytes":disk.free,"freeMiB":disk.free//1048576,
+  "backupBytes":tree_bytes("/opt/content-factory/backups"),"generatedMediaBytes":tree_bytes("/var/lib/content-factory/generatedMedia"),
   "liveWebBytes":tree_bytes(path),"webDataBytes":tree_bytes("/var/lib/content-factory"),
   "studioStateBytes":tree_bytes("/var/lib/vernatun-content"),"workerPrivateBytes":tree_bytes("/var/lib/vernatun-worker-private"),
   "workerSoftwareBytes":tree_bytes("/opt/vernatun-media"),"sameDisk":os.stat("/var/lib").st_dev==os.stat("/opt/content-factory").st_dev,
