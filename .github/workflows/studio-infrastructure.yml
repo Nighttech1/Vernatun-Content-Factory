@@ -12,7 +12,7 @@ concurrency:
 jobs:
   inventory:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -47,6 +47,13 @@ jobs:
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
           fi
           op="$(jq -r .operation .github/ops/studio-infrastructure.json)"
+          if [[ "$op" = compact-backups ]]; then
+            stage=$(ssh "${ssh_args[@]}" "$host" 'umask 077; mktemp -d /var/tmp/cf-recovery.XXXXXXXX')
+            [[ "$stage" =~ ^/var/tmp/cf-recovery\.[A-Za-z0-9]+$ ]]
+            cleanup_recovery() { ssh "${ssh_args[@]}" "$host" "rm -rf -- '$stage'"; rm -rf "$d"; }; trap cleanup_recovery EXIT
+            ssh "${ssh_args[@]}" "$host" "cat > '$stage/restore-runtime.sh'" < scripts/studio/restore-runtime.sh
+            ssh "${ssh_args[@]}" "$host" "nice -n 10 ionice -c 3 bash -se -- '$stage'" < scripts/studio/compact-backups.sh
+          fi
           if [[ "$op" = storage-audit ]]; then
             ssh "${ssh_args[@]}" "$host" 'nice -n 10 ionice -c 3 python3 -I -' < scripts/studio/storage-audit.py
           fi
