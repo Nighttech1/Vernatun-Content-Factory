@@ -15,7 +15,7 @@ function failed(error: unknown) {
 export async function GET(request: Request) {
   try {
     const [results, auth] = await Promise.all([readMediaResults(), getWorkspaceAuth(request)]);
-    return NextResponse.json({ ...results, csrfToken: auth.csrfToken }, { headers });
+    return NextResponse.json({ ...results, publicDevelopment: process.env.VERNATUN_PUBLIC_DEVELOPMENT === "1" && auth.configured, csrfToken: auth.csrfToken }, { headers });
   } catch (error) { return failed(error); }
 }
 export async function PUT(request: Request) {

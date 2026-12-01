@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { openDevelopmentWorkspace } from "./openDevelopmentWorkspace";
 import type { WorkspaceCommand, WorkspaceView } from "@/lib/growth-center/workspace-model";
 
 type CommandInput = WorkspaceCommand extends infer C ? C extends WorkspaceCommand ? Omit<C, "requestId" | "expectedRevision"> & { expectedRevision?: number } : never : never;
@@ -25,6 +26,10 @@ export function useGrowthWorkspace() {
     const response = await fetch(ENDPOINT, { cache: "no-store", credentials: "same-origin" });
     if (!response.ok) throw new Error("Не удалось загрузить общие данные. Попробуй ещё раз.");
     const next = await response.json() as WorkspaceView;
+    if (next.capabilities.publicDevelopment && !next.capabilities.authenticated) {
+      const csrfToken = await openDevelopmentWorkspace();
+      next.capabilities = { ...next.capabilities, authenticated: true, writeEnabled: true, csrfToken };
+    }
     if (sequence === readSequence.current) apply(next);
     return next;
   }, [apply]);

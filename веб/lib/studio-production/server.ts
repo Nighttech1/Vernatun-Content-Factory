@@ -5,7 +5,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { z } from "zod";
 import { maintainPrototypes, prototypeRoute } from "./prototypes";
-import { getWorkspaceAuth, issueSession, readWorkspaceJson, requireWorkspaceMutation, requireWorkspaceOrigin, revokeSession, type OwnerSessionStore, SESSION_COOKIE } from "@/lib/growth-center/workspace-auth";
+import { getWorkspaceAuth, issueSession, openDevelopmentSession, readWorkspaceJson, requireWorkspaceMutation, requireWorkspaceOrigin, revokeSession, type OwnerSessionStore, SESSION_COOKIE } from "@/lib/growth-center/workspace-auth";
 import { WorkspaceError } from "@/lib/growth-center/workspace-store";
 
 export const CHUNK = 768 * 1024;
@@ -53,6 +53,7 @@ const sessionStore: OwnerSessionStore = {
   async revokeSession(id) { await store("revokeSession", { id }); },
 };
 const studioEnv = () => ({
+  VERNATUN_PUBLIC_DEVELOPMENT: process.env.VERNATUN_PUBLIC_DEVELOPMENT,
   NODE_ENV: process.env.NODE_ENV, OWNER_LOGIN_SCOPE: "studio", GROWTH_ADMIN_SECRET: process.env.STUDIO_ADMIN_SECRET ?? process.env.GROWTH_ADMIN_SECRET,
   GROWTH_ALLOWED_ORIGIN: process.env.STUDIO_ALLOWED_ORIGIN ?? process.env.GROWTH_ALLOWED_ORIGIN,
 });
@@ -102,17 +103,25 @@ export async function handleStudio(request: Request, parts: string[]) {
 }
 const cookieScope = (cookie: string) => cookie.replace(SESSION_COOKIE + "=", "studio_production_session=").replace("Path=/api/growth-workspace", "Path=/api/studio-production");
 async function session(request: Request) {
+  const env = studioEnv();
+  const publicDevelopment = env.VERNATUN_PUBLIC_DEVELOPMENT === "1";
+  const scoped = authRequest(request);
   if (request.method === "GET") {
-    const { authenticated, configured, csrfToken } = await getWorkspaceAuth(authRequest(request), studioEnv(), sessionStore);
-    return json({ authenticated, configured, csrfToken });
+    const { authenticated, configured, csrfToken } = await getWorkspaceAuth(scoped, env, sessionStore);
+    return json({ authenticated, configured, csrfToken, publicDevelopment });
   }
   if (request.method === "POST") {
-    requireWorkspaceOrigin(request, studioEnv());
-    const { secret } = await body(request, z.object({ secret: z.string().min(1).max(1024) }).strict());
-    const result = await issueSession(authRequest(request), secret, studioEnv(), sessionStore);
-    return json({ authenticated: true, csrfToken: result.csrfToken }, { "Set-Cookie": cookieScope(result.cookie) });
+    requireWorkspaceOrigin(request, env);
+    const input = await body(request, z.union([
+      z.object({ publicDevelopment: z.literal(true) }).strict(),
+      z.object({ secret: z.string().min(1).max(1024) }).strict(),
+    ]));
+    const result = "publicDevelopment" in input
+      ? await openDevelopmentSession(scoped, env, sessionStore)
+      : await issueSession(scoped, input.secret, env, sessionStore);
+    return json({ configured: true, authenticated: true, csrfToken: result.csrfToken, publicDevelopment }, { "Set-Cookie": cookieScope(result.cookie) });
   }
-  if (request.method === "DELETE") return json({ authenticated: false }, { "Set-Cookie": cookieScope(await revokeSession(authRequest(request), studioEnv(), sessionStore)) });
+  if (request.method === "DELETE") return json({ authenticated: false }, { "Set-Cookie": cookieScope(await revokeSession(scoped, env, sessionStore)) });
   fail("not_found", 404);
 }
 

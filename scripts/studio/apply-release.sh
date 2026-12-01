@@ -144,13 +144,19 @@ python3 - "$web_env" <<'PY'
 import os,pathlib,secrets,sys,tempfile
 p=pathlib.Path(sys.argv[1])
 old=p.read_bytes(); lines=old.decode().splitlines()
-settings={'STUDIO_PRODUCTION_ROOT':'/var/lib/vernatun-content','STUDIO_REPO_ROOT':'/opt/vernatun-media/worker/current','STUDIO_ALLOWED_ORIGIN':'https://content.vernatunspeakclub.com','STUDIO_MIN_FREE_BYTES':'805306368','STUDIO_ADMIN_SECRET':secrets.token_urlsafe(40)}
+settings={'VERNATUN_PUBLIC_DEVELOPMENT':'1','GROWTH_ALLOWED_ORIGIN':'https://content.vernatunspeakclub.com','GROWTH_ADMIN_SECRET':secrets.token_urlsafe(40),'STUDIO_PRODUCTION_ROOT':'/var/lib/vernatun-content','STUDIO_REPO_ROOT':'/opt/vernatun-media/worker/current','STUDIO_ALLOWED_ORIGIN':'https://content.vernatunspeakclub.com','STUDIO_MIN_FREE_BYTES':'805306368','STUDIO_ADMIN_SECRET':secrets.token_urlsafe(40)}
+# Empty placeholder lines are common on installations that previously ran a read-only Plan.
+required_growth = {'GROWTH_ALLOWED_ORIGIN','GROWTH_ADMIN_SECRET'}
+def placeholder(line):
+ key, sep, value = line.partition('=')
+ return sep and key in required_growth and not value.strip().strip("'\"")
+lines = [line for line in lines if not placeholder(line)]
 existing={line.split('=',1)[0] for line in lines if '=' in line}
 append=''.join(k+'='+v+'\n' for k,v in settings.items() if k not in existing)
 if append:
  fd,tmp=tempfile.mkstemp(dir=p.parent)
  with os.fdopen(fd,'wb') as f:
-  st=p.stat();os.fchown(f.fileno(),st.st_uid,st.st_gid);os.fchmod(f.fileno(),st.st_mode & 0o777);f.write(old.rstrip(b'\n')+b'\n'+append.encode());f.flush();os.fsync(f.fileno())
+  st=p.stat();os.fchown(f.fileno(),st.st_uid,st.st_gid);os.fchmod(f.fileno(),st.st_mode & 0o777);f.write(('\n'.join(lines)+'\n'+append).encode());f.flush();os.fsync(f.fileno())
  os.replace(tmp,p)
 PY
 # The existing web release adapter checks service identity, backs up live data,

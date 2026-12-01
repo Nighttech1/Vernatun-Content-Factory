@@ -93,6 +93,18 @@ try {
   execFileSync("ffmpeg", ["-nostdin","-loglevel","error","-i",original,"-vn","-c:a","pcm_s16le",music]);
   const report = await acceptStudioProduction({ browser, origin, noOwnerOrigin, secret, original, png, music, storage });
   Object.assign(report.checks, await acceptReelLibrary({ browser, origin, secret, storage }));
+  await tls.close();
+  tls = null;
+  const publicStorage = path.join(root, "public-production");
+  const publicPort = await freePort();
+  const publicUpstream = await startServer(runtime, {
+    ...env, PORT: String(publicPort), STUDIO_PRODUCTION_ROOT: publicStorage,
+    GROWTH_WORKSPACE_DATA_DIR: path.join(root, "public-auth"), VERNATUN_PUBLIC_DEVELOPMENT: "1",
+  });
+  process.env.QA_WORKSPACE_UPSTREAM = publicUpstream;
+  tls = await startWorkspaceFixture();
+  await acceptReelLibrary({browser, origin, storage:publicStorage, publicDevelopment:true});
+  report.checks.passwordlessStudioEditing = true;
   assert(Object.values(report.checks).every(Boolean));
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 } finally {

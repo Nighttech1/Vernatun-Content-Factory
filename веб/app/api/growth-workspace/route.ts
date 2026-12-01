@@ -13,7 +13,7 @@ function failure(error: unknown) {
 }
 async function capabilities(request: Request): Promise<WorkspaceCapabilities> {
   const auth = await getWorkspaceAuth(request);
-  return { authConfigured: auth.configured, authenticated: auth.authenticated, writeEnabled: auth.configured && auth.authenticated, gitConfigured: readGitConfig().configured, schedulerEnabled: process.env.GROWTH_WORKSPACE_SCHEDULER === "1", csrfToken: auth.csrfToken };
+  return { publicDevelopment: process.env.VERNATUN_PUBLIC_DEVELOPMENT === "1" && auth.configured, authConfigured: auth.configured, authenticated: auth.authenticated, writeEnabled: auth.configured && auth.authenticated, gitConfigured: readGitConfig().configured, schedulerEnabled: process.env.GROWTH_WORKSPACE_SCHEDULER === "1", csrfToken: auth.csrfToken };
 }
 export async function GET(request: Request) {
   try { const store = getWorkspaceStore(); return NextResponse.json(workspaceView(await store.read(), await capabilities(request)), { headers }); } catch (error) { return failure(error); }

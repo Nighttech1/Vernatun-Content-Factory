@@ -20,7 +20,7 @@ type ScoutStatus = {
   lastSuccessAt: string | null; nextRunAt: string | null; slotAt: string | null; deliveredCount: number | null;
 };
 type Library = {items: Prototype[]; retentionDays: number; scout?: ScoutStatus};
-type Props = {csrf: string | null; onCard: (card: CardSummary) => void; legacy: ReactNode};
+type Props = {csrf: string | null | undefined; onCard: (card: CardSummary) => void; legacy: ReactNode};
 const date = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", timeZone: "Europe/Moscow"});
 const moscowTime = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow"});
 const metricKeys = Object.keys(metrics) as Metric[];
@@ -58,6 +58,7 @@ export function PrototypeLibrary({csrf, onCard, legacy}: Props) {
       <header className={styles.heading}><Film size={21} aria-hidden/><h2>Рилсы-прототипы</h2>
         <button className={styles.subtle} type="button" onClick={() => setLegacyOpen(true)}>Лента и доски</button></header>
       {csrf ? <OwnerLibrary key={csrf} csrf={csrf} onCard={onCard}/> :
+        csrf === undefined ? <p role="status">Открываем подборку…</p> :
         <div className={styles.locked}><p>Войдите в производство, чтобы открыть сохранённые рилсы и подборку.</p>
           <button type="button" onClick={() => document.getElementById("production-create-entry")?.focus()}>К входу</button></div>}
     </>}

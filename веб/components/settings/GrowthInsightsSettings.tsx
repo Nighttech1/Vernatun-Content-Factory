@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { openDevelopmentWorkspace } from "@/components/growth-center/openDevelopmentWorkspace";
 import { INSIGHTS_INTERVALS, type InsightsInterval, type MediaResults } from "@/lib/growth-center/media-results";
 
 const endpoint = "/api/growth-workspace/insights";
@@ -10,7 +11,7 @@ const statusLabels: Record<MediaResults["status"], string> = {
   forbidden: "Проверьте права профессионального аккаунта в Meta", unavailable: "Не удалось получить статистику Instagram",
 };
 export function GrowthInsightsSettings() {
-  const [state, setState] = useState<(MediaResults & { csrfToken: string | null }) | null>(null);
+  const [state, setState] = useState<(MediaResults & { publicDevelopment?: boolean; csrfToken: string | null }) | null>(null);
   const [secret, setSecret] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -19,6 +20,8 @@ export function GrowthInsightsSettings() {
     fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async response => {
       if (!response.ok) throw Error();
       const data = await response.json();
+      if (controller.signal.aborted) return;
+      if (data.publicDevelopment && !data.csrfToken) data.csrfToken = await openDevelopmentWorkspace();
       if (!controller.signal.aborted) setState(data);
     }).catch(() => { if (!controller.signal.aborted) setMessage("Настройки временно недоступны."); });
     return () => controller.abort();
@@ -60,7 +63,7 @@ export function GrowthInsightsSettings() {
         </select>
       </label>
       <p className="text-sm text-[var(--text-muted)]">{statusLabels[state.status]}{state.attemptedAt && " · " + new Date(state.attemptedAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" }) + " МСК"}</p>
-      {!state.csrfToken && <form onSubmit={unlock} className="flex flex-wrap items-center gap-2">
+      {!state.publicDevelopment && !state.csrfToken && <form onSubmit={unlock} className="flex flex-wrap items-center gap-2">
         <label>Код владельца <input autoComplete="current-password" className="rounded-lg bg-[var(--bg-card)] px-3 py-2" type="password" value={secret} onChange={e => setSecret(e.target.value)} required maxLength={1024}/></label>
         <button type="submit" disabled={busy || !secret} className="rounded-lg border px-3 py-2">Открыть настройки</button>
       </form>}

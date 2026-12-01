@@ -23,6 +23,10 @@ export async function getWorkspaceAuth(request: Request, env: Env = process.env,
   try {
     const payload = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
     if (typeof payload.id !== "string" || !Number.isSafeInteger(payload.expiresAt) || payload.expiresAt <= now.getTime() || payload.expiresAt > now.getTime() + SESSION_TTL_MS) throw new Error("expired");
+    if (payload.access === "public-development") {
+      if (env.VERNATUN_PUBLIC_DEVELOPMENT !== "1" || payload.scope !== (env.OWNER_LOGIN_SCOPE || "growth")) throw new Error("closed");
+      return { configured: true, authenticated: true, csrfToken: developmentCsrf(parts[0], config.secret), sessionId: payload.id, developmentSession: true };
+    }
     const session = await store.findSession(payload.id);
     if (!session || Date.parse(session.expiresAt) !== payload.expiresAt) throw new Error("revoked");
     return { configured: true, authenticated: true, csrfToken: session.csrfToken, sessionId: session.id };
@@ -55,9 +59,23 @@ export async function issueSession(request: Request, secret: string, env: Env = 
   const payload = Buffer.from(JSON.stringify({ id: session.id, expiresAt: Date.parse(session.expiresAt) })).toString("base64url");
   return { csrfToken: session.csrfToken, cookie: `${SESSION_COOKIE}=${payload}.${sign(payload, config.secret)}; HttpOnly; SameSite=Strict; Path=/api/growth-workspace; Max-Age=${SESSION_TTL_MS / 1000}${config.secure ? "; Secure" : ""}` };
 }
+function developmentCsrf(payload: string, secret: string) {
+  return createHmac("sha256", secret).update("vernatun-development-csrf-v1:" + payload).digest("base64url");
+}
+
+// Visitors share the workspace but each browser has its own signed, scoped cookie.
+// Keeping these transient sessions stateless leaves the private owner-session quota available.
+export function openDevelopmentSession(request: Request, env: Env = process.env, _store?: OwnerSessionStore, now = new Date()) {
+  const config = requireWorkspaceOrigin(request, env);
+  if (env.VERNATUN_PUBLIC_DEVELOPMENT !== "1") throw new WorkspaceError("authentication_required", 401);
+  const payload = Buffer.from(JSON.stringify({ access: "public-development", scope: env.OWNER_LOGIN_SCOPE || "growth",
+    id: "dev_" + randomBytes(24).toString("base64url"), expiresAt: now.getTime() + SESSION_TTL_MS })).toString("base64url");
+  return { csrfToken: developmentCsrf(payload, config.secret),
+    cookie: `${SESSION_COOKIE}=${payload}.${sign(payload, config.secret)}; HttpOnly; SameSite=Strict; Path=/api/growth-workspace; Max-Age=${SESSION_TTL_MS / 1000}${config.secure ? "; Secure" : ""}` };
+}
 export async function revokeSession(request: Request, env: Env = process.env, store: OwnerSessionStore = getWorkspaceStore()) {
   const auth = await requireWorkspaceMutation(request, env, store);
-  await store.revokeSession(auth.sessionId!);
+  if (!("developmentSession" in auth)) await store.revokeSession(auth.sessionId!);
   return `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/api/growth-workspace; Max-Age=0${readAuthConfig(env).secure ? "; Secure" : ""}`;
 }
 export async function readWorkspaceJson(request: Request): Promise<unknown> {

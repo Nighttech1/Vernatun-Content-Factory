@@ -15,8 +15,6 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 origin = "https://content.vernatunspeakclub.com"
 base = origin + "/api/studio-production/"
 client = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-config = dict(line.split("=",1) for line in Path("/etc/content-factory/app.env").read_text().splitlines() if "=" in line)
-token = config["STUDIO_ADMIN_SECRET"].strip("'\042")
 def api(endpoint, method="GET", data=None, csrf=None):
     headers = {"Origin":origin, "Content-Type":"application/json"}
     if csrf: headers["X-Growth-CSRF"]=csrf
@@ -60,7 +58,15 @@ args = cli.parse_args()
 
 csrf = None
 try:
-    api("session","POST",{"secret":token})
+    first_session = api("session")
+    assert first_session["authenticated"] is False
+    public_development = first_session.get("publicDevelopment") is True
+    if public_development:
+        api("session", "POST", {"publicDevelopment": True})
+    else:
+        config = dict(line.split("=",1) for line in Path("/etc/content-factory/app.env").read_text().splitlines() if "=" in line)
+        token = config["STUDIO_ADMIN_SECRET"].strip("'\042")
+        api("session", "POST", {"secret": token})
     csrf = api("session")["csrfToken"]
     if not (args.library_only or args.delivery or args.analysis):
         pilot = "vernatun-flirt-pilot"
@@ -73,6 +79,11 @@ try:
         print("STUDIO_PRIVATE_PILOT_BRIEF_OK")
     library = api("prototypes")
     assert isinstance(library["items"], list) and library["retentionDays"] in (30, 60, 90)
+    if public_development:
+        if library["items"]:
+            chat = api("references-chat/" + library["items"][0]["id"])
+            assert isinstance(chat.get("turns"), list)
+        print("STUDIO_PASSWORDLESS_VISITOR_OK items=" + str(len(library["items"])))
     status = library["scout"]["status"]
     assert status in {"waiting", "running", "ready", "empty", "auth_required", "quota", "unavailable", "partial"}
     print(f"STUDIO_OWNER_PROTOTYPES_OK items={len(library['items'])} retention={library['retentionDays']} scout={status}")

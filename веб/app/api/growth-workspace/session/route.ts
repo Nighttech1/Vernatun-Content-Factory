@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { issueSession, readWorkspaceJson, requireWorkspaceOrigin, revokeSession } from "@/lib/growth-center/workspace-auth";
+import { openDevelopmentSession, issueSession, readWorkspaceJson, requireWorkspaceOrigin, revokeSession } from "@/lib/growth-center/workspace-auth";
 import { WorkspaceError } from "@/lib/growth-center/workspace-store";
 
 export const dynamic = "force-dynamic";
@@ -10,9 +10,14 @@ function failure(error: unknown) { return NextResponse.json({ error: error insta
 export async function POST(request: Request) {
   try {
     requireWorkspaceOrigin(request);
-    const parsed = z.object({ secret: z.string().min(1).max(1024) }).strict().safeParse(await readWorkspaceJson(request));
+    const parsed = z.union([
+      z.object({ publicDevelopment: z.literal(true) }).strict(),
+      z.object({ secret: z.string().min(1).max(1024) }).strict(),
+    ]).safeParse(await readWorkspaceJson(request));
     if (!parsed.success) throw new WorkspaceError("invalid_credentials", 401);
-    const session = await issueSession(request, parsed.data.secret);
+    const session = "publicDevelopment" in parsed.data
+      ? await openDevelopmentSession(request)
+      : await issueSession(request, parsed.data.secret);
     return NextResponse.json({ authenticated: true, csrfToken: session.csrfToken }, { headers: { ...headers, "Set-Cookie": session.cookie } });
   } catch (error) { return failure(error); }
 }

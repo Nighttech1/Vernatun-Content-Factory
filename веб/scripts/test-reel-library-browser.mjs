@@ -4,7 +4,7 @@ import path from "node:path";
 
 // The application, owner session, prototype database and queue are real. Embeds
 // are replaced locally so this acceptance run never sends test data to a provider.
-export async function acceptReelLibrary({ browser, origin, secret, storage }) {
+export async function acceptReelLibrary({ browser, origin, secret, storage, publicDevelopment = false }) {
   const ctx = await browser.newContext({ignoreHTTPSErrors:true, viewport:{width:1366,height:900}});
   const page = await ctx.newPage();
   try {
@@ -20,18 +20,32 @@ export async function acceptReelLibrary({ browser, origin, secret, storage }) {
     await writeFile(path.join(scout,"reel-prototypes.json"), JSON.stringify(sample));
     await writeFile(path.join(scout,"status.json"), JSON.stringify({status:"ready", deliveredCount:3, slotAt:seen,
       lastSuccessAt:seen, nextRunAt:new Date(Date.now() + 86400_000).toISOString()}));
-    await page.goto(origin + "/studio");
-    const first = page.getByTestId("module-card").first();
-    await first.waitFor();
-    assert.equal(await first.getAttribute("href"), "/studio/custom-reels");
-    await first.click();
+    if (publicDevelopment) {
+      await page.goto(origin + "/studio/custom-reels");
+    } else {
+      await page.goto(origin + "/studio");
+      const first = page.getByTestId("module-card").first();
+      await first.waitFor();
+      assert.equal(await first.getAttribute("href"), "/studio/custom-reels");
+      await first.click();
+    }
     const library = page.getByRole("region",{name:"Рилсы-прототипы"});
     await library.waitFor();
-    assert.equal((await page.request.get(origin+"/api/studio-production/prototypes")).status(),401);
-    await page.getByTestId("production-secret").fill(secret);
-    await page.getByTestId("production-signin").click();
+    if (!publicDevelopment) {
+      assert.equal((await page.request.get(origin+"/api/studio-production/prototypes")).status(),401);
+      await page.getByTestId("production-secret").fill(secret);
+      await page.getByTestId("production-signin").click();
+    }
     await library.getByText(/Подборка по четвергам и субботам в 10:00 МСК/).waitFor();
     await library.getByText(/3 из 3/).waitFor();
+    if (publicDevelopment) {
+      assert.equal(await page.getByTestId("production-secret").count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Выйти", exact: true }).count(), 0);
+      const blocked = await ctx.request.post(origin + "/api/studio-production/cards", {
+        headers: {Origin: origin}, data: {id:"qa-forged", format:"custom-reels", title:"QA CSRF"},
+      });
+      assert.equal(blocked.status(), 403, "public editing still requires a same-session CSRF token");
+    }
     const found = library.getByRole("button",{name:/QA · армянский рилс/});
     assert.equal(await found.count(),3);
     await library.getByLabel("Сортировка").selectOption("likes");

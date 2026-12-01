@@ -97,7 +97,7 @@ function newDraftId(): string {
 export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnavailable }: StudioModuleWorkspaceProps) {
   const reduceMotion = useReducedMotion();
   const router = useRouter();
-  const [ownerCsrf, setOwnerCsrf] = useState<string | null>(null);
+  const [ownerCsrf, setOwnerCsrf] = useState<string | null>();
   const [requestedCard, setRequestedCard] = useState<CardSummary | null>(null);
   const role = useSessionStore((s) => s.role);
   const customModules = useStudioStore((s) => s.customModules);

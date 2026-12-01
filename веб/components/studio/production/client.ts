@@ -14,7 +14,12 @@ export async function productionRequest<T>(path: string, init: RequestInit = {},
   if (csrf) headers.set("X-Growth-CSRF", csrf);
   const response = await fetch(productionApi + path, { ...init, headers, cache: "no-store", credentials: "same-origin" });
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new ProductionError(response.status, data?.message || data?.error || `Ошибка сервера (${response.status})`);
+  if (!response.ok) {
+    if (response.status === 403 && data?.error === "csrf_forbidden" && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("studio-owner-session-expired"));
+    }
+    throw new ProductionError(response.status, data?.message || data?.error || `Ошибка сервера (${response.status})`);
+  }
   return data as T;
 }
 

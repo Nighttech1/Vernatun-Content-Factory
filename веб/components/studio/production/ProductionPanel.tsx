@@ -6,10 +6,10 @@ import { ProductionCard } from "./ProductionCard";
 import { productionRequest, errorText, ProductionError, type CardSummary, type Format } from "./client";
 import styles from "./production.module.css";
 
-type Session = {configured: boolean; authenticated: boolean; csrfToken?: string};
+type Session = {configured: boolean; authenticated: boolean; publicDevelopment?: boolean; csrfToken?: string | null};
 const emptySession: Session = {configured: true, authenticated: false};
 
-export function ProductionPanel({format, onOwnerAccess, requestedCard}: {format: Format; onOwnerAccess?: (csrf: string | null) => void; requestedCard?: CardSummary | null}) {
+export function ProductionPanel({format, onOwnerAccess, requestedCard}: {format: Format; onOwnerAccess?: (csrf: string | null | undefined) => void; requestedCard?: CardSummary | null}) {
   const [session, setSession] = useState<Session | null>(null);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
@@ -18,18 +18,37 @@ export function ProductionPanel({format, onOwnerAccess, requestedCard}: {format:
 
   useEffect(() => {
     const controller = new AbortController();
-    productionRequest<Session>("/session", {signal: controller.signal})
-      .then(setSession).catch(err => { if (!controller.signal.aborted) setError(errorText(err)); });
+    async function connect() {
+      const signal = controller.signal;
+      let current = await productionRequest<Session>("/session", {signal});
+      if (current.configured && current.publicDevelopment && !current.authenticated) {
+        await productionRequest("/session", {
+          method: "POST", body: JSON.stringify({publicDevelopment: true}), signal,
+        });
+        current = await productionRequest<Session>("/session", {signal});
+        if (!current.authenticated) throw new Error("Чтобы открыть Студию, разрешите cookies для этого сайта.");
+      }
+      if (!signal.aborted) setSession(current);
+    }
+    connect().catch(err => { if (!controller.signal.aborted) setError(errorText(err)); });
     return () => controller.abort();
   }, [sessionAttempt]);
 
   const expired = useCallback(() => {
     setSecret("");
-    setSession(emptySession);
-    setError("Сессия завершилась. Войдите снова.");
-  }, []);
+    if (session?.publicDevelopment) {
+      setSession(null);
+      setError("");
+      setSessionAttempt(n => n + 1);
+    } else {
+      setSession(emptySession);
+      setError("Сессия завершилась. Войдите снова.");
+    }
+  }, [session?.publicDevelopment]);
 
-  useEffect(() => {onOwnerAccess?.(session?.authenticated ? session.csrfToken || null : null);}, [session, onOwnerAccess]);
+  useEffect(() => {
+    onOwnerAccess?.(session ? session.csrfToken || null : undefined);
+  }, [session, onOwnerAccess]);
   useEffect(() => {
     window.addEventListener("studio-owner-session-expired", expired);
     return () => window.removeEventListener("studio-owner-session-expired", expired);
@@ -49,12 +68,12 @@ export function ProductionPanel({format, onOwnerAccess, requestedCard}: {format:
   return <section className={styles.panel} aria-label="Производство" data-testid="studio-production">
     <header className={styles.header}>
       <div className={styles.heading}><Clapperboard size={25} aria-hidden="true"/><div><p className={styles.kicker}>Производство</p><h2>{format.label}</h2></div></div>
-      {session?.authenticated && <button type="button" disabled={busy} onClick={() => authenticate(true)}>Выйти</button>}
+      {session?.authenticated && !session.publicDevelopment && <button type="button" disabled={busy} onClick={() => authenticate(true)}>Выйти</button>}
     </header>
     {error && <p className={styles.error} role="alert">{error}</p>}
     {!session && (error ? <button onClick={() => {setError(""); setSessionAttempt(n => n + 1);}}>Повторить подключение</button> : <p role="status">Проверяем доступ…</p>)}
     {session && !session.configured && <p role="status">Доступ владельца ещё не настроен на сервере.</p>}
-    {session?.configured && !session.authenticated && <form className={styles.login} onSubmit={e => {e.preventDefault(); void authenticate(false);}}>
+    {session?.configured && !session.authenticated && !session.publicDevelopment && <form className={styles.login} onSubmit={e => {e.preventDefault(); void authenticate(false);}}>
       <LockKeyhole size={18} aria-hidden="true" /><label>Пароль владельца<input autoComplete="current-password" type="password" id="production-create-entry" value={secret} data-testid="production-secret" onChange={e => setSecret(e.target.value)} required /></label>
       <button className={styles.primary} type="submit" data-testid="production-signin" disabled={busy || !secret}>{busy ? "Входим…" : "Войти в производство"}</button>
     </form>}
