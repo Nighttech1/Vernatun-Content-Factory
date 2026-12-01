@@ -31,7 +31,7 @@ class ScoutTests(unittest.TestCase):
         return [{**self.row, "url": f"https://www.instagram.com/reel/Valid_{i}/"} for i in ids]
 
     def run_at(self, now=None, **kw):
-        opts = {"now": self.now if now is None else now, "logged_in": True,
+        opts = {"now": self.now if now is None else now, "logged_in": True, "fallback": lambda *_: [], "cache": lambda *_: [],
                 "find": lambda *_: [self.row, self.row],
                 "observe": lambda _, url, __: {**self.info, "webpage_url": url}}
         opts.update(kw)
@@ -129,3 +129,36 @@ class ScoutTests(unittest.TestCase):
         result = recommendation(self.row, {**self.info, "view_count": None, "like_count": 1000}, self.now)
         self.assertNotIn("views", result[1])
         self.assertEqual(result[1]["likes"], 1000)
+
+    def test_source_upgrade_resumes_same_partial_slot_without_double_pilot(self):
+        state = self.run_at()
+        state.pop("sourceVersion")
+        atomic_json(self.state, state)
+        new, mirror = self.candidates(2, 3)
+        def backup(*_):
+            for row in (new, mirror):
+                yield row, {**self.info, "webpage_url": row["url"]}, "https://picmany.com/example"
+        def unavailable(*_): raise Failure("model_unavailable")
+        done = self.run_at(self.now+1, find=unavailable, fallback=backup)
+        self.assertEqual((done["slotAt"], done["deliveredCount"]), (state["slotAt"], 3))
+        self.assertEqual(len(read_json(self.feed)), 3)
+        self.run_at(self.now+2, find=self.fail)
+        for item in read_json(self.feed)[:2]:
+            self.assertEqual(item["metricSource"], "picmany")
+            self.assertEqual(item["metricSourceUrl"], "https://picmany.com/example")
+
+    def test_public_fallback_honors_quota_and_auth_and_uses_cached_observation_time(self):
+        def fail(*_): raise Failure("quota")
+        self.assertEqual(self.run_at(find=fail, fallback=self.fail)["status"], "quota")
+        def cache(*_):
+            yield self.row, self.info, "https://picmany.com/example", self.now-100
+        self.run_at(self.now + RETRY, find=lambda *_: [], cache=cache)
+        item, = read_json(self.feed)
+        self.assertEqual(item["metricsObservedAt"], iso(self.now-100))
+        self.assertEqual(item["discoveredAt"], iso(self.now + RETRY))
+
+    def test_can_verify_directly_unavailable_item_through_the_mirror(self):
+        def backup(*_):
+            yield self.row, self.info, "https://picmany.com/example"
+        state = self.run_at(observe=lambda *_: None, fallback=backup)
+        self.assertEqual(state["deliveredCount"], 1)

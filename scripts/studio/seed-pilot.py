@@ -1,7 +1,10 @@
-"""Initialize only the owner's requested private brief. This never queues a production job."""
+"""Seed the owner brief or verify a scoped Reels operation through the owner API."""
 import argparse
 import http.cookiejar
 import json
+import re
+import time
+from uuid import NAMESPACE_URL, uuid5
 from pathlib import Path
 import urllib.error
 import urllib.request
@@ -21,16 +24,45 @@ def api(endpoint, method="GET", data=None, csrf=None):
     with client.open(request,timeout=20) as response:
         return json.load(response)
 
+def verify_analysis(row, csrf):
+    path = "references-chat/" + row["id"]
+    turns = api(path)["turns"]
+    # A real owner conversation takes precedence. A retry reuses the originally queued job.
+    if not turns:
+        message = "Разбери хук, идею, титры и монтаж рилса. Предложи похожий сценарий для Вернатуна."
+        request_id = str(uuid5(NAMESPACE_URL, origin + "/pilot-analysis/" + row["id"]))
+        turns = api(path, "POST", {"requestId":request_id, "message":message, "analyze":True}, csrf)["turns"]
+    turn = turns[0]
+    deadline = time.monotonic() + 12 * 60
+    while turn["status"] in {"queued", "running", "retrying"} and time.monotonic() < deadline:
+        time.sleep(5)
+        turn = next(t for t in api(path)["turns"] if t["id"] == turn["id"])
+    evidence = turn.get("evidence")
+    evidence = evidence if evidence in {"frames", "speech", "unavailable", "history"} else "unknown"
+    expected_model = turn.get("model") == "gpt-6.2-astra" and turn.get("reasoning") == "high"
+    length = len(turn.get("reply") or "")
+    status = turn["status"] if re.fullmatch(r"[a-z_]{1,32}", turn["status"]) else "unknown"
+    print(f"STUDIO_REEL_ANALYSIS status={status} astra_high={expected_model} evidence={evidence} reply_length={length}", flush=True)
+    if evidence == "unavailable":
+        print("STUDIO_REEL_VIDEO_UNAVAILABLE description_only=true")
+    if status != "succeeded":
+        error = turn.get("errorCode") or "none"
+        error = error if re.fullmatch(r"[a-z_]{1,40}", error) else "unknown"
+        raise SystemExit("STUDIO_REEL_ANALYSIS_INCOMPLETE code=" + error)
+    assert expected_model and length > 0, "Missing production model answer"
+
+
 cli = argparse.ArgumentParser(description=__doc__)
 cli.add_argument("--library-only", action="store_true", help="Initialize the owner's prototype exclusions before the worker starts.")
 cli.add_argument("--delivery", action="store_true", help="Read the scheduled items from the owner API, including recorded public counters.")
+cli.add_argument("--analysis", action="store_true", help="Exercise the first selected Reel's production conversation.")
 args = cli.parse_args()
 
 csrf = None
 try:
     api("session","POST",{"secret":token})
     csrf = api("session")["csrfToken"]
-    if not (args.library_only or args.delivery):
+    if not (args.library_only or args.delivery or args.analysis):
         pilot = "vernatun-flirt-pilot"
         try: api("cards/"+pilot)
         except urllib.error.HTTPError as exc:
@@ -44,9 +76,7 @@ try:
     status = library["scout"]["status"]
     assert status in {"waiting", "running", "ready", "empty", "auth_required", "quota", "unavailable", "partial"}
     print(f"STUDIO_OWNER_PROTOTYPES_OK items={len(library['items'])} retention={library['retentionDays']} scout={status}")
-    if args.delivery:
-        import re
-        import time
+    if args.delivery or args.analysis:
         path = Path("/var/lib/vernatun-content/scout/status.json")
         deadline = time.monotonic() + 18 * 60
         state = json.loads(path.read_text())
@@ -69,6 +99,12 @@ try:
             chat = api("references-chat/" + row["id"])
             assert isinstance(chat.get("turns"), list)
             print("STUDIO_SCOUT_REEL", row["url"], json.dumps(metrics, sort_keys=True), "chat=accessible")
-        print(f"STUDIO_SCOUT_DELIVERY_VISIBLE count={len(items)}")
+        outcome = "complete" if len(items) == 3 else "partial" if items else "empty"
+        print(f"STUDIO_SCOUT_DELIVERY_VISIBLE count={len(items)} target=3 result={outcome}", flush=True)
+        if args.analysis:
+            if items:
+                verify_analysis(items[0], csrf)
+            else:
+                print("STUDIO_REEL_ANALYSIS_SKIPPED no_scheduled_reels")
 finally:
     if csrf: api("session","DELETE",{},csrf)

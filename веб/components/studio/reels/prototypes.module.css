@@ -46,6 +46,7 @@
 .detail {margin-top:16px;display:grid;grid-template-columns:minmax(230px,.85fr) minmax(0,1.15fr);gap:18px;align-items:start;}
 .controls,.media {min-width:0; align-content:start;}
 .metrics {display:grid;gap:6px;}
+.metricSource {display:inline-flex;align-items:center;gap:2px;color:var(--accent);text-decoration:underline;}
 .metrics h3 {font-size:15px;font-weight:650;}
 .metrics dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:6px;margin:0;}
 .metrics dl div {border:1px solid var(--line);border-radius:7px;padding:6px 8px;min-width:0;}

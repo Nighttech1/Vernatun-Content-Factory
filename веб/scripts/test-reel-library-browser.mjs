@@ -14,7 +14,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage }) {
     const seen = new Date(Date.now() - 60_000).toISOString();
     const sample = [1, 2, 3].map(i => ({
       title: "QA · армянский рилс " + i, author: "fixture", url: `https://www.instagram.com/reel/QASchedule${i}/`,
-      tags: ["Юмор"], likes: 500 + i, comments: 0, discoveredAt: seen, metricsObservedAt: seen, publishedAt: seen,
+      tags: ["Юмор"], likes: 500 + i, comments: 0, metricSource: "picmany", metricSourceUrl: "https://picmany.com/fixture", discoveredAt: seen, metricsObservedAt: seen, publishedAt: seen,
     }));
     await mkdir(scout, {recursive:true});
     await writeFile(path.join(scout,"reel-prototypes.json"), JSON.stringify(sample));
@@ -37,7 +37,8 @@ export async function acceptReelLibrary({ browser, origin, secret, storage }) {
     await library.getByLabel("Сортировка").selectOption("likes");
     await found.first().click();
     const statsDialog = page.getByRole("dialog",{name:sample[2].title});
-    const stats = statsDialog.getByRole("region",{name:"Показатели Instagram"});
+    const stats = statsDialog.getByRole("region",{name:"Показатели рилса"});
+    assert.equal(await stats.getByRole("link",{name:"PicMany"}).getAttribute("href"),"https://picmany.com/fixture");
     await stats.getByText("503",{exact:true}).waitFor();
     await stats.getByText("0",{exact:true}).waitFor();
     assert.equal(await stats.getByText("Нет данных",{exact:true}).count(),3);

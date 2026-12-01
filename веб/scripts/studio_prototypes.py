@@ -100,6 +100,25 @@ def prune(db, cutoff, cancel_chat):
     db.execute("DELETE FROM reel_prototypes WHERE source='scout' AND pinned=0 AND created_at <= ?", (cutoff,))
 
 
+def metric_source(entry, code, author):
+    source = entry.get("metricSource")
+    link = entry.get("metricSourceUrl")
+    reel = f"https://www.instagram.com/reel/{code}/"
+    if source in (None, "instagram") and (link is None or link == reel):
+        return {"metricSource": "instagram", "metricSourceUrl": reel}
+    if source == "legacy" and link is None:
+        return {"metricSource": "legacy", "metricSourceUrl": None}
+    if not isinstance(link, str) or len(link) > 250 or link.strip() != link or CONTROL.search(link):
+        return None
+    normalized = link.removesuffix("/")
+    if source == "imginn" and normalized == f"https://imginn.com/p/{code}":
+        return {"metricSource": source, "metricSourceUrl": normalized + "/"}
+    if source == "picmany" and (normalized == f"https://picmany.com/reel/{code}"
+            or (author and normalized.casefold() == f"https://picmany.com/{author.lstrip('@').casefold()}")):
+        return {"metricSource": source, "metricSourceUrl": normalized}
+    return None
+
+
 def ingest(db, suggestions, cutoff, now):
     count = db.execute("SELECT COUNT(*) FROM reel_prototypes").fetchone()[0]
     for entry in suggestions[:200]:
@@ -116,6 +135,9 @@ def ingest(db, suggestions, cutoff, now):
             continue
         author = entry.get("author")
         author = author if isinstance(author, str) and re.fullmatch(r"@?[A-Za-z0-9_.]{1,30}", author) else None
+        origin = metric_source(entry, code, author)
+        if origin is None:
+            continue
         counters = {key: value for key in COUNTERS if type(value := entry.get(key)) is int and 0 <= value <= 2**53-1}
         existing = db.execute("SELECT id,source FROM reel_prototypes WHERE code=?", (code,)).fetchone()
         if existing:
@@ -132,7 +154,7 @@ def ingest(db, suggestions, cutoff, now):
             count += 1
         observed = discovered(entry.get("metricsObservedAt"))
         if observed and observed <= now and counters:
-            payload = {**counters, "publishedAt": discovered(entry.get("publishedAt"))}
+            payload = {**counters, **origin, "publishedAt": discovered(entry.get("publishedAt"))}
             db.execute("""INSERT INTO reel_prototype_metrics(ref,payload,observed_at) VALUES(?,?,?)
                           ON CONFLICT(ref) DO UPDATE SET payload=excluded.payload, observed_at=excluded.observed_at
                           WHERE excluded.observed_at > reel_prototype_metrics.observed_at""",
@@ -145,7 +167,8 @@ def ingest(db, suggestions, cutoff, now):
 def metric_view(row):
     values = json.loads(row["metrics"]) if row["metrics"] else {"views": row["views"]}
     return {**{key: values.get(key) for key in COUNTERS}, "metricsObservedAt": row["observed_at"],
-            "publishedAt": values.get("publishedAt")}
+            "publishedAt": values.get("publishedAt"), "metricSource": values.get("metricSource"),
+            "metricSourceUrl": values.get("metricSourceUrl")}
 
 
 def view(row, days):

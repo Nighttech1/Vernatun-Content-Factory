@@ -9,18 +9,20 @@ import re
 import tempfile
 import time
 
+from prototype_public import cached_cards, public_cards
 from runtime import Failure, atomic_json, model_json, read_json, run
 
 MOSCOW = ZoneInfo("Europe/Moscow")
 DAYS = {3, 5}  # datetime.weekday(): Thursday and Saturday.
 SCHEDULE = "thu-sat-1000-msk-v1"
+SOURCES = 2
 TARGET = 3
 CANDIDATES = 12
 RETRY = 4 * 3600
 MONTH = 30 * 86400
 MEDIA_SCRIPT = Path(__file__).resolve().parents[1] / "studio-media/reference.py"
 REEL = re.compile(r"https://(?:www\.)?instagram\.com/reels?/([A-Za-z0-9_-]{3,64})/?")
-TOPIC = re.compile(r"armenian|armenia|yerevan|армян|армени|ереван|[Ա-Ֆա-և]", re.IGNORECASE)
+TOPIC = re.compile(r"armenian|armenia|yerevan|🇦🇲|армян|армени|ереван|[Ա-Ֆա-և]", re.IGNORECASE)
 TAGS = ("Язык", "Юмор", "Диаспора", "Танцы", "Традиции", "Москва")
 SCHEMA = {"type": "object", "properties": {"candidates": {"type": "array", "items": {
     "type": "object", "properties": {"url": {"type": "string"},
@@ -119,7 +121,7 @@ def valid_codes(values):
     return [v for v in values if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{3,64}", v)]
 
 
-def run_scout(folder, scratch, guard, *, now=None, find=search, observe=metadata, logged_in=None):
+def run_scout(folder, scratch, guard, *, now=None, find=search, observe=metadata, fallback=public_cards, cache=cached_cards, logged_in=None):
     """Runs under the single-worker lock. The snapshot is also the durable batch receipt."""
     ts = time.time() if now is None else now
     if folder.is_symlink() or not folder.is_dir():
@@ -138,6 +140,11 @@ def run_scout(folder, scratch, guard, *, now=None, find=search, observe=metadata
         atomic_json(state_path, state)
     if latest > datetime.fromisoformat(state["slotAt"]).timestamp():
         state.update(slotAt=iso(latest), nextRunAt=iso(latest), deliveredCount=0, checkedCodes=[], status="waiting")
+        atomic_json(state_path, state)
+    if state.get("sourceVersion") != SOURCES:
+        state["sourceVersion"] = SOURCES
+        if state.get("deliveredCount", 0) < TARGET and state.get("status") not in ("quota", "auth_required"):
+            state["nextRunAt"] = iso(max(ts, datetime.fromisoformat(state["slotAt"]).timestamp()))
         atomic_json(state_path, state)
     if datetime.fromisoformat(state["nextRunAt"]).timestamp() > ts:
         if state["status"] == "running":
@@ -173,14 +180,22 @@ def run_scout(folder, scratch, guard, *, now=None, find=search, observe=metadata
     atomic_json(state_path, state)
     try:
         excluded_path = folder.parent / "cards" / ".prototype-exclusions.json"
-        excluded = valid_codes(read_json(excluded_path)) if excluded_path.exists() else []
+        library_codes = valid_codes(read_json(excluded_path)) if excluded_path.exists() else []
         checked = valid_codes(state.get("checkedCodes", []))
         codes = [REEL.fullmatch(item["url"])[1] for item in history]
-        excluded = list(dict.fromkeys([*reversed(checked), *codes, *excluded]))
+        excluded = list(dict.fromkeys([*reversed(checked), *codes, *library_codes]))
         with tempfile.TemporaryDirectory(prefix="attempt-scout-", dir=scratch) as tmp:
             work = Path(tmp)
-            candidates = find(work, guard, ts, excluded)
+            primary_unavailable = False
+            try:
+                candidates = find(work, guard, ts, excluded)
+            except Failure as err:
+                if err.code not in ("model_unavailable", "invalid_result", "timeout", "sandbox_unavailable", "astra_unavailable"):
+                    raise
+                primary_unavailable = True
+                candidates = []
             ranked, seen, observed = [], set(excluded), 0
+            direct_metrics = set()
             for row in candidates[:CANDIDATES]:
                 guard()
                 url = normalized_url(row.get("url")) if isinstance(row, dict) else None
@@ -196,12 +211,40 @@ def run_scout(folder, scratch, guard, *, now=None, find=search, observe=metadata
                 if info is None:
                     continue
                 observed += 1
+                if any(type(info.get(key)) is int for key in ("view_count", "like_count")):
+                    direct_metrics.add(url)
                 result = recommendation(row, info, ts)
                 if result:
                     ranked.append(result)
+            if len(ranked) < TARGET - delivered:
+                # A mirror can verify a link that direct extraction just failed on.
+                blocked = set(codes) | set(library_codes)
+                accepted = direct_metrics | {item["url"] for _, item in ranked}
+                def add_public(rows):
+                    for row, info, source, observed_at in rows:
+                        guard()
+                        url = normalized_url(row.get("url"))
+                        if not url or url in accepted or REEL.fullmatch(url)[1] in blocked:
+                            continue
+                        accepted.add(url)  # A cached counter cannot override a newer observation.
+                        result = recommendation(row, info, ts)
+                        if result:
+                            score, item = result
+                            item.update(metricSource="picmany", metricSourceUrl=source, metricsObservedAt=iso(observed_at))
+                            ranked.append((score, item))
+
+                add_public((row, info, source, ts) for row, info, source in fallback(guard))
+                if len(ranked) < TARGET - delivered:
+                    add_public(cache(folder, ts))
             state["checkedCodes"] = checked[-100:]
-            items = [dict(item, slotAt=state["slotAt"]) for _, item in
-                     sorted(ranked, key=lambda pair: -pair[0])[:TARGET - delivered]]
+            # First take the highest-ranked fresh author; fill remaining places by score.
+            ranked.sort(key=lambda pair: -pair[0])
+            authors = {item.get("author") for item in history if item.get("slotAt") == state["slotAt"]}
+            diverse, repeats = [], []
+            for _, item in ranked:
+                (repeats if item["author"] in authors else diverse).append(item)
+                authors.add(item["author"])
+            items = [dict(item, slotAt=state["slotAt"]) for item in (diverse + repeats)[:TARGET - delivered]]
             if items:
                 atomic_json(feed, [*items, *history])
                 delivered += len(items)
@@ -211,7 +254,7 @@ def run_scout(folder, scratch, guard, *, now=None, find=search, observe=metadata
             elif delivered:
                 state["status"] = "partial"
             else:
-                state["status"] = "unavailable" if len(seen) > len(excluded) and not observed else "empty"
+                state["status"] = "unavailable" if primary_unavailable or (len(seen) > len(excluded) and not observed) else "empty"
     except Failure as err:
         state["status"] = err.code if err.code in ("quota", "auth_required") else "unavailable"
         if err.code == "interrupted":

@@ -1,0 +1,51 @@
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from prototype_public import ProfileCards, cached_cards, public_snapshot
+from prototype_scout import recommendation
+
+
+class PublicTests(unittest.TestCase):
+    now = datetime(2026, 12, 1, 7, tzinfo=timezone.utc).timestamp()
+    page = """<article class="media-card"><a href="/reel/Some123"><span class="frame"><img src="cover"><span>Video</span></span></a>
+    <div class="body"><span class="by truncate">@mos.petikyan</span><p dir="auto">Армянский юмор <a href="/other">в Москве</a></p>
+    <div class="media-meta"><span title="19,885"><i class="ico ico-play"></i>19.9K<span class="sr-only">plays</span></span>
+    <span title="0"><i class="ico ico-heart"></i>0</span><time datetime="2026-11-30T08:52:31.000Z">date</time></div></div></article>"""
+
+    def parse(self, page):
+        parser = ProfileCards("mos.petikyan")
+        parser.feed(page)
+        return parser.items
+
+    def test_uses_labeled_exact_counts_and_ignores_carousels_or_others(self):
+        row, info = self.parse(self.page)[0]
+        self.assertEqual((info["view_count"], info["like_count"]), (19885, 0))
+        self.assertEqual(info["description"], "Армянский юмор в Москве")
+        self.assertNotIn("comment_count", info)
+        self.assertEqual(row["tags"], ["Юмор", "Диаспора"])
+        self.assertFalse(self.parse(self.page.replace("/reel/", "/p/")))
+        self.assertFalse(self.parse(self.page.replace("@mos.petikyan", "@another")))
+        self.assertFalse(self.parse(self.page.replace("Армянский юмор", "Новая скидка на армянский юмор")))
+        self.assertNotIn("view_count", self.parse(self.page.replace('title="19,885"', 'title="19.9K"'))[0][1])
+
+    def test_historical_source_timestamp_validation_and_numeric_evidence(self):
+        row, info = self.parse(self.page)[0]
+        snap = public_snapshot([(row, info, "https://picmany.com/mos.petikyan")], self.now)
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            copy = folder / "public-metrics.json"
+            def result(data, now=self.now + 86400):
+                copy.write_text(json.dumps(data))
+                return list(cached_cards(folder, now, folder / "missing"))
+            r, i, url, observed = result(snap)[0]
+            self.assertEqual((r, i, observed), (row, info, self.now))
+            self.assertIsNotNone(recommendation(r, i, self.now + 86400))
+            self.assertEqual(url, "https://picmany.com/mos.petikyan")
+            self.assertFalse(result(snap, self.now + 8 * 86400))
+            self.assertFalse(result(snap, self.now - 1))
+            for changes in ({"sourceUrl": "https://picmany.com/other"}, {"author": "other"},
+                            {"publishedAt": "2026-12-01T08:00:00Z"}, {"publishedAt": "2026-08-01T00:00:00Z"}):
+                self.assertFalse(result({**snap, "cards": [{**snap["cards"][0], **changes}]}))

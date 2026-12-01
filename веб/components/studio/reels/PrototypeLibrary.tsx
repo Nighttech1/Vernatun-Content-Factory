@@ -8,10 +8,12 @@ import { ProductionVideoPicker } from "./ProductionVideoPicker";
 import styles from "./prototypes.module.css";
 
 const metrics = {views: "Просмотры", likes: "Лайки", comments: "Комментарии", shares: "Репосты", saves: "Сохранения"};
+const sourceLabels = {instagram: "Instagram", picmany: "PicMany", imginn: "Imginn", legacy: "Архив ленты Студии"};
 type Metric = keyof typeof metrics;
 type Prototype = Record<Metric, number | null> & {
   id: string; title: string; url: string; tags: string[]; source: "manual" | "scout";
   pinned: boolean; createdAt: string; expiresAt: string | null; author: string | null; metricsObservedAt: string | null; publishedAt: string | null;
+  metricSource: keyof typeof sourceLabels | null; metricSourceUrl: string | null;
 };
 type ScoutStatus = {
   status: "waiting" | "running" | "ready" | "partial" | "empty" | "auth_required" | "quota" | "unavailable";
@@ -173,7 +175,7 @@ function OwnerLibrary({csrf, onCard}: {csrf: string; onCard: Props["onCard"]}) {
       <span className={styles.play}><Play size={17} fill="currentColor" aria-hidden/></span>
       <span className={styles.rowText}><strong>{row.title}</strong><small>{row.source === "scout" ? "Подборка" : "Мой прототип"} · {row.author ? `@${row.author.replace(/^@/, "")} · ` : ""}{date.format(new Date(row.createdAt))}</small>
         {metricKeys.some(key => row[key] != null) && <small>{metricKeys.filter(key => row[key] != null)
-          .map(key => `${metrics[key]} · ${count.format(row[key]!)}`).join("  /  ")}</small>}
+          .map(key => `${metrics[key]} · ${count.format(row[key]!)}`).join("  /  ")}{row.metricSource && ` · ${sourceLabels[row.metricSource]}`}</small>}
         {row.tags.length > 0 && <span className={styles.tags}>{row.tags.map(t => <span key={t}>#{t}</span>)}</span>}</span>
       {row.pinned && <Bookmark size={16} aria-label="Закреплён" fill="currentColor"/>}
     </button>)}
@@ -228,9 +230,12 @@ function PrototypeDetail({item, csrf, busy, error, save, remove, produce, close,
       <small>{isDrive ? "Видео доступно только тем, кому открыт доступ на Диске. Если плеер просит войти, откройте файл на Диске." : "Для просмотра здесь автор должен разрешить встраивание публичного рилса."}</small></div>
     <div className={styles.controls}><div className={styles.tags}>{item.tags.map(t => <span key={t}>#{t}</span>)}</div>
       <p>{item.source === "manual" ? "Добавлен вами" : "Подборка для клуба"} · {item.expiresAt && !item.pinned ? `До ${date.format(new Date(item.expiresAt))}` : "Хранится до ручного удаления"}</p>
-      {(item.source === "scout" || metricKeys.some(key => item[key] != null)) && <section className={styles.metrics} aria-label="Показатели Instagram">
-        <h3>Показатели Instagram</h3>
+      {(item.source === "scout" || metricKeys.some(key => item[key] != null)) && <section className={styles.metrics} aria-label="Показатели рилса">
+        <h3>Показатели рилса</h3>
         <dl>{metricKeys.map(key => <div key={key}><dt>{metrics[key]}</dt><dd>{item[key] == null ? "Нет данных" : count.format(item[key])}</dd></div>)}</dl>
+        <small>Источник показателей · {item.metricSource && item.metricSourceUrl
+          ? <a className={styles.metricSource} href={item.metricSourceUrl} target="_blank" rel="noopener noreferrer">{sourceLabels[item.metricSource]} <ArrowUpRight size={12}/></a>
+          : item.metricSource ? sourceLabels[item.metricSource] : "Не указан в архиве"}</small>
         {item.publishedAt && <small>Ролик опубликован {date.format(new Date(item.publishedAt))}</small>}
         {item.metricsObservedAt && <small>Проверено {moscowTime.format(new Date(item.metricsObservedAt))} МСК</small>}
       </section>}

@@ -4,7 +4,7 @@ import { readScoutSnapshot } from "@/lib/studio/scout-snapshot-store";
 
 export type ScoutedPrototype = {
   url: string; title?: string; tags?: string[]; author?: string; views?: number; likes?: number; comments?: number;
-  shares?: number; saves?: number; metricsObservedAt?: string; publishedAt?: string; discoveredAt: string;
+  shares?: number; saves?: number; metricSource?: string; metricSourceUrl?: string; metricsObservedAt?: string; publishedAt?: string; discoveredAt: string;
 };
 const states = ["waiting", "running", "ready", "partial", "empty", "auth_required", "quota", "unavailable"] as const;
 export type PrototypeScoutStatus = {
@@ -40,7 +40,7 @@ export async function getScoutedPrototypes(): Promise<ScoutedPrototype[]> {
       legacy.push({url: post.permalink, title: post.title, tags: post.topicTags, author: post.username,
         views: recorded(post.metrics?.views), likes: recorded(post.metrics?.likes), comments: recorded(post.metrics?.comments),
         shares: recorded(post.metrics?.shares), saves: recorded(post.metrics?.saves), metricsObservedAt: old.updatedAt,
-        discoveredAt: old.updatedAt});
+        metricSource: "legacy", discoveredAt: old.updatedAt});
     }
   }
   return [...fresh, ...legacy].slice(0, 200);

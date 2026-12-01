@@ -1,0 +1,56 @@
+name: Refresh public counters for Armenian Reels
+on:
+  schedule:
+    # 09:35 Moscow, before the Studio's Thursday and Saturday edition.
+    - cron: '35 6 * * 4,6'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/ops/reel-public-metrics.json]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: vernatun-reel-public-metrics
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HAS_HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS != '' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read public profile counters
+        run: |
+          python3 -B shared/studio-worker/prototype_public.py > "$RUNNER_TEMP/public-metrics.json"
+          jq -e '(.version == 1) and (.cards | type == "array" and length > 0 and length <= 200)' "$RUNNER_TEMP/public-metrics.json" > /dev/null
+      - name: Read pinned host trust
+        if: env.HAS_HOST_KEYS != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: '14822864752'
+          run-id: '45185721979'
+          github-token: ${{ github.token }}
+          path: previous-trust
+          merge-multiple: true
+      - name: Atomically deliver the dated cache to the existing worker
+        env:
+          SSH_KEY: ${{ secrets.INFINITYS_DOOR_VPS_SSH_KEY }}
+          SSH_USER: ${{ secrets.INFINITYS_DOOR_VPS_USER }}
+          SSH_PORT: ${{ secrets.INFINITYS_DOOR_VPS_PORT }}
+          HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          d=$(mktemp -d)
+          trap 'rm -rf -- "$d"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$d/key"
+          if [[ -n "$HOST_KEYS" ]]; then printf '%s\n' "$HOST_KEYS" > "$d/hosts"; else cp previous-trust/known_hosts "$d/hosts"; fi
+          port="${SSH_PORT:-22}"
+          [[ "$SSH_USER" =~ ^[A-Za-z0-9_-]+$ && "$port" =~ ^[0-9]+$ ]]
+          ssh -i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12 "$SSH_USER@content.vernatunspeakclub.com" \
+            'runuser -u vernatun-worker -- sh -eu -c '\''umask 027; cd /var/lib/vernatun-content/scout; tmp=$(mktemp .metrics.XXXXXXXX); trap "rm -f -- $tmp" EXIT; cat > "$tmp"; mv -Tf "$tmp" public-metrics.json'\''' < "$RUNNER_TEMP/public-metrics.json"

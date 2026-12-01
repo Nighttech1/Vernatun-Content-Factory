@@ -104,6 +104,22 @@ class Prototypes(unittest.TestCase):
         self.assertEqual(row["views"], 12345)
         self.assertIsNone(row["likes"])
 
+    def test_metric_evidence_belongs_to_this_reel_or_author(self):
+        sample = {**self.scout(), "author": "club", "metricsObservedAt": prototypes.iso(self.day)}
+        for source, link in (("picmany", "https://picmany.com/club"), ("imginn", "https://imginn.com/p/Source1/"),
+                             ("picmany", "https://picmany.com/reel/Source1")):
+            item = self.api("List", suggestions=[{**sample, "metricSource": source, "metricSourceUrl": link}])["items"][0]
+            self.assertEqual(item["metricSource"], source)
+            self.assertEqual(item["metricSourceUrl"], link)
+            self.db.execute("DELETE FROM reel_prototypes")
+            self.db.commit()
+        for link in ("https://picmany.com/else", "https://picmany.com.evil/club", "https://evil.test/#https://picmany.com/club",
+                     "https://picmany.com/reel/Wrong", "https://picmany.com/club?q=other", "javascript:alert(1)"):
+            self.assertEqual(self.api("List", suggestions=[{**sample, "metricSource": "picmany", "metricSourceUrl": link}])["items"], [])
+        direct = self.api("List", suggestions=[sample])["items"][0]
+        self.assertEqual(direct["metricSource"], "instagram")
+        self.assertEqual(direct["metricSourceUrl"], direct["url"])
+
     def test_scout_refresh_preserves_owned_fields(self):
         entry = self.api("List", suggestions=[self.scout()])["items"][0]
         self.api("Update", id=entry["id"], tags=["Субтитры"], title="Наше название")
