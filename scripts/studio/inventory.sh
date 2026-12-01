@@ -2,7 +2,7 @@
 # Allow-listed host observations. Never inspect auth content or dump service environments.
 set -euo pipefail
 python3 - <<'PY'
-import json, os, shutil, subprocess
+import json, os, shutil, stat, subprocess
 from pathlib import Path
 def out(args):
     try: return subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=8,check=True).stdout.strip()
@@ -14,14 +14,26 @@ def tree_bytes(p):
     return int(measured[0]) if measured and measured[0].isdigit() else None
 def drive_configured():
     env_path=Path("/etc/vernatun-content-worker.env")
-    if not env_path.is_file():return False
+    default=Path("/var/lib/vernatun-worker-private/drive/config.json")
+    if not env_path.is_file():return default.is_file()
     # Report a boolean only. Do not open oauth tokens or inspect other services.
     for line in env_path.read_text().splitlines():
         name,sep,value=line.partition("=")
         if sep and name=="STUDIO_DRIVE_CONFIG":
             target=Path(value.strip().strip("'\""))
             return target.is_absolute() and target.is_file()
-    return False
+    return default.is_file()
+def video_totals(root):
+    count=size=0
+    extensions={".mov",".mp4",".m4v",".mkv",".webm",".avi",".mpeg",".mpg",".mts",".m2ts",".3gp"}
+    for parent,_,files in os.walk(root,followlinks=False):
+        for name in files:
+            if Path(name).suffix.lower() in extensions:
+                record=os.lstat(os.path.join(parent,name))
+                if stat.S_ISREG(record.st_mode):
+                    count+=1
+                    size+=record.st_size
+    return {"count":count,"bytes":size}
 disk=shutil.disk_usage("/var/lib")
 candidate=out(["apt-cache","policy","rclone"])
 print("STUDIO_HOST="+json.dumps({
@@ -30,6 +42,7 @@ print("STUDIO_HOST="+json.dumps({
   "announceActive":active("vernatun-announce.service"),"backups":sum(p.is_dir() for p in Path("/opt/content-factory/backups").glob("*")),
   "diskTotalBytes":disk.total,"diskFreeBytes":disk.free,"freeMiB":disk.free//1048576,
   "backupBytes":tree_bytes("/opt/content-factory/backups"),"generatedMediaBytes":tree_bytes("/var/lib/content-factory/generatedMedia"),
+  "legacyVideoFiles":video_totals("/var/lib/content-factory/generatedMedia"),
   "liveWebBytes":tree_bytes(path),"webDataBytes":tree_bytes("/var/lib/content-factory"),
   "studioStateBytes":tree_bytes("/var/lib/vernatun-content"),"workerPrivateBytes":tree_bytes("/var/lib/vernatun-worker-private"),
   "workerSoftwareBytes":tree_bytes("/opt/vernatun-media"),"sameDisk":os.stat("/var/lib").st_dev==os.stat("/opt/content-factory").st_dev,

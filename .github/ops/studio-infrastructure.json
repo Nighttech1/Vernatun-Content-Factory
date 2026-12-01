@@ -1,5 +1,4 @@
 {
-  "operation": "update-worker-software",
-  "previousWorker": "cf80216ad9e2e50087a6f70dfaef270df811d543",
-  "request": "drive-storage-20261201"
+  "operation": "inventory",
+  "request": "storage-verification-after-worker-release"
 }
