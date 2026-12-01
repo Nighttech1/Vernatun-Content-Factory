@@ -1,4 +1,1 @@
-{
-  "operation": "inventory",
-  "request": "storage-verification-after-worker-release"
-}
+{"operation":"storage-audit","request":"content-factory-cleanup-20261201"}

@@ -12,7 +12,7 @@ concurrency:
 jobs:
   inventory:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -47,6 +47,9 @@ jobs:
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
           fi
           op="$(jq -r .operation .github/ops/studio-infrastructure.json)"
+          if [[ "$op" = storage-audit ]]; then
+            ssh "${ssh_args[@]}" "$host" 'nice -n 10 ionice -c 3 python3 -I -' < scripts/studio/storage-audit.py
+          fi
           if [[ "$op" = update-worker-software || "$op" = install-reference-tool ]]; then
             stage="$(ssh "${ssh_args[@]}" "$host" 'umask 077; mktemp -d /var/tmp/vernatun-worker-code.XXXXXXXX')"
             [[ "$stage" =~ ^/var/tmp/vernatun-worker-code\.[a-zA-Z0-9]+$ ]]
