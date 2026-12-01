@@ -11,9 +11,11 @@ if [[ -n "$STUDIO_HOST_KEYS" ]]; then printf '%s\n' "$STUDIO_HOST_KEYS" > "$temp
 host="$STUDIO_SSH_USER@content.vernatunspeakclub.com"
 opts=(-i "$temp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$temp/hosts" -o ConnectTimeout=15)
 remote="/var/tmp/vernatun-studio-$STUDIO_SOURCE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-sealed=0
+font_source=bundle
 if [[ -f payload/fonts.cms ]]; then
-  sealed=1
+  font_source=sealed
+elif ssh "${opts[@]}" -p "$port" "$host" 'test -r /opt/vernatun-media/fonts/AA-Logotyper-Regular.otf && test -r /opt/vernatun-media/fonts/MV-WEEKEND.otf'; then
+  font_source=installed
 else
   python3 scripts/studio/prepare-fonts.py "$temp/fonts"
   tar -C "$temp/fonts" -czf payload/brand-fonts.tar.gz .
@@ -21,7 +23,7 @@ fi
 mode="${STUDIO_DEPLOY_SCOPE:-full}"
 [[ "$mode" = full || "$mode" = worker ]]
 cd payload
-if [[ "$sealed" = 0 ]]; then sha256sum brand-fonts.tar.gz >> checksums; fi
+if [[ "$font_source" = bundle ]]; then sha256sum brand-fonts.tar.gz >> checksums; fi
 sha256sum --check checksums
 if [[ "$mode" = worker ]]; then
   # Application binaries, the web service and its data are excluded in this mode.
@@ -63,9 +65,12 @@ trap cleanup EXIT
 files=(app.tar.gz worker.tar.gz asr.tar.gz checksums web-release.sh apply-release.sh dataset.json)
 installer=apply-release.sh
 if [[ "$mode" = worker ]]; then files=(asr.tar.gz worker.tar.gz checksums deploy-worker.sh); installer=deploy-worker.sh; fi
-if [[ "$sealed" = 1 ]]; then files+=(fonts.cms); else files+=(brand-fonts.tar.gz); fi
+case "$font_source" in
+  sealed) files+=(fonts.cms) ;;
+  bundle) files+=(brand-fonts.tar.gz) ;;
+esac
 scp "${opts[@]}" -P "$port" "${files[@]}" "$host:$remote/"
-if [[ "$sealed" = 1 ]]; then
+if [[ "$font_source" != bundle ]]; then
   ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$remote'" <<'OPEN_FONTS'
 set -euo pipefail
 umask 077
@@ -96,6 +101,6 @@ OPEN_FONTS
 fi
 ssh "${opts[@]}" -p "$port" "$host" "bash '$remote/$installer' '$STUDIO_SOURCE' '$STUDIO_PREVIOUS' '$remote' '$mode'"
 
-if [[ "$sealed" = 1 ]]; then
+if [[ "$font_source" = sealed ]]; then
   ssh "${opts[@]}" -p "$port" "$host" 'rm -f -- /etc/vernatun-content-provision/fonts.key /etc/vernatun-content-provision/fonts.crt'
 fi

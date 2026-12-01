@@ -8,6 +8,7 @@ import shutil
 import tempfile
 from uuid import UUID as UUIDValue, uuid5
 
+from drive_files import Drive, EXTENSIONS, file_name
 from graphics_jobs import GRAPHICS_JOBS, execute_graphics
 from runtime import Failure, atomic_json, checked_file, checked_run, model_json, read_json, run, sha256
 
@@ -77,11 +78,99 @@ def stage_assets(root, job, work, guard):
             continue
         if str(record.get("name", "")).casefold() == "img_4702.mov":
             continue
-        original = checked_file(root, "cards", job["cardId"], "assets", uid, "original")
-        copy_verified(original, work / "inputs" / uid, record["sha256"], guard)
+        hydrate_asset(root, job["cardId"], record, work / "inputs" / uid, guard)
         selected.append({**record, "path": uid, "role": "video" if record["role"] == "footage" else record["role"]})
     atomic_json(work / "assets.json", selected)
     return selected
+
+
+def hydrate_asset(root, card, record, dest, guard):
+    uid, expected = record["id"], record["sha256"]
+    path = root / "results" / (uid + ".json")
+    if path.exists():
+        saved = read_json(checked_file(root, "results", uid + ".json"))
+        if (saved.get("jobId") != uid or saved.get("cardId") != card or saved.get("status") != "succeeded"
+                or saved.get("type") not in ("drive_asset_archive", "drive_asset_import")):
+            raise Failure("invalid_job")
+        receipt = saved["result"]["data"]["driveVideo"]
+        archived = saved["result"]["data"]["asset"]
+        ext = source_extension(archived["name"], archived["mime"])
+        target = file_name("source", uid, expected, ext)
+        return Drive.from_config(guard).get(receipt, expected, target, dest)
+    # Historical sources and freshly finished uploads can still have their original.
+    try:
+        original = checked_file(root, "cards", card, "assets", uid, "original")
+        copy_verified(original, dest, expected, guard)
+    except (FileNotFoundError, Failure) as exc:
+        if isinstance(exc, Failure) and exc.code != "waiting_material":
+            raise
+        # Eviction may have followed the terminal write between either local lookup and open.
+        if path.is_file() and not dest.exists():
+            return hydrate_asset(root, card, record, dest, guard)
+        raise Failure("waiting_material") from None
+
+
+def source_extension(name, mime):
+    ext = Path(name).suffix.lower()
+    if (mime, ext) in {("video/mp4", ".mov"), ("video/webm", ".mkv")}:
+        return ext[1:]
+    return EXTENSIONS[mime]
+
+
+def video_cover(work, source, destination, guard):
+    checked_run([*sandbox(work), "/usr/bin/ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file",
+                 "-format_whitelist", "mov,matroska,avi", "-threads", "1", "-i", str(source), "-map", "0:v:0",
+                 "-frames:v", "1", "-vf", "scale=480:480:force_original_aspect_ratio=decrease", "-q:v", "4",
+                 "-threads", "1", str(destination)], work, guard, timeout=120)
+    if not destination.is_file() or destination.is_symlink() or not 0 < destination.stat().st_size < 1048576:
+        raise Failure("invalid_result")
+
+
+def inspect_video(work, source, guard):
+    raw = checked_run([*sandbox(work), "/usr/bin/ffprobe", "-v", "error", "-protocol_whitelist", "file",
+                       "-format_whitelist", "mov,matroska,avi", "-show_entries",
+                       "format=format_name,duration:stream=codec_type,codec_name,width,height", "-of", "json", str(source)],
+                      work, guard, timeout=90, error="drive_source_invalid")
+    doc = json.loads(raw)
+    video = next((s for s in doc.get("streams", []) if s.get("codec_type") == "video"), None)
+    formats = doc.get("format", {}).get("format_name", "").split(",")
+    mime = next((mime for f, mime in (("mov", "video/mp4"), ("matroska", "video/webm"), ("avi", "video/x-msvideo"))
+                 if f in formats), None)
+    if not video or not mime:
+        raise Failure("drive_source_invalid")
+    meta = {"width": video["width"], "height": video["height"], "videoCodec": video["codec_name"]}
+    try:
+        seconds = float(doc["format"]["duration"])
+        if 0 < seconds < 86400:
+            meta["duration"] = seconds
+    except (KeyError, TypeError, ValueError):
+        pass
+    return mime, meta
+
+
+def archive_asset(root, job, work, guard):
+    uid = job["jobId"]
+    records = job["context"].get("assets")
+    if (job["assetIds"] != [uid] or not isinstance(records, list) or len(records) != 1 or
+            records[0].get("id") != uid or records[0].get("role") not in {"footage", "reference", "voice", "music"}):
+        raise Failure("invalid_job")
+    record = records[0]
+    drive = Drive.from_config(guard)
+    source = work / "inputs" / uid
+    if job["type"] == "drive_asset_import":
+        asset = drive.import_source(record.get("sourceDriveId"), source)
+    else:
+        original = checked_file(root, "cards", job["cardId"], "assets", uid, "original")
+        copy_verified(original, source, record["sha256"], guard)
+        asset = {"sha256": record["sha256"], "name": record["name"], "size": source.stat().st_size}
+        if asset["size"] != record.get("size", record.get("bytes")):
+            raise Failure("invalid_job")
+    mime, info = inspect_video(work, source, guard)
+    asset.update(mime=mime, metadata=info)
+    video_cover(work, source, work / "output/cover.jpg", guard)
+    target = file_name("source", uid, asset["sha256"], source_extension(asset["name"], mime))
+    receipt = drive.put(source, target, asset["sha256"])
+    return {"data": {"driveVideo": receipt, "asset": asset}, "artifacts": [artifact("cover", "cover.jpg")]}
 
 
 def download_references(job, work, guard):
@@ -183,14 +272,29 @@ def master_source(root, job, work, previous, guard):
         raise Failure("waiting_material")
     prior = videos[-1]
     digest = prior["result"]["data"]["masterSha256"]
-    copy_verified(checked_file(root, "jobs", prior["jobId"], "output", "master.mp4"),
-                  work / "output/master.mp4", digest, guard)
+    dest = work / "output/master.mp4"
+    remote = next((a.get("driveVideo") for a in prior.get("artifacts", []) if a.get("name") == "master.mp4"), None)
+    if remote is None:
+        index = root / "jobs" / prior["jobId"] / "drive-master.json"
+        if index.exists():
+            migrated = read_json(checked_file(root, "jobs", prior["jobId"], "drive-master.json"))
+            if (migrated.get("jobId"), migrated.get("cardId"), migrated.get("sha256")) != (prior["jobId"], job["cardId"], digest):
+                raise Failure("invalid_result")
+            remote = migrated["driveVideo"]
+    if remote:
+        target = file_name("render", prior["jobId"], digest, "mp4")
+        Drive.from_config(guard).get(remote, digest, target, dest)
+    else:
+        copy_verified(checked_file(root, "jobs", prior["jobId"], "output", "master.mp4"), dest, digest, guard)
     return prior["jobId"], digest
 
 
 def execute(root, job, work, guard, progress):
     (work / "inputs").mkdir()
     (work / "output").mkdir()
+    if job["type"] in ("drive_asset_archive", "drive_asset_import"):
+        progress("drive", 25)
+        return archive_asset(root, job, work, guard)
     assets = stage_assets(root, job, work, guard)
     previous = previous_jobs(root, job)
     kind = job["type"]
@@ -365,15 +469,15 @@ def playback_approved(previous, signoff, uid, digest):
 
 def deliver(work, job, uid, digest, caption, guard):
     # Provider credentials and approvals are handled only in this trusted non-model subprocess.
-    config = os.environ.get("STUDIO_DRIVE_CONFIG")
-    if not config:
-        raise Failure("engine_unavailable")
+    config = os.environ.get("STUDIO_DRIVE_CONFIG", "/var/lib/vernatun-worker-private/drive/config.json")
+    if not Path(config).is_file():
+        raise Failure("drive_unavailable")
     with tempfile.TemporaryDirectory(dir=work.parent) as trusted:
         review = Path(trusted) / "approved.json"
         atomic_json(review, {"sha256": digest, "versionId": uid, "cardId": job["cardId"],
                              "ownerApproved": True, "artApproved": True, "editorApproved": True})
         raw = checked_run(["/usr/bin/python3", str(MEDIA / "delivery.py"), "--job", str(work),
-                           "--review", str(review), "--config", config], work, guard, timeout=1800)
+                           "--review", str(review), "--config", config], work, guard, timeout=1800, error="drive_unavailable")
     delivered = json.loads(raw)
     return {"data": {"masterSha256": digest, "caption": caption,
                      "delivery": delivered}, "artifacts": [artifact("master", "master.mp4")]}

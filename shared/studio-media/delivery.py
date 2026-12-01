@@ -69,8 +69,10 @@ def deliver(job, review_file, settings):
             raise ValueError("Drive size mismatch")
         with tempfile.TemporaryDirectory(dir=out, prefix=".delivery-") as scratch:
             tmp = Path(scratch)
-            drive("copyto", remote + ":" + target, tmp / "downloaded.mp4")
-            if sha(tmp / "downloaded.mp4") != digest:
+            # --download computes the hash from the bytes returned by Drive; rclone
+            # streams them and does not retain another full master on this VPS.
+            verification = drive("hashsum", "SHA256", "--download", remote + ":" + target).splitlines()
+            if len(verification) != 1 or verification[0].split(None, 1)[:1] != [digest]:
                 raise ValueError("Drive download checksum mismatch")
             receipt = {"sha256": digest, "bytes": master.stat().st_size, "versionId": review["versionId"],
                        "cardId": review["cardId"], "driveId": found[0]["ID"], "fileName": target,

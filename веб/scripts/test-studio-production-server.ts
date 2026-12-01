@@ -144,7 +144,27 @@ async function test() {
     const masterPath = path.join(root,"jobs",render!.id,"output","master.mp4");
     await rm(masterPath); await symlink("/etc/hosts",masterPath);
     assert.equal((await req("GET",base+"/jobs/"+render!.id+"/artifacts/master.mp4")).status,404);
+    // Legacy immutable render reports can acquire a worker-owned Drive sidecar.
+    // A foreign card's sidecar must never replace the reviewed version.
+    const output = path.join(root,"jobs",render!.id);
+    const driveId = "legacy_verified_id";
+    const receipt = {storage:"google-drive", driveId, driveUrl:`https://drive.google.com/file/d/${driveId}/view`,
+      sha256:sha, bytes:7, downloadVerified:true};
+    const binding = {jobId:render!.id, cardId:"test-reel", sha256:sha, bytes:7, driveVideo:receipt, coverName:"drive-cover.jpg"};
+    const sidecar = path.join(output,"drive-master.json");
+    await writeFile(path.join(output,"output","drive-cover.jpg"),"cover");
+    await writeFile(sidecar,JSON.stringify({...binding,cardId:"foreign"}));
+    const legacy = (await detail()).jobs.find(j=>j.id===render!.id)!;
+    assert(legacy.playbackUrl && !legacy.driveVideo);
+    await writeFile(sidecar,JSON.stringify(binding));
+    const migrated = (await detail()).jobs.find(j=>j.id===render!.id)!;
+    assert.equal(migrated.driveVideo?.driveUrl,receipt.driveUrl);
+    assert.equal(migrated.playbackUrl,undefined);
+    const coverRoute = base+"/jobs/"+render!.id+"/artifacts/drive-cover.jpg";
+    assert.equal((await req("GET",coverRoute)).headers.get("content-type"),"image/jpeg");
+    assert.equal((await req("GET",base+"/jobs/"+render!.id+"/artifacts/master.mp4")).status,404);
     await ok("DELETE","session");
+    assert.equal((await req("GET",coverRoute)).status,401);
     assert.equal((await req("GET",a)).status,401);
     console.log("Studio server passed: private owner, resumable originals, SHA/ffprobe/ranges, queue replay, approvals, full production, cancel/retry, download gate.");
   } finally { await rm(root,{recursive:true,force:true}); }

@@ -35,7 +35,10 @@ export function driveUrl(raw: unknown) {
   if (typeof raw !== "string") return undefined;
   try {
     const url = new URL(raw);
-    if (url.protocol === "https:" && url.hostname === "drive.google.com" && !url.username && !url.password) return url.href;
+    if (url.origin !== "https://drive.google.com" || url.username || url.password) return undefined;
+    const id = /^\/file\/d\/([A-Za-z0-9_-]{1,160})\/view$/.exec(url.pathname)?.[1]
+      || (url.pathname === "/open" ? url.searchParams.get("id") : null);
+    if (id && /^[A-Za-z0-9_-]{1,160}$/.test(id)) return `https://drive.google.com/file/d/${id}/view`;
   } catch { /* A delivery without a verified URL stays local. */ }
   return undefined;
 }

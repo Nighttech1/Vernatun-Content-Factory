@@ -188,11 +188,15 @@ class WorkerTest(unittest.TestCase):
                      "downloadVerified":True}
             atomic_json(work/"output/delivery.json",receipt)
             return {"data":{"masterSha256":digest,"caption":caption,"delivery":receipt},"artifacts":[{"key":"master","path":"master.mp4"}]}
-        with patch.dict(os.environ, {"STUDIO_NODE_BIN":shutil.which("node")}), patch("production.deliver",side_effect=delivery_fixture):
+        with patch.dict(os.environ, {"STUDIO_NODE_BIN":shutil.which("node")}), patch("production.deliver",side_effect=delivery_fixture), patch("production.sandbox", return_value=[]):
             self.q.serve(once=True)
         final=read_json(self.root/"results"/delivery.name)
         self.assertEqual(final["result"]["data"]["caption"],"Подпись к публикации")
-        self.assertEqual(production.sha256(self.root/"jobs"/delivery_id/"output/master.mp4"),digest)
+        delivered = final["artifacts"][0]
+        self.assertEqual(delivered["driveVideo"]["sha256"], digest)
+        self.assertEqual(delivered["driveVideo"]["driveUrl"], "https://drive.google.com/file/d/fixture/view")
+        self.assertTrue((self.root/"jobs"/delivery_id/"output"/delivered["coverName"]).is_file())
+        self.assertFalse((self.root/"jobs"/delivery_id/"output/master.mp4").exists())
 
     def test_script_uses_real_catalog_validation(self):
         result = {"data":{"title":"Заголовок","hook":"Начало","script":"Сцена встречи","caption":"Описание",

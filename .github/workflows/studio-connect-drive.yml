@@ -1,0 +1,49 @@
+name: Connect Studio Google Drive
+on: workflow_dispatch
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: studio-drive-enrollment
+  cancel-in-progress: false
+jobs:
+  connect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - if: env.HOST_KEYS == ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: '14822864752'
+          run-id: '45185721979'
+          github-token: ${{ github.token }}
+          path: trust
+          merge-multiple: true
+      - name: Connect the dedicated worker and verify folder permissions
+        env:
+          ACCESS: ${{ secrets.STUDIO_DRIVE_AUTH }}
+          MEDIA: ${{ vars.STUDIO_DRIVE_MEDIA_FOLDER_ID }}
+          SOURCES: ${{ vars.STUDIO_DRIVE_SOURCE_FOLDER_IDS }}
+          OUTPUT: ${{ vars.STUDIO_DRIVE_OUTPUT_FOLDER_ID || '1c11_x2x6OgU2x0Vjm0cMhA3MsKf9P0-9' }}
+          KEY: ${{ secrets.INFINITYS_DOOR_VPS_SSH_KEY }}
+          VPS_USER: ${{ secrets.INFINITYS_DOOR_VPS_USER }}
+          PORT: ${{ secrets.INFINITYS_DOOR_VPS_PORT || '22' }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$ACCESS" && -n "$MEDIA" ]] || { echo 'Set STUDIO_DRIVE_AUTH and STUDIO_DRIVE_MEDIA_FOLDER_ID'; exit 1; }
+          [[ "$VPS_USER" =~ ^[A-Za-z0-9_-]+$ && "$PORT" =~ ^[0-9]+$ ]]
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          printf '%s\n' "$KEY" > "$tmp/key"
+          if [[ -n "$HOST_KEYS" ]]; then printf '%s\n' "$HOST_KEYS" > "$tmp/hosts"; else cp trust/known_hosts "$tmp/hosts"; fi
+          # The remote command contains only reviewed program text. Private values travel on stdin.
+          program=$(python3 -c 'import pathlib,shlex; print(shlex.quote(pathlib.Path("scripts/studio/connect-drive.py").read_text()))')
+          python3 -c 'import json,os; print(json.dumps(dict(authorization=os.environ["ACCESS"],mediaFolderId=os.environ["MEDIA"],outputFolderId=os.environ["OUTPUT"],sourceFolderIds=[v.strip() for v in os.environ["SOURCES"].split(",") if v.strip()])))' |
+            ssh -p "$PORT" -i "$tmp/key" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/hosts" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=12 "$VPS_USER@content.vernatunspeakclub.com" "runuser -u vernatun-worker -- python3 -I -c $program"

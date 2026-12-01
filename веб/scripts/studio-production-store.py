@@ -28,6 +28,7 @@ QUOTA = int(os.getenv("STUDIO_QUOTA_BYTES") or 100 * 1024 ** 3)
 RESERVE = int(os.getenv("STUDIO_MIN_FREE_BYTES") or 1024 ** 3)
 TERMINAL = {"failed", "cancelled", "waiting_material", "succeeded"}
 SAFE_NAME = re.compile(r"^[\w .()-]{1,120}$", re.ASCII)
+DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{1,160}$")
 HASH = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -72,6 +73,8 @@ def db_open():
     CREATE TABLE IF NOT EXISTS playback(review TEXT PRIMARY KEY, render TEXT NOT NULL, sha TEXT NOT NULL, recorded TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, format TEXT NOT NULL, title TEXT NOT NULL, brief TEXT NOT NULL, links TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, card TEXT NOT NULL, info TEXT NOT NULL, size INTEGER NOT NULL, uploaded INTEGER NOT NULL DEFAULT 0, digest TEXT, metadata TEXT, touched REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS drive_transfers(asset TEXT PRIMARY KEY, receipt TEXT, cleaned INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS upload_chunks(asset TEXT, offset INTEGER, size INTEGER, sha TEXT NOT NULL, PRIMARY KEY(asset,offset));
     CREATE INDEX IF NOT EXISTS assets_card ON assets(card);
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,card TEXT NOT NULL,type TEXT NOT NULL, notes TEXT NOT NULL, created TEXT NOT NULL, payload TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0, parent TEXT, state TEXT);
     CREATE INDEX IF NOT EXISTS jobs_card ON jobs(card,created);
@@ -139,10 +142,22 @@ def asset_dir(card, id):
     return ROOT / "cards" / card / "assets" / id
 
 
+def valid_drive(receipt, digest=None, size=None):
+    if not isinstance(receipt, dict):
+        return False
+    id = receipt.get("driveId")
+    return (isinstance(id, str) and DRIVE_ID.fullmatch(id) and receipt.get("driveUrl") == f"https://drive.google.com/file/d/{id}/view"
+            and receipt.get("storage") == "google-drive" and receipt.get("downloadVerified") is True
+            and type(receipt.get("bytes")) is int and receipt["bytes"] > 0 and HASH.fullmatch(str(receipt.get("sha256")))
+            and (digest is None or receipt["sha256"] == digest) and (size is None or receipt["bytes"] == size))
+
+
 def asset_view(row):
     info = json.loads(row["info"])
-    return {**info, "id": row["id"], "size": row["size"], "sha256": row["digest"], "metadata": json.loads(row["metadata"] or "{}"),
-            "url": f'/api/studio-production/cards/{row["card"]}/assets/{row["id"]}'}
+    view = {**info, "id": row["id"], "size": row["size"], "sha256": row["digest"], "metadata": json.loads(row["metadata"] or "{}")}
+    if not info.get("driveVideo"):
+        view["url"] = f'/api/studio-production/cards/{row["card"]}/assets/{row["id"]}'
+    return view
 
 
 def upload_view(row):
@@ -204,7 +219,7 @@ def probe(file, role):
 def create_upload(db, c, p):
     size = p["size"]
     require(0 < size <= 8 * 1024 ** 3, "invalid_parameters", 422)
-    abandoned = db.execute("SELECT * FROM assets WHERE digest IS NULL AND touched<?", (time.time() - 7 * 86400,)).fetchall()
+    abandoned = db.execute("SELECT * FROM assets WHERE digest IS NULL AND json_extract(info,'$.sourceDriveId') IS NULL AND touched<?", (time.time() - 7 * 86400,)).fetchall()
     for row in abandoned:
         # A live append holds a file lock. Never erase an original or a complete validated upload.
         lock = asset_dir(row["card"], row["id"]) / ".upload.lock"
@@ -217,8 +232,9 @@ def create_upload(db, c, p):
                 (lock.parent / "partial").unlink(missing_ok=True)
                 if (lock.parent / "original").exists():
                     continue
+        db.execute("DELETE FROM upload_chunks WHERE asset=?", (row["id"],))
         db.execute("DELETE FROM assets WHERE id=? AND digest IS NULL", (row["id"],))
-    total, pending = db.execute("SELECT COALESCE(SUM(size),0),COALESCE(SUM(size-uploaded),0) FROM assets").fetchone()
+    total, pending = db.execute("SELECT COALESCE(SUM(size),0),COALESCE(SUM(size-uploaded),0) FROM assets WHERE json_extract(info,'$.driveVideo') IS NULL").fetchone()
     require(total + size <= QUOTA and shutil.disk_usage(ROOT).free >= pending + size + RESERVE, "limit_reached", 507)
     require(db.execute("SELECT COUNT(*) FROM assets WHERE card=?", (c["id"],)).fetchone()[0] < 256, "limit_reached", 409)
     id = str(uuid4())
@@ -233,6 +249,9 @@ def create_upload(db, c, p):
 
 def update_file(db, card, id, p):
     row = row_by_id(db, "assets", card, id)
+    if json.loads(row["info"]).get("sourceDriveId"):
+        require(p["op"] == "uploadStatus", "offset_conflict",409)
+        return upload_view(row)
     folder = asset_dir(card, id)
     require(folder.resolve() == folder, "not_found", 404)
     with (folder / ".upload.lock").open("a") as lock:
@@ -244,9 +263,13 @@ def update_file(db, card, id, p):
             if p["op"] == "append":
                 data = base64.b64decode(p["bytes"], validate=True)
                 require(0 < len(data) <= CHUNK and 0 <= p["offset"] <= size - len(data), "offset_conflict", 409)
-                with original.open("rb") as f:
-                    f.seek(p["offset"])
-                    require(f.read(len(data)) == data, "offset_conflict", 409)
+                if original.exists():
+                    with original.open("rb") as f:
+                        f.seek(p["offset"])
+                        require(f.read(len(data)) == data, "offset_conflict", 409)
+                else:
+                    replay = db.execute("SELECT size,sha FROM upload_chunks WHERE asset=? AND offset=?", (id,p["offset"])).fetchone()
+                    require(replay and replay["size"] == len(data) and replay["sha"] == hashlib.sha256(data).hexdigest(), "offset_conflict",409)
             return upload_view(row)
         if p["op"] == "append":
             data = base64.b64decode(p["bytes"], validate=True)
@@ -266,6 +289,7 @@ def update_file(db, card, id, p):
                     f.flush()
                     os.fsync(f.fileno())
                 with db:
+                    db.execute("INSERT OR REPLACE INTO upload_chunks VALUES(?,?,?,?)", (id,offset,len(data),hashlib.sha256(data).hexdigest()))
                     db.execute("UPDATE assets SET uploaded=?,touched=? WHERE id=?", (offset + len(data), time.time(), id))
         row = row_by_id(db, "assets", card, id)
         if row["uploaded"] == size:
@@ -275,6 +299,7 @@ def update_file(db, card, id, p):
             except Problem as e:
                 if e.code == "invalid_media":
                     with db:
+                        db.execute("DELETE FROM upload_chunks WHERE asset=?", (id,))
                         db.execute("DELETE FROM assets WHERE id=? AND digest IS NULL", (id,))
                     partial.unlink(missing_ok=True)
                     (folder / ".upload.lock").unlink(missing_ok=True)
@@ -324,23 +349,51 @@ def status(job):
             base["message"] = str(packet["error"].get("message", ""))[:1600]
             base["errorCode"] = str(packet["error"].get("code", ""))[:80]
         out = []
-        for desc in packet.get("artifacts", []):
+        descriptors = list(packet.get("artifacts", []))
+        if folder == "results" and any(isinstance(d,dict) and d.get("name") == "master.mp4" and "driveVideo" not in d for d in descriptors):
+            # Older results stay immutable. Only the worker can publish this
+            # sidecar after preserving the version on the private Drive.
+            try:
+                saved = regular_json(ROOT / "jobs" / job["id"] / "drive-master.json") or {}
+            except (Problem,ValueError,OSError):
+                saved = {}
+            receipt = saved.get("driveVideo")
+            digest = review_data(base).get("masterSha256")
+            if (HASH.fullmatch(str(digest)) and saved.get("jobId") == job["id"] and saved.get("cardId") == job["card"]
+                    and saved.get("sha256") == digest and type(saved.get("bytes")) is int
+                    and saved.get("coverName") == "drive-cover.jpg" and valid_drive(receipt,digest,saved["bytes"])):
+                descriptors = [{**d,"driveVideo":receipt,"coverName":"drive-cover.jpg"} if isinstance(d,dict) and d.get("name") == "master.mp4" else d for d in descriptors]
+                descriptors.append({"name":"drive-cover.jpg","mimeType":"image/jpeg"})
+        for desc in descriptors:
             if not isinstance(desc, dict) or not filename_allowed(desc.get("name")):
                 continue
             name = desc["name"]
             url = f'/api/studio-production/cards/{job["card"]}/jobs/{job["id"]}/artifacts/{quote(name)}'
             mime = (mimetypes.guess_type(name)[0] or "application/octet-stream")
-            out.append({"name":name, "mimeType":mime, "url":url, "downloadUrl":url+"?download=1"})
+            if "driveVideo" in desc:
+                receipt = desc["driveVideo"]
+                expected = review_data(base).get("masterSha256") if name == "master.mp4" else None
+                if (mime.startswith("video/") and valid_drive(receipt, expected) and
+                        (name != "master.mp4" or HASH.fullmatch(str(expected)))):
+                    item = {"name":name, "mimeType":mime, "driveVideo":receipt}
+                    cover = desc.get("coverName")
+                    if filename_allowed(cover) and cover.endswith(".jpg") and any(isinstance(x,dict) and x.get("name") == cover for x in descriptors):
+                        item["coverUrl"] = url.rsplit("/",1)[0] + "/" + quote(cover)
+                    out.append(item)
+            else:
+                out.append({"name":name, "mimeType":mime, "url":url, "downloadUrl":url+"?download=1"})
         base["artifacts"] = out
         movie = next((a for a in out if a["name"] == "master.mp4"), None)
-        if movie:
+        if movie and movie.get("driveVideo"):
+            base.update(driveVideo=movie["driveVideo"], coverUrl=movie.get("coverUrl"))
+        elif movie:
             base.update(playbackUrl=movie["url"], downloadUrl=movie["downloadUrl"])
         return base
     return base
 
 
 def jobs_for(db, card):
-    return db.execute("SELECT * FROM jobs WHERE card=? ORDER BY created,id", (card,)).fetchall()
+    return db.execute("SELECT * FROM jobs WHERE card=? AND type NOT IN ('drive_asset_archive','drive_asset_import') ORDER BY created,id", (card,)).fetchall()
 
 
 def stage_spec(c, type):
@@ -360,7 +413,7 @@ def master_for(jobs, review, allow_playback=False):
     master = next((j for j in reversed(jobs) if j["type"] in {"reel_render", "reel_revision"}), None)
     require(master and master["status"] == "succeeded" and d.get("renderJobId") == master["id"] and
             HASH.fullmatch(str(d.get("masterSha256"))) and review_data(master).get("masterSha256") == d["masterSha256"] and
-            master.get("playbackUrl") and d.get("findings") == [])
+            (master.get("playbackUrl") or valid_drive(master.get("driveVideo"), d["masterSha256"])) and d.get("findings") == [])
     model_pass = (d.get("requiresPlayback") is True and d.get("modelArtVerdict") == "ACCEPT" and d.get("modelEditorVerdict") == "ACCEPT"
                   and d.get("artVerdict") in {"ACCEPT", "BLOCKED"} and d.get("editorVerdict") in {"ACCEPT", "BLOCKED"})
     require((not d.get("requiresPlayback") and d.get("artVerdict") == "ACCEPT" and d.get("editorVerdict") == "ACCEPT") or
@@ -403,6 +456,12 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None):
         ctx = payload["context"]
         ctx["notes"] = notes
     else:
+        if kind in {"reel_reference_analysis","reel_transcription","reel_rough_cut","reel_motion","reel_render","reel_revision"}:
+            role = "reference" if kind == "reel_reference_analysis" else "footage"
+            pending = db.execute("""SELECT 1 FROM assets WHERE card=? AND digest IS NULL AND json_extract(info,'$.role')=?
+                    AND json_extract(info,'$.sourceDriveId') IS NOT NULL
+                    AND COALESCE(json_extract(info,'$.driveStatus'),'queued') IN ('queued','retrying','running') LIMIT 1""", (c["id"],role)).fetchone()
+            require(not pending,"drive_import_pending",409)
         ctx = {"formatId": c["format"], "title": c["title"], "brief": c["brief"], "links": json.loads(c["links"]),
                "notes": notes, "assets": [{k:v for k,v in a.items() if k != "url"} for a in assets],
                "previousJobIds": [j["id"] for j in all_jobs if j["type"] != "full" and j["status"] == "succeeded"],
@@ -441,7 +500,7 @@ def pump_full(db, row, c):
             try:
                 create_job(db, c, steps[i], row["notes"], row["id"])
             except Problem as e:
-                if e.code not in {"job_already_active","job_not_ready"}:
+                if e.code not in {"job_already_active","job_not_ready","drive_import_pending"}:
                     raise
                 s["status"] = "waiting_approval" if e.code == "job_not_ready" else "running"
             else:
@@ -464,13 +523,126 @@ def pump_full(db, row, c):
     db.execute("UPDATE jobs SET state=? WHERE id=?", (encoded(s),row["id"]))
 
 
+def enqueue_transfer(db, row):
+    info = json.loads(row["info"])
+    imported = bool(info.get("sourceDriveId"))
+    kind = "drive_asset_import" if imported else "drive_asset_archive"
+    asset = {"id":row["id"], "role":info["role"], "name":info["name"]}
+    if imported:
+        asset["sourceDriveId"] = info["sourceDriveId"]
+    else:
+        asset.update(mimeType=info["mime"], bytes=row["size"], sha256=row["digest"], metadata=json.loads(row["metadata"] or "{}"))
+    at = stamp()
+    payload = {"jobId":row["id"], "cardId":row["card"], "type":kind, "createdAt":at, "assetIds":[row["id"]], "context":{"assets":[asset]}}
+    db.execute("INSERT INTO drive_transfers(asset) VALUES(?)", (row["id"],))
+    db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,'',?,?)", (row["id"],row["card"],kind,at,encoded(payload)))
+
+
+def import_video(db, card_id, p):
+    id = p["requestId"]
+    existing = db.execute("SELECT * FROM assets WHERE id=?", (id,)).fetchone()
+    info = {"sourceDriveId":p["sourceDriveId"], "role":p["role"], "comment":p["comment"], "name":"Видео с Google Диска", "mime":"video/mp4"}
+    if existing:
+        old = json.loads(existing["info"])
+        require(existing["card"] == card_id and all(old.get(k) == info[k] for k in ("sourceDriveId","role","comment")), "id_conflict",409)
+        return id
+    require(db.execute("SELECT COUNT(*) FROM assets WHERE card=?", (card_id,)).fetchone()[0] < 256, "limit_reached",409)
+    db.execute("INSERT INTO assets(id,card,info,size,touched) VALUES(?,?,?,0,?)", (id,card_id,encoded(info),time.time()))
+    enqueue_transfer(db,row_by_id(db,"assets",card_id,id))
+    return id
+
+
+def sync_video_transfers(db, card_id):
+    where, params = (" AND a.card=?", (card_id,)) if card_id else ("", ())
+    for row in db.execute("""SELECT a.* FROM assets a LEFT JOIN drive_transfers t ON t.asset=a.id
+            WHERE t.asset IS NULL AND a.digest IS NOT NULL AND json_extract(a.info,'$.mime') LIKE 'video/%'""" + where, params).fetchall():
+        enqueue_transfer(db,row)
+    pending = db.execute("""SELECT a.* FROM assets a JOIN drive_transfers t ON t.asset=a.id
+                             WHERE t.receipt IS NULL""" + where, params).fetchall()
+    for row in pending:
+        info = json.loads(row["info"])
+        # Retain originals if the result is missing, malformed, or belongs to a different card or asset.
+        try:
+            job = status(row_by_id(db,"jobs",row["card"],row["id"]))
+            data = review_data(job)
+            receipt = data.get("driveVideo")
+            valid = job["status"] == "succeeded" and valid_drive(receipt, row["digest"], row["size"] or None)
+            metadata = json.loads(row["metadata"] or "{}")
+            if valid and info.get("sourceDriveId"):
+                asset = data.get("asset") or {}
+                valid = (isinstance(asset,dict) and asset.get("size") == receipt["bytes"] and asset.get("sha256") == receipt["sha256"]
+                         and isinstance(asset.get("mime"),str) and asset["mime"].startswith("video/")
+                         and isinstance(asset.get("metadata"),dict) and isinstance(asset.get("name"),str) and bool(asset["name"].strip()))
+                if valid:
+                    info.update(name=Path(asset["name"]).name[:200], mime=asset["mime"])
+                    metadata = asset["metadata"]
+            if valid:
+                info.update(driveVideo=receipt,driveStatus="succeeded")
+                cover = next((x for x in job.get("artifacts",[]) if x["name"] == "cover.jpg" and x.get("url")),None)
+                if cover:
+                    info["coverUrl"] = cover["url"]
+                db.execute("UPDATE drive_transfers SET receipt=? WHERE asset=?",(encoded(receipt),row["id"]))
+                db.execute("UPDATE assets SET size=?,uploaded=?,digest=?,metadata=? WHERE id=?",
+                           (receipt["bytes"],receipt["bytes"],receipt["sha256"],encoded(metadata),row["id"]))
+            else:
+                info["driveStatus"] = "verification_failed" if job["status"] == "succeeded" else job["status"]
+        except (Problem,ValueError,OSError):
+            info["driveStatus"] = "verification_failed"
+        if encoded(info) != row["info"]:
+            db.execute("UPDATE assets SET info=? WHERE id=?",(encoded(info),row["id"]))
+
+
+def same_version(actual, before):
+    return (actual.st_dev, actual.st_ino, actual.st_mtime_ns, actual.st_ctime_ns) == (before.st_dev, before.st_ino, before.st_mtime_ns, before.st_ctime_ns)
+
+
+def clear_verified_staging(db, card_id):
+    # SQLite receipt is already durable; retry cleanup after restart if interrupted.
+    clause, params = (" AND a.card=?", (card_id,)) if card_id else ("", ())
+    rows = db.execute("""SELECT a.*,t.receipt FROM assets a JOIN drive_transfers t ON a.id=t.asset
+                         WHERE t.receipt IS NOT NULL AND t.cleaned=0""" + clause, params).fetchall()
+    for row in rows:
+        receipt = json.loads(row["receipt"])
+        info = json.loads(row["info"])
+        if not valid_drive(receipt,row["digest"],row["size"]) or info.get("driveVideo") != receipt:
+            continue
+        source = asset_dir(row["card"],row["id"]) / "original"
+        if source.resolve() != source:
+            continue
+        if source.exists():
+            # Check the actual current bytes. A restore or an operator can replace
+            # the file between the worker's verified upload and this cleanup.
+            try:
+                with (source.parent / ".upload.lock").open("a") as lock:
+                    fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fd = os.open(source,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                    with os.fdopen(fd,"rb") as stream:
+                        st = os.fstat(stream.fileno())
+                        if (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size != row["size"]
+                                or file_hash(stream) != receipt["sha256"] or not same_version(source.lstat(),st)):
+                            info["driveStatus"] = "local_copy_changed"
+                            db.execute("UPDATE assets SET info=? WHERE id=?",(encoded(info),row["id"]))
+                            db.execute("UPDATE drive_transfers SET cleaned=-1 WHERE asset=?",(row["id"],))
+                            db.commit()
+                            continue
+                        source.unlink()
+            except BlockingIOError:
+                continue
+            except FileNotFoundError:
+                pass
+        db.execute("UPDATE drive_transfers SET cleaned=1 WHERE asset=?", (row["id"],))
+        db.commit()
+
+
 def pump(db, card_id=None):
+    sync_video_transfers(db,card_id)
     # Reconcile after process restart: committed job payload is the outbox. Never recreate an acknowledged job.
     query = "SELECT * FROM jobs WHERE type='full' AND json_extract(state,'$.status') IN ('running','waiting_approval')"
     where, args = (" AND card=?", (card_id,)) if card_id else ("", ())
     for row in db.execute(query + where, args).fetchall():
         pump_full(db, row, card_row(db,row["card"]))
     db.commit()  # publish intent to durable SQLite before making it visible to the worker
+    clear_verified_staging(db,card_id)
     for row in db.execute("SELECT * FROM jobs WHERE type!='full' AND state IS NULL" + where, args).fetchall():
         name = row["id"] + ".json"
         if not any((ROOT / d / name).exists() for d in ("queue","running","results","failed")):
@@ -517,6 +689,7 @@ def command(db, c, p):
             id = create_job(db,c,p["type"],p["notes"],active["id"] if active else None)
     else:
         row = row_by_id(db, "jobs", c["id"],p["id"])
+        require(row["type"] not in {"drive_asset_import","drive_asset_archive"}, "not_found",404)
         view = with_signoff(db,status(row))
         action, id = p["action"], row["id"]
         if action == "cancel":
@@ -578,7 +751,9 @@ def card_view(db,c):
             data = review_data(j)
             master = next((m for m in jobs if m["id"] == data.get("renderJobId") and
                            m["type"] in {"reel_render","reel_revision"} and review_data(m).get("masterSha256") == data.get("masterSha256")),None)
-            if master and master.get("playbackUrl"):
+            if master and master.get("driveVideo"):
+                j.update(driveVideo=master["driveVideo"],coverUrl=master.get("coverUrl"))
+            elif master and master.get("playbackUrl"):
                 j.update(playbackUrl=master["playbackUrl"],downloadUrl=master["downloadUrl"])
     if c["format"] == "custom-reels":
         approved_masters = {review_data(j).get("renderJobId") for j in jobs if j["type"] == "reel_art_review" and j["approved"]}
@@ -654,10 +829,11 @@ def run(p):
                 a = row_by_id(db,"assets",c["id"],id)
                 require(a["digest"], "not_found",404)
                 info = json.loads(a["info"])
+                require(not info.get("driveVideo"), "not_found",404)
                 return {"relative":str((asset_dir(c["id"],id)/"original").relative_to(ROOT)), "name":info["name"], "mime":info["mime"]}
             job = status(row_by_id(db,"jobs",c["id"],id))
             art = next((a for a in job.get("artifacts",[]) if a["name"] == p["name"]),None)
-            require(art and job["status"] == "succeeded","not_found",404)
+            require(art and not art.get("driveVideo") and job["status"] == "succeeded","not_found",404)
             if p.get("download") and c["format"] == "custom-reels" and p["name"] == "master.mp4":
                 reviews = [status(r) for r in jobs_for(db,c["id"]) if r["approved"] and r["type"] == "reel_art_review"]
                 require(any(review_data(r).get("renderJobId") == id and review_data(r).get("masterSha256") == review_data(job).get("masterSha256") for r in reviews),
@@ -669,6 +845,10 @@ def run(p):
             db.execute("UPDATE cards SET title=?,brief=?,links=? WHERE id=?", (
                 fields.get("title",c["title"]), fields.get("brief",c["brief"]), encoded(fields.get("links",json.loads(c["links"]))),c["id"]))
             c = card_row(db,c["id"])
+        elif op == "importDrive":
+            id = import_video(db,c["id"],p)
+            pump(db,c["id"])
+            return {"id":id}
         elif op == "upload":
             result = create_upload(db,c,p)
             db.commit()

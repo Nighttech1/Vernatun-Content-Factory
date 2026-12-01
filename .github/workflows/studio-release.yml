@@ -16,6 +16,7 @@ jobs:
     outputs:
       source: ${{ steps.source.outputs.source }}
       previous: ${{ steps.source.outputs.previous }}
+      build_only: ${{ steps.source.outputs.build_only }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -27,7 +28,10 @@ jobs:
           python3 - <<'PY'
           import json,subprocess,re,os
           d=json.load(open(".github/ops/studio-release.json"))
-          assert set(d)=={"source","previous","attempt"} and type(d["attempt"]) is int and 1<=d["attempt"]<=10
+          assert set(d) in ({"source","previous","attempt"}, {"source","previous","attempt","buildOnly"})
+          assert type(d["attempt"]) is int and 1<=d["attempt"]<=10
+          assert isinstance(d.get("buildOnly",False), bool)
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f: print("build_only="+str(d.get("buildOnly",False)).lower(),file=f)
           for key in ("source","previous"):
               value=d[key];assert re.fullmatch("[0-9a-f]{40}",value)
               subprocess.run(["git","cat-file","-e",value+"^{commit}"],check=True)
@@ -85,8 +89,11 @@ jobs:
           retention-days: 7
           if-no-files-found: error
   activate:
+    env:
+      HAS_HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS != '' }}
     runs-on: ubuntu-latest
     needs: build
+    if: needs.build.outputs.build_only != 'true'
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -97,6 +104,7 @@ jobs:
           name: studio-tested-runtime
           path: payload
       - name: Use retained host identity for this VPS
+        if: env.HAS_HOST_KEYS != 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           artifact-ids: '14822864752'

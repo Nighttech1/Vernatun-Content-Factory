@@ -11,6 +11,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   activate:
+    env:
+      HAS_HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -38,9 +40,10 @@ jobs:
           assert spec.get('scope','full') in ('full','worker')
           prior=json.loads(subprocess.check_output(['git','show',r['head_sha']+':.github/ops/studio-release.json']))
           assert all(re.fullmatch('[0-9a-f]{40}',prior[k]) for k in ('source','previous'))
-          assert re.fullmatch('[0-9a-f]{40}',spec['fontsBlob'])
+          fonts=spec.get('fontsBlob','')
+          assert fonts=='' or re.fullmatch('[0-9a-f]{40}',fonts)
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
-              for k,v in dict(source=prior['source'],previous=prior['previous'],run=run,artifact=artifact,fonts=spec['fontsBlob'],scope=spec.get('scope','full')).items(): print(f'{k}={v}',file=f)
+              for k,v in dict(source=prior['source'],previous=prior['previous'],run=run,artifact=artifact,fonts=fonts,scope=spec.get('scope','full')).items(): print(f'{k}={v}',file=f)
           PY
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -50,6 +53,7 @@ jobs:
           path: payload
           merge-multiple: true
       - name: Retrieve receiver-encrypted font envelope
+        if: steps.verify.outputs.fonts != ''
         env:
           GH_TOKEN: ${{ github.token }}
           BLOB: ${{ steps.verify.outputs.fonts }}
@@ -59,6 +63,7 @@ jobs:
           test "$(git hash-object payload/fonts.cms)" = "$BLOB"
           test "$(wc -c < payload/fonts.cms)" -lt 180000
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: env.HAS_HOST_KEYS != 'true'
         with:
           artifact-ids: '14822864752'
           run-id: '45185721979'

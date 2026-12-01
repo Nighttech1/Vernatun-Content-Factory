@@ -70,3 +70,9 @@
 
 .asset img,.artifact img { width:auto; height:auto; max-width:min(100%,540px); max-height:400px; object-fit:contain; border-radius:6px; }
 .artifact { display:grid; gap:5px; }.artifact:empty {display:none;}
+
+.panel .driveCover { display:grid; position:relative; place-items:center; width:fit-content; min-width:min(100%,180px); max-width:100%; overflow:hidden; padding:0; text-decoration:none; color:#fff; background:#131820; border:1px solid var(--line); border-radius:10px; }
+.panel .driveCover img { display:block; width:auto; height:auto; max-width:100%; max-height:360px; object-fit:contain; }
+.driveCover>svg { margin:26px 0; color:var(--accent); }
+.driveCover span { display:flex; justify-content:center; align-items:center; gap:8px; padding:8px 12px; width:100%; font-size:14px; }
+.driveCover:hover span,.driveCover:focus-visible span { color:var(--accent); }

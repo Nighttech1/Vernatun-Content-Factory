@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { AssetUpload } from "./AssetUpload";
+import { DriveVideoCover } from "./DriveVideoCover";
 import { CardBrief } from "./CardBrief";
 import { MasterInspection } from "./MasterInspection";
 import { fieldsOf, JobResult } from "./JobResult";
@@ -130,7 +131,7 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
   const isReel = format.id === "custom-reels";
   const isGraphics = format.acceptsBackground === true;
   const isArticle = format.id === "site-articles" || format.id === "tg-articles";
-  const versionJobs = jobs.filter(job => job.status === "succeeded" && privateMediaUrl(job.playbackUrl) && (job.type === "reel_render" || job.type === "reel_revision"));
+  const versionJobs = jobs.filter(job => job.status === "succeeded" && (driveUrl(job.driveVideo?.driveUrl) || privateMediaUrl(job.playbackUrl)) && (job.type === "reel_render" || job.type === "reel_revision"));
   const released = jobs.find(job => job.id === card.approvedFinalJobId);
   const releasedHash = fieldsOf(released).masterSha256;
   const defaultMaster = versionJobs.find(job => releasedHash && fieldsOf(job).masterSha256 === releasedHash);
@@ -150,7 +151,12 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
   const delivery = fieldsOf(typeof sha === "string" ? jobs.find(job => job.type === "reel_delivery" &&
     job.status === "succeeded" && fieldsOf(job).masterSha256 === sha) : undefined);
   const receipt = delivery.delivery && typeof delivery.delivery === "object" && !Array.isArray(delivery.delivery) ? delivery.delivery as Record<string,unknown> : undefined;
-  const cloud = receipt?.downloadVerified === true && receipt.sha256 === sha && receipt.versionId === master?.id ? driveUrl(receipt.driveUrl) : undefined;
+  const cloud = receipt?.downloadVerified === true && receipt.sha256 === sha && receipt.cardId === card.id && receipt.versionId === master?.id ? driveUrl(receipt.driveUrl) : undefined;
+  const driveMaster = (finalApproved && cloud) || driveUrl(master?.driveVideo?.driveUrl);
+  const imports = card.uploads.filter(u => u.sourceDriveId);
+  const partialUploads = card.uploads.filter(u => !u.complete && !u.sourceDriveId);
+  const showImports = (role: Role) => imports.filter(item => item.role === role).map(item => <p role="status" key={item.id}>{item.driveStatus === "verification_failed" || item.driveStatus === "failed"
+        ? "Не удалось получить видео с Google Диска. Проверьте ссылку и доступ к файлу." : "Проверяем видео с Google Диска…"} · {item.sourceDriveId}</p>);
   const reviewAttestation = playbackAttestation.id === acceptedReview?.id ? playbackAttestation : {art: false, editor: false};
   const script = done("reel_script");
   const caption = delivery.caption || fieldsOf(jobs.find(job => job.id === card.approvedScriptJobId)).caption;
@@ -196,6 +202,7 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
     <Section id="references" name={isReel ? "Референсы" : "Творческое задание"}>
       <CardBrief brief={card.brief} links={card.links} busy={busy} onSave={patch => write("",patch,"PATCH")} />
       {uploads("reference")}
+      {showImports("reference")}
       {isReel && stages.has("reel_reference_analysis") && stageView(stages.get("reel_reference_analysis")!, false)}
     </Section>
     {isReel && <>
@@ -214,7 +221,8 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
     </>}
     {!isArticle && <Section id="sources" name={isReel ? "Исходники" : "Материалы"}>
       <p>После паузы или перезагрузки выберите тот же файл, чтобы продолжить с сохранённого места.</p>
-      {card.uploads.some(u => !u.complete) && <details><summary>Незавершённые загрузки</summary><ul>{card.uploads.filter(u => !u.complete).map(u => <li key={u.id}>{u.name} · {Math.floor(100*u.offset/u.size)}%</li>)}</ul></details>}
+      {showImports("footage")}
+      {partialUploads.length > 0 && <details><summary>Незавершённые загрузки</summary><ul>{partialUploads.map(u => <li key={u.id}>{u.name} · {Math.floor(100*u.offset/u.size)}%</li>)}</ul></details>}
       {isGraphics ? <><p>{format.id === "carousel-engine" ? "Загрузите семь принятых PNG-фонов по порядку слайдов. Перед следующим файлом дождитесь сохранения предыдущего." : "Загрузите подготовленный PNG с утверждённым текстом для фирменной сборки."}</p>{uploads("background")}</> :
         <div className={styles.sourceGrid}>{uploads("footage")}{uploads("voice")}{uploads("music")}</div>}
     </Section>}
@@ -232,8 +240,8 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
         <label>Версия мастера<select value={master.id} onChange={e => setVersion(e.target.value)}>{versionJobs.map(job =>
           <option key={job.id} value={job.id}>{when(job.createdAt)} · {job.id.slice(0,8)}</option>)}</select></label>
         <p className={styles.status}>{finalApproved ? "Утверждён владельцем" : passed ? "Готов к согласованию" : "Рабочая версия · ожидает приёмку"}</p>
-        <video data-testid="production-final-player" key={master.id} src={privateMediaUrl(master.playbackUrl)} controls playsInline preload="metadata" aria-label="Мастер Reels"/>
-        {finalApproved && privateMediaUrl(acceptedReview?.downloadUrl || master.downloadUrl) && <a data-testid="production-download" className={styles.download} href={privateMediaUrl(acceptedReview?.downloadUrl || master.downloadUrl)} download>Скачать оригинальный MP4</a>}
+        {driveMaster ? <DriveVideoCover href={driveMaster} cover={master.coverUrl} title={card.title} testId="production-drive-master"/> : <video data-testid="production-final-player" key={master.id} src={privateMediaUrl(master.playbackUrl)} controls playsInline preload="metadata" aria-label="Мастер Reels"/>}
+        {!driveMaster && finalApproved && privateMediaUrl(acceptedReview?.downloadUrl || master.downloadUrl) && <a data-testid="production-download" className={styles.download} href={privateMediaUrl(acceptedReview?.downloadUrl || master.downloadUrl)} download>Скачать оригинальный MP4</a>}
         <MasterInspection key={master.id} job={master} expectedHash={sha}/>
         {typeof caption === "string" && <p><strong>Подпись к публикации</strong><br/>{caption}</p>}
         {acceptedReview && stages.get("reel_art_review") && <><h4>Результат проверки этой версии</h4><JobResult job={acceptedReview} stage={stages.get("reel_art_review")!}/></>}
@@ -245,7 +253,6 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
         </fieldset>}
         {playbackConfirmed && <p className={styles.accepted}>Просмотр со звуком и редакторская приёмка подтверждены.</p>}
         {acceptedReview && isCurrent && passed && !finalApproved && <button className={styles.primary} data-testid="production-approve-final" disabled={busy} onClick={() => act(acceptedReview,"approveFinal")}>Утвердить финальную версию</button>}
-        {cloud && <a href={cloud} target="_blank" rel="noopener noreferrer">Открыть мастер в Google Drive</a>}
       </>}
       {show("reel_delivery")}
     </Section>}

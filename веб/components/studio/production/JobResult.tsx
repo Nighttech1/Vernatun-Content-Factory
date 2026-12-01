@@ -3,6 +3,7 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { driveUrl, privateMediaUrl, type Job, type Stage } from "./client";
+import { DriveVideoCover } from "./DriveVideoCover";
 import styles from "./production.module.css";
 
 export function fieldsOf(job?: Job): Record<string, unknown> {
@@ -56,6 +57,7 @@ export function JobResult({stage, job}: {stage: Stage; job: Job}) {
       const download = !(job.type.startsWith("reel_") && file.mimeType === "video/mp4") && privateMediaUrl(file.downloadUrl);
       const preview = privateMediaUrl(file.url);
       return <div className={styles.artifact} key={file.name}>
+        {file.driveVideo && !job.type.startsWith("reel_") && <DriveVideoCover href={file.driveVideo.driveUrl} cover={file.coverUrl} title={file.name}/>}
         {preview && file.mimeType === "image/png" && <Image src={preview} width={540} height={540} alt={file.name} unoptimized />}
         {preview && file.mimeType === "video/mp4" && !job.type.startsWith("reel_") && <video controls playsInline preload="metadata" src={preview} aria-label={file.name}/>}
         {download && <a href={download} download>Скачать {file.name}</a>}

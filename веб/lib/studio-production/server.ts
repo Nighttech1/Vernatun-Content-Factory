@@ -26,6 +26,18 @@ const upload = z.object({
   name: fileLabel, size: z.number().int().min(1).max(8 * 1024 ** 3), mime: z.enum(supported),
   role: z.enum(["reference", "footage", "voice", "music", "background"]), comment: note.default(""), rights: z.string().max(2000).optional(),
 }).strict();
+function sourceDriveId(raw: string) {
+  try {
+    const url = new URL(raw);
+    if (url.origin !== "https://drive.google.com" || url.username || url.password) return undefined;
+    const id = /^\/file\/d\/([A-Za-z0-9_-]+)(?:\/(?:view|preview))?\/?$/.exec(url.pathname)?.[1]
+      || (url.pathname === "/open" ? url.searchParams.get("id") : null);
+    if (id && /^[A-Za-z0-9_-]{1,160}$/.test(id)) return id;
+  } catch { /* A Drive file is identified by its canonical ID; arbitrary URLs never reach the worker. */ }
+}
+const driveInput = z.object({
+  requestId: z.string().uuid(), role: z.enum(["reference","footage"]), url: z.string().max(2000), comment: note.default(""),
+}).strict();
 const job = z.object({ type: z.string().regex(slug), notes: note.default(""), requestId: z.string().uuid() }).strict();
 const command = z.object({
   action: z.enum(["cancel", "retry", "approveScript", "approveFinal"]), requestId: z.string().uuid(), notes: note.default(""),
@@ -63,6 +75,8 @@ const messages: Record<string, string> = {
   offset_conflict: "Позиция загрузки изменилась. Продолжите с подтверждённого байта.", invalid_media: "Файл не распознан как поддерживаемое видео или аудио.",
   probe_unavailable: "ffprobe на сервере недоступен.", job_not_ready: "Сначала завершите предыдущий этап и согласование.",
   music_rights_required: "Укажите разрешение на использование музыки.",
+  invalid_drive_source: "Вставьте ссылку на видеофайл Google Диска. Папки не поддерживаются.",
+  drive_import_pending: "Дождитесь проверки видео с Google Диска.",
   engine_unavailable: "Для этого этапа монтажный движок ещё не подключён.", job_already_active: "У карточки уже есть активное задание.",
   master_not_approved: "Скачивание мастера откроется после утверждения проверенной версии.",
   not_found: "Запись не найдена.", id_conflict: "Этот идентификатор уже используется.", studio_unavailable: "Сервер Студии временно недоступен.",
@@ -161,6 +175,12 @@ async function dispatch(req: Request, p: string[]) {
     if (method === "PATCH") return json(await store("update", { cardId, fields: await body(req, card.partial()) }));
   }
   if (p[2] === "uploads" && p.length === 3 && method === "POST") return json(await store("upload", { cardId, ...await body(req, upload) }));
+  if (p[2] === "drive-assets" && p.length === 3 && method === "POST") {
+    const {url, ...input} = await body(req, driveInput);
+    const sourceId = sourceDriveId(url);
+    if (!sourceId) fail("invalid_drive_source",422);
+    return json(await store("importDrive",{cardId,...input,sourceDriveId:sourceId}));
+  }
   const id = p[3];
   if (p[2] === "uploads" && p.length === 4 && uuid.test(id)) {
     if (method === "GET") return json(await store("uploadStatus", { cardId, id }));
@@ -206,7 +226,7 @@ async function sendFile(req: Request, info: Record<string, unknown>) {
         return new Response(null, { status: 416, headers: { ...noStore, "Content-Range": "bytes */" + size } });
     }
     const mime = String(info.mime);
-    const inline = (/^(video|audio)\/[a-z0-9.+-]+$/.test(mime) || mime === "image/png") && !new URL(req.url).searchParams.has("download");
+    const inline = (/^(video|audio)\/[a-z0-9.+-]+$/.test(mime) || ["image/png","image/jpeg"].includes(mime)) && !new URL(req.url).searchParams.has("download");
     const encoded = encodeURIComponent(String(info.name)).replace(/['()*]/g, c => "%" + c.charCodeAt(0).toString(16));
     const headers: Record<string, string> = {
       ...noStore, "Content-Type": inline ? mime : "application/octet-stream", "Content-Length": String(end - start + 1),

@@ -12,7 +12,10 @@ import signal
 import tempfile
 import time
 
-from production import NAME, UUID, checked_file, disk_check, execute
+from drive_files import Drive, checked_receipt, file_name
+from production import NAME, UUID, checked_file, disk_check, execute, video_cover
+from legacy_video import migrate_master
+from runtime import sha256
 from runtime import Failure, MESSAGES, atomic_json, read_json, sync_dir
 
 
@@ -39,6 +42,8 @@ class Queue:
         self.root, self.scratch, self.runner = root, scratch, runner
         self.stopping = False
         self.clock = time.time
+        self.legacy_jobs = iter(())
+        self.next_legacy_scan = 0
         for name in ("queue", "running", "results", "failed", "cancel", "jobs"):
             (root / name).mkdir(exist_ok=True, parents=True)
             if (root / name).is_symlink():
@@ -61,12 +66,23 @@ class Queue:
             finally:
                 fcntl.flock(f, fcntl.LOCK_UN)
 
+    def clear_completed_transfer(self, uid):
+        pending = self.scratch / ("transfer-" + uid)
+        if pending.is_dir() and not pending.is_symlink():
+            # The committed receipt remains authoritative even if cleanup must be retried.
+            with contextlib.suppress(OSError):
+                shutil.rmtree(pending)
+
     def attempt(self, request):
         uid = request.stem
         if not UUID.fullmatch(uid):
             return False
         names = {k: self.root / k / request.name for k in ("running", "results", "failed", "cancel")}
+        pending = self.scratch / ("transfer-" + uid)
         if names["results"].exists() or names["failed"].exists():
+            if (names["results"].is_file() or
+                    (names["failed"].is_file() and read_json(names["failed"]).get("status") == "cancelled")):
+                self.clear_completed_transfer(uid)
             request.unlink(missing_ok=True)
             names["running"].unlink(missing_ok=True)
             names["cancel"].unlink(missing_ok=True)
@@ -95,34 +111,106 @@ class Queue:
             validate(job, uid)
             base.update(cardId=job["cardId"], type=job["type"])
             guard()
-            if attempt > 3:
+            transfer = job["type"] in ("drive_asset_archive", "drive_asset_import", "reel_delivery")
+            if attempt > 3 and not transfer and not pending.exists() and status.get("error", {}).get("code") != "drive_unavailable":
                 raise Failure("interrupted")
             progress("preparing", 5)
             with tempfile.TemporaryDirectory(prefix="attempt-", dir=self.scratch) as tmp:
                 work = Path(tmp)
-                result = self.runner(self.root, job, work, guard, progress)
+                if pending.is_dir() and not pending.is_symlink():
+                    result = read_json(checked_file(pending, "manifest.json"))
+                else:
+                    result = self.runner(self.root, job, work, guard, progress)
+                    self.checkpoint_videos(work, pending, result, guard)
                 guard()
-                artifacts = self.publish(uid, work / "output", result["artifacts"], guard)
+                if pending.is_dir():
+                    progress("drive", 96)
+                    artifacts = self.publish_videos(job, pending, result, guard)
+                else:
+                    artifacts = self.publish(uid, work / "output", result["artifacts"], guard)
                 # Terminal record is the commit marker; API never serves uncommitted bytes.
                 guard()
                 atomic_json(names["results"], {**base, "status": "succeeded", "finishedAt": now(),
                                               "result": result, "artifacts": artifacts})
+                self.clear_completed_transfer(uid)
         except Shutdown:
             raise
         except Exception as exc:
             code = exc.code if isinstance(exc, Failure) else "worker_error"
-            if code in ("model_unavailable", "timeout", "quota") and attempt < 3:
-                delay = (900 if code == "quota" else 30) * attempt
+            retry_drive = code == "drive_unavailable" or (
+                code in {"disk_space", "timeout"} and (pending.is_dir() or base["type"] in ("drive_asset_archive", "drive_asset_import")))
+            if retry_drive or (code in ("model_unavailable", "timeout", "quota") and attempt < 3):
+                delay = min(900, 30 * (2 ** min(attempt - 1, 5))) if retry_drive else (900 if code == "quota" else 30) * attempt
                 atomic_json(names["running"], {**base, "status": "retrying", "stage": "retry",
                                               "progress": 0, "attempt": attempt, "updatedAt": now(),
                                               "retryAfter": self.clock() + delay, "error": {"code": code, "message": MESSAGES[code]}})
                 return True
             state = code if code in ("cancelled", "waiting_material") else "failed"
             atomic_json(names["failed"], {**base, "status": state, "finishedAt": now(),
+                                         "retainedTransfer": pending.is_dir() and code != "cancelled",
                                          "error": {"code": code, "message": MESSAGES[code]}})
+            if code == "cancelled":
+                self.clear_completed_transfer(uid)
         for f in (names["running"], names["cancel"], request):
             f.unlink(missing_ok=True)
         return True
+
+    def checkpoint_videos(self, work, pending, result, guard):
+        descriptors = result["artifacts"]
+        video_names = [d["path"] for d in descriptors if d["path"].lower().endswith(".mp4")]
+        if not video_names:
+            return
+        names = [d["path"] for d in descriptors]
+        if len(set(names)) != len(names) or any(not NAME.fullmatch(name) for name in names):
+            raise Failure("invalid_result")
+        # Same private filesystem as the render. After a failed upload only retry transfer,
+        # without generating a new master, charging inference or making a full local copy.
+        with tempfile.TemporaryDirectory(prefix="attempt-handoff-", dir=self.scratch) as staging:
+            ready = Path(staging) / "ready"
+            output = ready / "output"
+            output.mkdir(mode=0o700, parents=True)
+            for i, name in enumerate(video_names):
+                cover = "cover.jpg" if i == 0 else f"cover-{i}.jpg"
+                if cover in names:
+                    raise Failure("invalid_result")
+                video_cover(work, checked_file(work / "output", name), work / "output" / cover, guard)
+                names.append(cover)
+            for name in names:
+                src = checked_file(work / "output", name)
+                with src.open("rb") as f:
+                    os.fsync(f.fileno())
+                os.rename(src, output / name)
+            atomic_json(ready / "manifest.json", result)
+            sync_dir(output)
+            sync_dir(ready)
+            ready.rename(pending)
+            sync_dir(self.scratch)
+
+    def publish_videos(self, job, pending, result, guard):
+        output = pending / "output"
+        records = []
+        local = []
+        drive = None
+        for d in result["artifacts"]:
+            name = d["path"]
+            if not name.lower().endswith(".mp4"):
+                local.append(d)
+                continue
+            source = checked_file(output, name)
+            digest = sha256(source)
+            if name == "master.mp4" and result["data"].get("masterSha256") != digest:
+                raise Failure("invalid_result")
+            if job["type"] == "reel_delivery":
+                receipt = checked_receipt(result["data"].get("delivery"), digest)
+                if receipt["bytes"] != source.stat().st_size:
+                    raise Failure("invalid_result")
+            else:
+                drive = drive or Drive.from_config(guard)
+                receipt = drive.put(source, file_name("render", job["jobId"], digest, "mp4"), digest)
+            cover = "cover.jpg" if not records else f"cover-{len(records)}.jpg"
+            records.append({"name": name, "mimeType": "video/mp4", "driveVideo": receipt, "coverName": cover})
+            local.append({"path": cover})
+        return records + self.publish(job["jobId"], output, local, guard)
 
     def publish(self, uid, source, descriptors, guard):
         directory = self.root / "jobs" / uid
@@ -157,6 +245,38 @@ class Queue:
             sync_dir(directory)
         return records
 
+    def migrate_idle(self):
+        uid = next(self.legacy_jobs, None)
+        if uid is None:
+            if self.clock() < self.next_legacy_scan:
+                return False
+            self.next_legacy_scan = self.clock() + 300
+            self.legacy_jobs = (p.parent.parent.name for p in (self.root / "jobs").glob("*/output/master.mp4"))
+            uid = next(self.legacy_jobs, None)
+        if not uid or not UUID.fullmatch(uid):
+            return False
+        deadline = time.monotonic() + int(os.environ.get("STUDIO_JOB_TIMEOUT", "3600"))
+        next_poll = 0
+        def guard():
+            nonlocal next_poll
+            if self.stopping:
+                raise Shutdown()
+            now = time.monotonic()
+            if now > deadline:
+                raise Failure("timeout")
+            if now >= next_poll:
+                if any((self.root / "queue").glob("*.json")):
+                    raise Failure("interrupted")
+                next_poll = now + 1
+            disk_check(self.scratch)
+            disk_check(self.root)
+        try:
+            migrate_master(self.root, self.scratch, uid, guard)
+        except (Failure, OSError, ValueError, KeyError):
+            # Keep the legacy original and try again on the next idle sweep.
+            return False
+        return True
+
     def serve(self, once=False):
         with self.lock() as acquired:
             if not acquired:
@@ -165,6 +285,10 @@ class Queue:
             for orphan in self.scratch.glob("attempt-*"):
                 if orphan.is_dir() and not orphan.is_symlink():
                     shutil.rmtree(orphan)
+            for orphan in self.scratch.glob("transfer-*"):
+                uid = orphan.name.removeprefix("transfer-")
+                if UUID.fullmatch(uid) and (self.root / "results" / (uid + ".json")).is_file():
+                    self.clear_completed_transfer(uid)
             while not self.stopping:
                 worked = False
                 for file in sorted((self.root / "queue").glob("*.json"), key=lambda p: p.name):
@@ -172,6 +296,8 @@ class Queue:
                         worked = True
                         if once:
                             return
+                if not worked:
+                    worked = self.migrate_idle()
                 if once:
                     return
                 if not worked:

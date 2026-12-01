@@ -77,6 +77,11 @@ class StudioMediaTest(unittest.TestCase):
         def fake_drive(args, timeout):
             if "lsjson" in args:
                 return json.dumps([{"ID": "driveid", "Name": n, "Size": len(b)} for n, b in objects.items()])
+            if "hashsum" in args:
+                import hashlib
+                self.assertIn("--download", args)
+                name = args[-1].split(":", 1)[1]
+                return hashlib.sha256(objects[name]).hexdigest() + "  " + name
             a, b = args[-2:]
             if isinstance(a, Path):
                 objects[b.split(":", 1)[1]] = a.read_bytes()

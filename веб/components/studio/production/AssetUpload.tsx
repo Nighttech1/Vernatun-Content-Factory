@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { fileSize, privateMediaUrl, productionRequest, ProductionError, errorText, type Role, type Asset } from "./client";
+import { DriveVideoCover } from "./DriveVideoCover";
 import styles from "./production.module.css";
 
 const roleLabels: Record<Role, string> = { background: "Подготовленный PNG-фон", reference: "Референс", footage: "Оригинальная съёмка", music: "Музыка", voice: "Голосовая дорожка" };
@@ -26,6 +27,8 @@ function remember(key: string, id?: string) {
 export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [comment, setComment] = useState("");
+  const [driveLink, setDriveLink] = useState("");
+  const driveRequest = useRef<{url:string; comment:string; id:string} | null>(null);
   const [rights, setRights] = useState("");
   const [working, setWorking] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
@@ -83,7 +86,8 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired 
       if (!mounted.current) return;
       remember(key);
       session.current = null;
-      setFile(null); setComment(""); setRights(""); setProgress(null); setMessage("Файл сохранён");
+      setFile(null); setComment(""); setRights(""); setProgress(null);
+      setMessage(file.type.startsWith("video/") ? "Видео получено. Проверяем копию на Google Диске." : "Файл сохранён");
       if (input.current) input.current.value = "";
     } catch (error) {
       if (!mounted.current) return;
@@ -95,12 +99,42 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired 
     }
   }
 
+  async function attachDrive() {
+    const url = driveLink.trim();
+    const text = comment.trim();
+    if (!url || working || controller.current) return;
+    const request = new AbortController();
+    controller.current = request;
+    setWorking(true); setMessage("");
+    if (driveRequest.current?.url !== url || driveRequest.current.comment !== text)
+      driveRequest.current = {url,comment:text,id:crypto.randomUUID()};
+    try {
+      await productionRequest(`/cards/${encodeURIComponent(cardId)}/drive-assets`, {method:"POST",signal:request.signal,
+        body:JSON.stringify({url,role,comment:text,requestId:driveRequest.current.id})},csrf);
+      await onComplete();
+      if (mounted.current) {
+        setDriveLink(""); setComment(""); setMessage("Видео добавлено в очередь проверки");
+        driveRequest.current = null;
+      }
+    } catch (error) {
+      if (mounted.current) {
+        if (error instanceof ProductionError && error.status === 401) onExpired();
+        else setMessage(errorText(error));
+      }
+    } finally { controller.current = null; if (mounted.current) setWorking(false); }
+  }
+
   return <div className={styles.upload}>
     <label>{roleLabels[role]}<input type="file" ref={input} data-testid={`production-upload-${role}`} disabled={working}
       accept={role === "background" ? "image/png,.png" : role === "voice" || role === "music" ? "audio/*,.wav,.m4a,.flac" : "video/*,audio/*,.mov,.mkv,.m4v,.wav"}
       onChange={e => { setFile(e.target.files?.[0] || null); setMessage(""); setProgress(null); }} /></label>
+    {(role === "footage" || role === "reference") && <div className={styles.actions}>
+      <label>Ссылка на видео с Google Диска<input type="url" data-testid={`production-drive-url-${role}`} disabled={working}
+        value={driveLink} onChange={e => setDriveLink(e.target.value)} placeholder="https://drive.google.com/file/d/…" /></label>
+      <button type="button" data-testid={`production-drive-add-${role}`} disabled={working || !driveLink.trim()} onClick={attachDrive}>Прикрепить видео</button>
+    </div>}
+    {(file || driveLink.trim()) && role === "reference" && <label>Комментарий к видео<input value={comment} onChange={e => setComment(e.target.value)} disabled={working || progress !== null} maxLength={2000}/></label>}
     {file && <>
-      {role === "reference" && <label>Комментарий к файлу<input value={comment} onChange={e => setComment(e.target.value)} disabled={working || progress !== null} maxLength={2000} /></label>}
       {role === "music" && <label>Права на музыку<input value={rights} onChange={e => setRights(e.target.value)} disabled={working || progress !== null} maxLength={2000} placeholder="Автор и лицензия или разрешение" required /></label>}
       <div className={styles.actions}><button type="button" disabled={working || !file.size || (role === "music" && !rights.trim())} onClick={upload} data-testid={`production-send-${role}`}>{progress === null ? "Загрузить оригинал" : "Продолжить загрузку"}</button>
         {working && <button type="button" onClick={() => controller.current?.abort()}>Приостановить</button>}
@@ -118,7 +152,11 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired 
           meta?.duration && `${meta.duration.toFixed(1)} с`, meta?.videoCodec, meta?.audioCodec].filter(Boolean).join(" · ")}</small>
         {asset.rights && <p>Права на музыку · {asset.rights}</p>}
         {asset.comment && <p>{asset.comment}</p>}
-        {url && (asset.mime.startsWith("video/") ? <video controls playsInline preload="metadata" src={url} aria-label={asset.name} /> :
+        {asset.driveVideo && <DriveVideoCover href={asset.driveVideo.driveUrl} cover={asset.coverUrl} title={asset.name} testId={`production-drive-source-${asset.id}`}/>}
+        {asset.driveStatus === "local_copy_changed" && <small role="alert">Локальная копия изменилась после проверки и оставлена для сверки.</small>}
+        {asset.driveStatus && !asset.driveVideo && <small role="status">{asset.driveStatus === "failed" || asset.driveStatus === "verification_failed"
+          ? "Не удалось подтвердить копию на Google Диске. Исходник сохранён." : "Ожидает сохранения на Google Диске"}</small>}
+        {!asset.driveVideo && url && (asset.mime.startsWith("video/") ? <video controls playsInline preload="metadata" src={url} aria-label={asset.name} /> :
           asset.mime.startsWith("audio/") ? <audio controls preload="metadata" src={url} aria-label={asset.name} /> :
             asset.mime === "image/png" && meta?.width && meta.height ? <Image src={url} width={meta.width} height={meta.height} alt={asset.name} unoptimized /> : null)}
         <details><summary>Контрольная сумма SHA-256</summary><code>{asset.sha256}</code></details>
