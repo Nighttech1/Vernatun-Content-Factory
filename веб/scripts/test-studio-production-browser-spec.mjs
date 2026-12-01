@@ -249,7 +249,9 @@ async function checkQueueAndMaster({ page, headers, base, cardId, source, storag
       return { id, digest, url: base + "/jobs/" + id + "/artifacts/master.mp4" };
     }
     const coverName = "cover.jpg";
-    execFileSync("ffmpeg", ["-v","error","-i","pipe:0","-frames:v","1","-threads","1",path.join(directory,coverName)], {input:bytes});
+    const fixture = path.join(path.dirname(storage), "stub-drive", "revision-" + id + ".mp4");
+    await writeFile(fixture, bytes);
+    execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-i", fixture, "-frames:v", "1", "-threads", "1", path.join(directory, coverName)]);
     const driveId = "fixture_master_" + id;
     const url = "https://drive.google.com/file/d/" + driveId + "/view";
     const receipt = { storage:"google-drive", driveId, driveUrl:url, fileName:`render-${id}-${digest}.mp4`, bytes:bytes.length, sha256:digest, downloadVerified:true };
