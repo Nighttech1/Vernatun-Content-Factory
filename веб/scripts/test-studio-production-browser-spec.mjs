@@ -5,7 +5,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { access, copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-const stages = ["reel_reference_analysis","reel_meme_search","reel_script","reel_storyboard","reel_transcription","reel_rough_cut","reel_motion","reel_render","reel_art_review","reel_revision","reel_delivery"];
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
 async function json(response, label) {
@@ -13,16 +12,17 @@ async function json(response, label) {
   return response.json();
 }
 
-async function revealTools(page) {
-  if (!await page.getByTestId("production-job-reel_script").isVisible()) {
-    await page.getByTestId("reel-production-tools").click();
-  }
+async function selectTab(page, name) {
+  const mode = page.getByRole("group",{name:"Режим монитора"}).getByRole("button",{name,exact:true});
+  await mode.waitFor();
+  if (await mode.getAttribute("aria-pressed") !== "true") await mode.click();
 }
-async function revealUploads(page) {
-  const sourceMode = page.getByRole("group",{name:"Режим монитора"}).getByRole("button",{name:"Исходник",exact:true});
-  if (await sourceMode.isVisible() && await sourceMode.getAttribute("aria-pressed") !== "true") await sourceMode.click();
+async function revealUploads(page, role = "Наша съёмка") {
+  await selectTab(page, "Исходник");
   const disclosure = page.getByTestId("reel-edit-uploads");
-  if (!await page.getByTestId("production-upload-footage").isVisible()) await disclosure.click();
+  if (!await disclosure.evaluate(summary => summary.parentElement.open)) await disclosure.click();
+  const tab = page.getByRole("button",{name:role,exact:true});
+  if (await tab.getAttribute("aria-pressed") !== "true") await tab.click();
 }
 async function cardFromUi(page, origin, title) {
   await page.getByTestId("production-card-title").fill(title);
@@ -140,7 +140,7 @@ async function verifyDriveCover(page, url, { touch = false } = {}) {
 }
 
 async function archiveOriginal({ page, cardBase, otherBase, storage, cardId, asset, source, visitor, headers }) {
-  await revealTools(page);
+  await revealUploads(page);
   const original = path.join(storage, "cards", cardId, "assets", asset.id, "original");
   const expected = sha256(await readFile(source));
   assert.equal(sha256(await readFile(original)), expected, "lost original before Drive verification");
@@ -188,7 +188,7 @@ async function archiveOriginal({ page, cardBase, otherBase, storage, cardId, ass
   assert.equal(await page.locator(`video[src*="${asset.id}"], video source[src*="${asset.id}"]`).count(), 0);
   await page.reload({waitUntil:"domcontentloaded"});
   assert.equal(new URL(page.url()).searchParams.get("edit"), cardId);
-  await revealTools(page);
+  await revealUploads(page);
   await verifyDriveCover(page, receipt.driveUrl);
   return receipt;
 }
@@ -241,27 +241,18 @@ async function checkQueueAndMaster({ page, headers, base, cardId, source, storag
     await rename(temp, path.join(resultFolder, file));
     await rm(path.join(storage, "queue", file));
   };
-  const clickJob = async type => {
-    const queued = page.waitForResponse(r => r.url() === jobsUrl && r.request().method() === "POST");
-    await page.getByTestId("production-job-" + type).click();
-    return (await json(await queued, "user job " + type)).id;
-  };
-  const entered = await clickJob("reel_script");
-  const stage = page.getByTestId("production-job-reel_script").locator("..");
-  const cancelling = page.waitForResponse(r => r.url() === jobsUrl + "/" + entered && r.request().method() === "POST");
-  await stage.getByRole("button", { name: "Остановить" }).click();
-  await json(await cancelling, "request cancellation");
+  const entered = await start("reel_script");
+  await json(await action(entered, "cancel"), "request cancellation");
   const cancel = JSON.parse(await readFile(path.join(storage, "cancel", entered + ".json"), "utf8"));
   assert.equal(cancel.jobId, entered);
   await end(entered, "reel_script", { state: "cancelled" });
-  const retryResponse = page.waitForResponse(r => r.url() === jobsUrl + "/" + entered && r.request().method() === "POST");
-  await stage.getByRole("button", { name: "Повторить" }).click();
-  const script = (await json(await retryResponse, "owner retry")).id;
+  const script = (await json(await action(entered,"retry"),"owner retry")).id;
   assert.notEqual(script, entered);
   const duplicateKey = { type: "reel_meme_search", requestId: randomUUID() };
   assert.equal((await form(jobsUrl, duplicateKey)).status(), 409);
   await end(script, "reel_script", { data: { title: "Контрольный сценарий", hook: "Белый хук", script: "Вопрос и ответ", participants: ["Двое"], props: [] } });
   assert.equal((await form(jobsUrl, { type: "reel_storyboard", requestId: randomUUID() })).status(), 409);
+  await selectTab(page,"Сценарий");
   await page.getByTestId("production-approve-script").click();
   await page.getByText("Согласование сохранено", { exact: true }).waitFor();
   const storyboard = await start("reel_storyboard");
@@ -299,7 +290,7 @@ async function checkQueueAndMaster({ page, headers, base, cardId, source, storag
   const originalBytes = await readFile(source);
   const initial = await master("reel_render", originalBytes);
   const movie = initial.url;
-  await page.getByTestId("production-final-player").waitFor();
+  await selectTab(page,"Результат");
   const program = page.getByTestId("reel-source-monitor");
   await program.locator("video").filter({visible:true}).waitFor();
   await page.waitForFunction(url => document.querySelector('[data-testid="reel-source-monitor"] video')?.currentSrc === url, movie);
@@ -428,19 +419,18 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     const second = await nameOpenReel(owner, origin, "Второй контрольный ролик");
     assert.notEqual(first.id,second.id);
     await owner.goto(origin + "/studio/custom-reels?edit=" + first.id);
-    await revealTools(owner);
+    const editDesk = owner.getByTestId("reel-edit-desk");
+    await editDesk.getByRole("region",{name:"Монтажный чат"}).waitFor();
+    assert.equal(await owner.getByRole("button",{name:"Управление производством",exact:true}).count(),0);
+    assert.equal(await owner.getByRole("navigation",{name:"Разделы карточки"}).count(),0);
     const cardBase = base + "/cards/" + first.id;
     const otherBase = base + "/cards/" + second.id;
     assert.equal((await owner.request.post(cardBase + "/jobs", { data: { type: "reel_script", requestId: randomUUID() }, headers: { Origin: origin } })).status(), 403);
     assert.equal((await visitor.request.get(cardBase)).status(), 401);
-    await owner.getByTestId("production-job-reel_script").waitFor();
-    for (const stage of stages) assert.equal(await owner.getByTestId("production-job-" + stage).count(), 1, "Missing stage: " + stage);
-    await owner.getByLabel("Творческое задание").fill("Контрольный ролик про клуб. Белый хук, финал непрерывный.");
-    await owner.getByRole("button", { name: "Добавить ссылку" }).click();
-    await owner.getByLabel("Ссылка на референс").fill("https://www.youtube.com/watch?v=local-qa");
-    await owner.getByLabel("Комментарий владельца").fill("Контрольный референс для проверки формы");
-    await owner.getByRole("button", { name: "Сохранить задание и ссылки" }).click();
-    await owner.getByText("Сохранено", { exact: true }).waitFor();
+    await json(await owner.request.patch(cardBase, {headers, data:{
+      brief:"Контрольный ролик про клуб. Белый хук, финал непрерывный.",
+      links:[{url:"https://www.youtube.com/watch?v=local-qa",comment:"Контрольный референс для проверки формы"}],
+    }}), "update creative brief");
     const edited = await json(await owner.request.get(cardBase), "saved creative brief");
     assert.equal(edited.links[0].comment, "Контрольный референс для проверки формы");
     assert.match(edited.brief, /финал непрерывный/);
@@ -460,6 +450,7 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     checks.privateDriveArchiveCoverClickAndRefresh = true;
     await checkQueueAndMaster({ page: owner, headers, base: cardBase, cardId: first.id, source: original, storage, visitor, assetId:asset.id });
     checks.workerContractLegacyGatesAndDeliveredDriveMaster = true;
+    await revealUploads(owner,"Музыка");
     await owner.getByTestId("production-upload-music").setInputFiles(music);
     assert(await owner.getByTestId("production-send-music").isDisabled());
     await owner.getByTestId("production-upload-music").locator("..").locator("..").getByRole("textbox").fill("Контрольный синус сгенерирован специально для теста");
@@ -478,7 +469,8 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     await visitor.getByTestId("production-signin").tap();
     await visitor.getByRole("region",{name:"Рилсы-прототипы"}).getByRole("button",{name:"Добавить рилс"}).waitFor();
     await visitor.goto(origin + "/studio/custom-reels?edit=" + first.id);
-    await revealTools(visitor);
+    await revealUploads(visitor);
+    assert.equal(await visitor.getByRole("button",{name:"Управление производством",exact:true}).count(),0);
     await visitor.locator("strong").and(visitor.getByText(path.basename(original), { exact: true })).waitFor();
     assert(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await verifyDriveCover(visitor, receipt.driveUrl, {touch: true});

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { motion, useReducedMotion } from "framer-motion";
 import { Pencil } from "lucide-react";
 import { ReelEditDesk } from "../reels/ReelEditDesk";
-import { AssetList, AssetUpload } from "./AssetUpload";
+import { AssetUpload } from "./AssetUpload";
 import { DriveVideoCover } from "./DriveVideoCover";
 import { CardBrief } from "./CardBrief";
 import { MasterInspection } from "./MasterInspection";
@@ -45,14 +45,11 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
   const [notes, setNotes] = useState("");
   const [rename, setRename] = useState<string | null>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [readError, setReadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
-  const [version, setVersion] = useState("");
   const [playbackAttestation, setPlaybackAttestation] = useState({id: "", art: false, editor: false});
-  const [scriptNotes, setScriptNotes] = useState("");
   const sequence = useRef(0);
   const alive = useRef(true);
   const lock = useRef(false);
@@ -138,40 +135,16 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
   const isGraphics = format.acceptsBackground === true;
   const isArticle = format.id === "site-articles" || format.id === "tg-articles";
   const versionJobs = jobs.filter(job => job.status === "succeeded" && (driveUrl(job.driveVideo?.driveUrl) || privateMediaUrl(job.playbackUrl)) && (job.type === "reel_render" || job.type === "reel_revision"));
-  const released = jobs.find(job => job.id === card.approvedFinalJobId);
-  const releasedHash = fieldsOf(released).masterSha256;
-  const defaultMaster = versionJobs.find(job => releasedHash && fieldsOf(job).masterSha256 === releasedHash);
-  const master = versionJobs.find(job => job.id === version) || defaultMaster || versionJobs[0];
-  const sha = fieldsOf(master).masterSha256;
-  const acceptedReview = typeof sha === "string" && master ? jobs.find(job => job.type === "reel_art_review" &&
-    job.status === "succeeded" && fieldsOf(job).renderJobId === master.id && fieldsOf(job).masterSha256 === sha) : undefined;
-  const reviewFields = fieldsOf(acceptedReview);
-  const noFindings = Array.isArray(reviewFields.findings) && reviewFields.findings.length === 0;
-  const canConfirm = reviewFields.requiresPlayback === true && noFindings &&
-    reviewFields.modelArtVerdict === "ACCEPT" && reviewFields.modelEditorVerdict === "ACCEPT";
-  const playbackConfirmed = acceptedReview && "playbackConfirmed" in acceptedReview && acceptedReview.playbackConfirmed === true;
-  const isCurrent = master?.id === versionJobs[0]?.id && acceptedReview?.id === latest("reel_art_review")?.id;
-  const passed = noFindings && (reviewFields.requiresPlayback === true ? !!playbackConfirmed :
-    reviewFields.artVerdict === "ACCEPT" && reviewFields.editorVerdict === "ACCEPT");
-  const finalApproved = !!acceptedReview && acceptedReview.id === card.approvedFinalJobId;
-  const delivery = fieldsOf(typeof sha === "string" ? jobs.find(job => job.type === "reel_delivery" &&
-    job.status === "succeeded" && fieldsOf(job).masterSha256 === sha) : undefined);
-  const receipt = delivery.delivery && typeof delivery.delivery === "object" && !Array.isArray(delivery.delivery) ? delivery.delivery as Record<string,unknown> : undefined;
-  const cloud = receipt?.downloadVerified === true && receipt.sha256 === sha && receipt.cardId === card.id && receipt.versionId === master?.id ? driveUrl(receipt.driveUrl) : undefined;
-  const driveMaster = (finalApproved && cloud) || driveUrl(master?.driveVideo?.driveUrl);
   const imports = card.uploads.filter(u => u.sourceDriveId);
   const partialUploads = card.uploads.filter(u => !u.complete && !u.sourceDriveId);
   const showImports = (role: Role) => imports.filter(item => item.role === role).map(item => <p role="status" key={item.id}>{item.driveStatus === "verification_failed" || item.driveStatus === "failed"
         ? "Не удалось получить видео с Google Диска. Проверьте ссылку и доступ к файлу." : "Проверяем видео с Google Диска…"} · {item.sourceDriveId}</p>);
-  const reviewAttestation = playbackAttestation.id === acceptedReview?.id ? playbackAttestation : {art: false, editor: false};
-  const script = done("reel_script");
-  const caption = delivery.caption || fieldsOf(jobs.find(job => job.id === card.approvedScriptJobId)).caption;
   const anyActive = jobs.some(job => job.type !== "full" && activeJob(job));
   const currentFull = jobs.find(job => job.type === "full" && (activeJob(job) || job.status === "waiting_approval"));
   const hasFull = !!currentFull;
   const waitingForReview = currentFull?.status === "waiting_approval" && currentFull.stage === "reel_art_review";
 
-  function stageView(stage: Stage, showResult = true) {
+  function stageView(stage: Stage) {
     const job = latest(stage.id);
     const result = done(stage.id);
     const isReview = stage.id.includes("review");
@@ -196,11 +169,58 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
       </div>
       {planningOnly ? <small id={`reason-${stage.id}`}>{stage.availabilityNote || "Монтажный движок для этого этапа ещё не подключён."}</small> : stage.engine && <small>{stage.engine}</small>}
       {!planningOnly && unmet.length > 0 && <small>Сначала завершите этапы: {unmetLabels.join(", ")}.</small>}
-      {result && showResult && <JobResult job={result} stage={stage}/>}
+      {result && <JobResult job={result} stage={stage}/>}
     </div>;
   }
-  const show = (id: string) => {const stage = stages.get(id); return stage && stageView(stage);};
-  const targets = isReel ? [["edit","Монтажная"],["references","Референсы"],["analysis","Анализ"],["script","Сценарий"],["sources","Исходники"],["assembly","Сборка"],["final","Готовый ролик"]] : [["references","Задание"],...(!isArticle ? [["sources","Материалы"]] : []),["stages","Этапы"]];
+  const resultActions = (master: Job) => {
+    const sha = fieldsOf(master).masterSha256;
+    const acceptedReview = typeof sha === "string" ? jobs.find(job => job.type === "reel_art_review" &&
+      job.status === "succeeded" && fieldsOf(job).renderJobId === master.id && fieldsOf(job).masterSha256 === sha) : undefined;
+    const reviewFields = fieldsOf(acceptedReview);
+    const noFindings = Array.isArray(reviewFields.findings) && reviewFields.findings.length === 0;
+    const canConfirm = reviewFields.requiresPlayback === true && noFindings &&
+      reviewFields.modelArtVerdict === "ACCEPT" && reviewFields.modelEditorVerdict === "ACCEPT";
+    const playbackConfirmed = acceptedReview && "playbackConfirmed" in acceptedReview && acceptedReview.playbackConfirmed === true;
+    const isCurrent = master.id === versionJobs[0]?.id && acceptedReview?.id === latest("reel_art_review")?.id;
+    const passed = noFindings && (reviewFields.requiresPlayback === true ? !!playbackConfirmed :
+      reviewFields.artVerdict === "ACCEPT" && reviewFields.editorVerdict === "ACCEPT");
+    const finalApproved = !!acceptedReview && acceptedReview.id === card.approvedFinalJobId;
+    const delivery = fieldsOf(typeof sha === "string" ? jobs.find(job => job.type === "reel_delivery" &&
+      job.status === "succeeded" && fieldsOf(job).masterSha256 === sha) : undefined);
+    const receipt = delivery.delivery && typeof delivery.delivery === "object" && !Array.isArray(delivery.delivery) ? delivery.delivery as Record<string,unknown> : undefined;
+    const cloud = receipt?.downloadVerified === true && receipt.sha256 === sha && receipt.cardId === card.id && receipt.versionId === master?.id ? driveUrl(receipt.driveUrl) : undefined;
+    const driveMaster = (finalApproved && cloud) || driveUrl(master?.driveVideo?.driveUrl);
+    const reviewAttestation = playbackAttestation.id === acceptedReview?.id ? playbackAttestation : {art: false, editor: false};
+    const caption = delivery.caption || fieldsOf(jobs.find(job => job.id === card.approvedScriptJobId)).caption;
+    return <>
+        <p className={styles.status}>{finalApproved ? "Утверждён владельцем" : passed ? "Готов к согласованию" : "Рабочая версия · ожидает приёмку"}</p>
+        {driveMaster ? <DriveVideoCover href={driveMaster} cover={master.coverUrl} title={card.title} testId="production-drive-master"/> : null}
+        {!driveMaster && finalApproved && privateMediaUrl(acceptedReview?.downloadUrl || master.downloadUrl) && <a data-testid="production-download" className={styles.download} href={privateMediaUrl(acceptedReview?.downloadUrl || master.downloadUrl)} download>Скачать оригинальный MP4</a>}
+        <MasterInspection key={master.id} job={master} expectedHash={sha}/>
+        {typeof caption === "string" && <p><strong>Подпись к публикации</strong><br/>{caption}</p>}
+        {acceptedReview && stages.get("reel_art_review") && <><h4>Результат проверки этой версии</h4><JobResult job={acceptedReview} stage={stages.get("reel_art_review")!}/></>}
+        {acceptedReview && isCurrent && canConfirm && !playbackConfirmed && <fieldset className={styles.attest}>
+          <legend>Приёмка воспроизведения</legend>
+          <label><input type="checkbox" checked={reviewAttestation.art} onChange={e => setPlaybackAttestation({...reviewAttestation, id: acceptedReview.id, art: e.target.checked})}/>Я просмотрел(а) эту версию целиком со звуком и принимаю монтаж, движение и звук.</label>
+          <label><input type="checkbox" checked={reviewAttestation.editor} onChange={e => setPlaybackAttestation({...reviewAttestation, id: acceptedReview.id, editor: e.target.checked})}/>Я проверил(а) текст, содержание и соответствие замечаниям как редактор.</label>
+          <button disabled={busy || !reviewAttestation.art || !reviewAttestation.editor} data-testid="production-confirm-playback" onClick={() => write(`/jobs/${acceptedReview.id}`, {action:"confirmPlayback", renderJobId:master.id, masterSha256:sha, artAccepted:true, editorAccepted:true})}>Подтвердить просмотр и приёмку</button>
+        </fieldset>}
+        {playbackConfirmed && <p className={styles.accepted}>Просмотр со звуком и редакторская приёмка подтверждены.</p>}
+        {acceptedReview && isCurrent && passed && !finalApproved && <button className={styles.primary} data-testid="production-approve-final" disabled={busy} onClick={() => act(acceptedReview,"approveFinal")}>Утвердить финальную версию</button>}
+      {finalApproved && !cloud && !anyActive && <button type="button" disabled={busy} onClick={() => start("reel_delivery")}>Передать утверждённый ролик</button>}
+    </>;
+  };
+  const scriptApprovals = ["reel_script", "reel_storyboard"].map(type => {
+    const job = latest(type);
+    if (!job || job.status !== "succeeded" || approved(job)) return null;
+    const stage = stages.get(type);
+    return <div key={job.id}>
+      {stage && <JobResult job={job} stage={stage}/>}
+      <button type="button" disabled={busy} data-testid={type === "reel_script" ? "production-approve-script" : "production-approve-reel_storyboard"}
+        onClick={() => act(job, "approveScript")}>{type === "reel_script" ? "Согласовать сценарий" : "Согласовать раскадровку"}</button>
+    </div>;
+  });
+  const targets = [["references","Задание"],...(!isArticle ? [["sources","Материалы"]] : []),["stages","Этапы"]];
   return <motion.article className={styles.card} initial={reduceMotion ? false : {y: 4}} animate={{y: 0}} transition={{duration: reduceMotion ? 0 : .18}}>
     {isReel && rename !== null ? <form className={styles.titleForm} onSubmit={async event => {
       event.preventDefault();
@@ -224,66 +244,28 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
     {readError && <p className={styles.error} role="alert">{readError} {retryRead}</p>}
     {actionError && <p className={styles.error} role="alert">{actionError}</p>}
     <span role="status" className={styles.notice}>{notice}</span>
-    {isReel && <button type="button" className={styles.toolsToggle} data-testid="reel-production-tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}>Управление производством</button>}
-    {(!isReel || toolsOpen) && <div className={styles.tools}>
+    {!isReel && <div>
     <nav className={styles.navigation} aria-label="Разделы карточки">{targets.map(([anchor,label]) => <a href={`#${anchor}`} key={anchor}>{label}</a>)}<a href="#history">История</a></nav>
-    <Section id="references" name={isReel ? "Референсы" : "Творческое задание"}>
-      <CardBrief tags={isReel ? card.tags || [] : undefined} brief={card.brief} links={card.links} busy={busy} onSave={patch => write("",patch,"PATCH")} />
-      {isReel ? <AssetList role="reference" assets={card.assets}/> : uploads("reference")}
+    <Section id="references" name="Творческое задание">
+      <CardBrief brief={card.brief} links={card.links} busy={busy} onSave={patch => write("",patch,"PATCH")} />
+      {uploads("reference")}
       {showImports("reference")}
-      {isReel && stages.has("reel_reference_analysis") && stageView(stages.get("reel_reference_analysis")!, false)}
     </Section>
-    {isReel && <>
-      <Section id="analysis" name="Анализ">
-        {done("reel_reference_analysis") && stages.has("reel_reference_analysis") ?
-          <JobResult job={done("reel_reference_analysis")!} stage={stages.get("reel_reference_analysis")!}/> :
-          <p>Добавьте референс и запустите его разбор. Если площадка ограничивает доступ по ссылке, загрузите файл.</p>}
-        {show("reel_meme_search")}
-      </Section>
-      <Section id="script" name="Сценарий">
-        {show("reel_script")}{show("reel_storyboard")}
-        {script && <div className={styles.brief}><label>Замечания к сценарию<textarea value={scriptNotes} onChange={e => setScriptNotes(e.target.value)} rows={2} maxLength={12000}/></label>
-          <button type="button" disabled={busy || anyActive || !scriptNotes.trim()} onClick={() => start("reel_script", scriptNotes)}>Вернуть сценарий на доработку</button>
-        </div>}
-      </Section>
-    </>}
-    {!isArticle && <Section id="sources" name={isReel ? "Исходники" : "Материалы"}>
+    {!isArticle && <Section id="sources" name="Материалы">
       <p>После паузы или перезагрузки выберите тот же файл, чтобы продолжить с сохранённого места.</p>
       {showImports("footage")}
       {partialUploads.length > 0 && <details><summary>Незавершённые загрузки</summary><ul>{partialUploads.map(u => <li key={u.id}>{u.name} · {Math.floor(100*u.offset/u.size)}%</li>)}</ul></details>}
       {isGraphics ? <><p>{format.id === "carousel-engine" ? "Загрузите семь принятых PNG-фонов по порядку слайдов. Перед следующим файлом дождитесь сохранения предыдущего." : "Загрузите подготовленный PNG с утверждённым текстом для фирменной сборки."}</p>{uploads("background")}</> :
-        <div className={styles.sourceGrid}>{isReel ? <AssetList role="footage" assets={card.assets}/> : uploads("footage")}{uploads("voice")}{uploads("music")}</div>}
+        <div className={styles.sourceGrid}>{uploads("footage")}{uploads("voice")}{uploads("music")}</div>}
     </Section>}
-    <Section id={isReel ? "assembly" : "stages"} name={isReel ? "Монтаж" : "Этапы производства"}>
-      <label>Пожелания и замечания владельца<textarea id={isReel ? "reel-assembly-notes" : undefined} rows={3} value={notes} maxLength={12000} onChange={e => setNotes(e.target.value)} placeholder="Что изменить? Для правки укажите таймкод и желаемый результат."/></label>
+    <Section id="stages" name="Этапы производства">
+      <label>Пожелания и замечания владельца<textarea rows={3} value={notes} maxLength={12000} onChange={e => setNotes(e.target.value)} placeholder="Что изменить? Для правки укажите таймкод и желаемый результат."/></label>
       {format.fullMode && <div className={styles.actions}><button className={styles.primary} data-testid="production-job-full" disabled={busy || hasFull || anyActive} onClick={() => start("full")}>Полное производство</button>
         {latest("full") && <JobState job={latest("full")!}/>}
         {hasFull && <button disabled={busy} onClick={() => act(latest("full")!, "cancel")}>Остановить производство</button>}
       </div>}
-      {isReel ? ["reel_transcription","reel_rough_cut","reel_motion","reel_render","reel_art_review","reel_revision"].map(type => show(type)) : format.stages.map(stage => stageView(stage))}
+      {format.stages.map(stage => stageView(stage))}
     </Section>
-    {isReel && <Section id="final" name="Готовый ролик">
-      {!master && <p>Мастер появится здесь после успешного рендера.</p>}
-      {master && <>
-        <label>Версия мастера<select value={master.id} onChange={e => setVersion(e.target.value)}>{versionJobs.map(job =>
-          <option key={job.id} value={job.id}>{when(job.createdAt)} · {job.id.slice(0,8)}</option>)}</select></label>
-        <p className={styles.status}>{finalApproved ? "Утверждён владельцем" : passed ? "Готов к согласованию" : "Рабочая версия · ожидает приёмку"}</p>
-        {driveMaster ? <DriveVideoCover href={driveMaster} cover={master.coverUrl} title={card.title} testId="production-drive-master"/> : <video data-testid="production-final-player" key={master.id} src={privateMediaUrl(master.playbackUrl)} controls playsInline preload="metadata" aria-label="Мастер Reels"/>}
-        {!driveMaster && finalApproved && privateMediaUrl(acceptedReview?.downloadUrl || master.downloadUrl) && <a data-testid="production-download" className={styles.download} href={privateMediaUrl(acceptedReview?.downloadUrl || master.downloadUrl)} download>Скачать оригинальный MP4</a>}
-        <MasterInspection key={master.id} job={master} expectedHash={sha}/>
-        {typeof caption === "string" && <p><strong>Подпись к публикации</strong><br/>{caption}</p>}
-        {acceptedReview && stages.get("reel_art_review") && <><h4>Результат проверки этой версии</h4><JobResult job={acceptedReview} stage={stages.get("reel_art_review")!}/></>}
-        {acceptedReview && isCurrent && canConfirm && !playbackConfirmed && <fieldset className={styles.attest}>
-          <legend>Приёмка воспроизведения</legend>
-          <label><input type="checkbox" checked={reviewAttestation.art} onChange={e => setPlaybackAttestation({...reviewAttestation, id: acceptedReview.id, art: e.target.checked})}/>Я просмотрел(а) эту версию целиком со звуком и принимаю монтаж, движение и звук.</label>
-          <label><input type="checkbox" checked={reviewAttestation.editor} onChange={e => setPlaybackAttestation({...reviewAttestation, id: acceptedReview.id, editor: e.target.checked})}/>Я проверил(а) текст, содержание и соответствие замечаниям как редактор.</label>
-          <button disabled={busy || !reviewAttestation.art || !reviewAttestation.editor} data-testid="production-confirm-playback" onClick={() => write(`/jobs/${acceptedReview.id}`, {action:"confirmPlayback", renderJobId:master.id, masterSha256:sha, artAccepted:true, editorAccepted:true})}>Подтвердить просмотр и приёмку</button>
-        </fieldset>}
-        {playbackConfirmed && <p className={styles.accepted}>Просмотр со звуком и редакторская приёмка подтверждены.</p>}
-        {acceptedReview && isCurrent && passed && !finalApproved && <button className={styles.primary} data-testid="production-approve-final" disabled={busy} onClick={() => act(acceptedReview,"approveFinal")}>Утвердить финальную версию</button>}
-      </>}
-      {show("reel_delivery")}
-    </Section>}
     <Section id="history" name="История версий и заданий">
       <ol className={styles.history} data-testid="production-version-history">{jobs.map(job => <li key={job.id}><details>
         <summary><span>{stages.get(job.type)?.label || (job.type === "full" ? "Полное производство" : job.type)}</span><time dateTime={job.createdAt}>{when(job.createdAt)}</time><span>{statusLabel[job.status] || job.status}</span></summary>
@@ -294,6 +276,7 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
     </Section>
     </div>}
     {isReel && <ReelEditDesk key={card.id} card={card} csrf={csrf} refresh={refresh} onExpired={onExpired}
+      scriptApprovals={scriptApprovals.some(Boolean) ? scriptApprovals : null} resultActions={resultActions}
       onBuild={async (instructions,baseJobId) => {
         const type = versionJobs.length ? "reel_revision" : "full";
         const ok = await write("/jobs", {type, notes:instructions.trim(), ...(type === "reel_revision" && baseJobId ? {baseJobId} : {})});

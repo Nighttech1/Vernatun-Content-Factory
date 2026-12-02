@@ -1,17 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Film, Paperclip } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { AssetUpload } from "../production/AssetUpload";
-import { driveUrl, errorText, privateMediaUrl, productionRequest, type Card } from "../production/client";
+import { driveUrl, errorText, privateMediaUrl, productionRequest, type Card, type Job } from "../production/client";
 import { ShootPlanEditor } from "./ShootPlanEditor";
 import { ReferenceChat } from "./ReferenceChat";
 import { embedUrl } from "./embed";
 import { SourceMonitor, type MonitorSource } from "./SourceMonitor";
 import styles from "./edit-desk.module.css";
 
-type Props = {card: Card; csrf: string; onExpired: () => void; refresh: () => Promise<void>; onBuild: (notes: string, baseJobId?:string) => Promise<boolean>; building:boolean; hasMaster:boolean};
+type Props = {card: Card; csrf: string; onExpired: () => void; refresh: () => Promise<void>; onBuild: (notes: string, baseJobId?:string) => Promise<boolean>; building:boolean; hasMaster:boolean; scriptApprovals:ReactNode; resultActions:(master:Job) => ReactNode};
 type PrototypeChoice = {id: string; title: string; url: string};
 type WorkingFile = {file: File; url: string; assetId?: string};
 const outputLabels: Record<string,string> = {
@@ -19,7 +19,7 @@ const outputLabels: Record<string,string> = {
 };
 const outputDate = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
 
-export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building, hasMaster}: Props) {
+export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building, hasMaster, scriptApprovals, resultActions}: Props) {
   const [references, setReferences] = useState<PrototypeChoice[]>([]);
   const [listError, setListError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -33,7 +33,7 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building,
   const onReplyReady = useCallback((id: string) => { setLatestReply(id); void refresh(); }, [refresh]);
   const [buildNotes, setBuildNotes] = useState("");
   const watchingSource = useRef(openedForAnalysis);
-  const [uploadRole, setUploadRole] = useState<"footage" | "reference">("footage");
+  const [uploadRole, setUploadRole] = useState<"footage" | "reference" | "voice" | "music">("footage");
   const [local, setLocal] = useState<WorkingFile | null>(null);
   const positions = useRef(new Map<string, number>());
   const [view, setView] = useState<"both" | "chat" | "video">("both");
@@ -152,9 +152,11 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building,
       <div className={styles.switches} aria-label="Тип файла">
         <button type="button" aria-pressed={uploadRole === "footage"} onClick={() => setUploadRole("footage")}>Наша съёмка</button>
         <button type="button" aria-pressed={uploadRole === "reference"} onClick={() => setUploadRole("reference")}>Референс</button>
+        <button type="button" aria-pressed={uploadRole === "voice"} onClick={() => setUploadRole("voice")}>Голос</button>
+        <button type="button" aria-pressed={uploadRole === "music"} onClick={() => setUploadRole("music")}>Музыка</button>
       </div>
-      {(["footage", "reference"] as const).map(role => <div key={role} hidden={uploadRole !== role}>
-        <AssetUpload role={role} cardId={card.id} csrf={csrf} assets={card.assets} onComplete={refresh} onExpired={onExpired} hideAssets onSelectFile={preview}
+      {(["footage", "reference", "voice", "music"] as const).map(role => <div key={role} hidden={uploadRole !== role}>
+        <AssetUpload role={role} cardId={card.id} csrf={csrf} assets={card.assets} onComplete={refresh} onExpired={onExpired} onSelectFile={role === "footage" || role === "reference" ? preview : undefined}
           onUploaded={(file,id) => setLocal(current => current?.file === file ? {...current, assetId:id} : current)}/>
       </div>)}
     </div>
@@ -180,7 +182,7 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building,
           <button type="button" aria-pressed={!scriptOpen && mode === "result"} onClick={() => switchMonitor("result")}>Результат</button>
         </div>
         <div hidden={scriptOpen || mode !== "source"}>{attachments}</div>
-        <div hidden={!scriptOpen}><ShootPlanEditor cardId={card.id} csrf={csrf} visible={scriptOpen} revisionKey={latestReply + (scriptStage?.id || "")}/></div>
+        <div hidden={!scriptOpen}><ShootPlanEditor cardId={card.id} csrf={csrf} visible={scriptOpen} revisionKey={latestReply + (scriptStage?.id || "")}/>{scriptOpen && scriptApprovals}</div>
         <div className={styles.mediaPane} hidden={scriptOpen}>
         {mode === "source" && !!inserts.length && <section className={styles.inserts} aria-label="Вставки ИИ" data-testid="reel-inserts">
           <h3>Вставки ИИ</h3>
@@ -199,6 +201,8 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building,
           {selectedInsert.sourceUrl?.startsWith("https://") ? <a href={selectedInsert.sourceUrl} target="_blank" rel="noreferrer">{selectedInsert.provider}</a> : selectedInsert.provider}
           {" · "}{selectedInsert.license}
         </small>}
+        {mode === "result" && scriptApprovals && <button type="button" onClick={() => setScriptOpen(true)}>Перейти к согласованию сценария</button>}
+        {mode === "result" && selectedMaster && resultActions(selectedMaster)}
         {mode === "result" && <form className={styles.build} onSubmit={async e => {
           e.preventDefault(); if (!building && (!hasMaster || buildNotes.trim()) && await onBuild(buildNotes,selectedMaster?.id)) setBuildNotes("");
         }}>

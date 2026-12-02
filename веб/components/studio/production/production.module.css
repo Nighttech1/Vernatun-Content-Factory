@@ -86,8 +86,6 @@
 .reelShell .card {margin-top:0;gap:8px;}
 .reelShell .library {border-top:0;padding-block:12px;}
 .reelShell .library form {max-width:550px;}
-.reelShell .toolsToggle {justify-self:start;}
-.reelShell .tools {display:grid;gap:12px;}
 .titleForm,.titleRow {display:flex;gap:8px;align-items:center;min-width:0;}
 .titleRow h2 {min-width:0;overflow-wrap:anywhere;}
 .titleRow button {flex:none;}
