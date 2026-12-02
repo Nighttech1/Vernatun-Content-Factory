@@ -151,31 +151,38 @@ def main(stage):
             prune(WORKER / "releases" / version, stage / (version + ".tgz"), git=True)
 
 
-def reclaim_archived_web():
-    # These two retired builds predate both the live app and its immediate rollback.
-    current = WEB / "releases" / "0264cd277a7f7048e212c63168a6ec377b04b9c1"
-    rollback = WEB / "releases" / "4acfd3a5021ca44a12d5e54f744a323ff464f5b0"
-    retired = ("9d6f4adc6e0b2722dd91656c6b0a45a31aa0690f", "53c53f71ca01a895468178ec2e0e30db0724f066")
+def reclaim_archived_web(current, rollback, archive_digest):
+    """Reclaim at most the verified web build superseded by our rollback release."""
+    if any(not re.fullmatch(r"[0-9a-f]{40}", value) for value in (current, rollback)) or current == rollback:
+        raise RuntimeError("expected distinct current and rollback release hashes")
+    if not re.fullmatch(r"[0-9a-f]{64}", archive_digest):
+        raise RuntimeError("expected audited archive checksum")
     with open("/run/lock/vernatun-studio-install.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        versions = (current.name, rollback.name, rollback.name)
+        versions = (current, rollback, rollback)
         require_live_versions(*versions)
-        for version in retired:
-            root = WEB / "releases" / version
-            if not root.exists() or shutil.disk_usage(WEB).free >= 7120000000:
-                continue
-            for record in sorted((WEB / "backups").glob("*/old-current")):
-                if record.resolve(strict=True) != record or not re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{40}", record.parent.name):
-                    continue
-                if record.read_text().strip() == str(root):
-                    prune(root, record.parent / "previous-release.tar.gz", git=False, versions=versions)
-                    if not root.exists():
-                        break
+        if shutil.disk_usage(WEB).free < 7120000000:
+            records = sorted((WEB / "backups").glob("*-" + rollback + "/old-current"))
+            if len(records) != 1:
+                raise RuntimeError("missing or ambiguous predecessor backup")
+            record = records[0]
+            if record.resolve(strict=True) != record or not re.fullmatch(r"\d{8}T\d{6}Z-" + rollback, record.parent.name):
+                raise RuntimeError("unexpected rollback backup location")
+            root = Path(record.read_text().strip())
+            if root.parent != WEB / "releases" or not re.fullmatch(r"[0-9a-f]{40}", root.name) or root.name in versions:
+                raise RuntimeError("unexpected retired release")
+            archive = record.parent / "previous-release.tar.gz"
+            if archive.resolve(strict=True) != archive or not archive.is_file():
+                raise RuntimeError("unexpected release archive")
+            with archive.open("rb") as src:
+                if digest(src).hex() != archive_digest:
+                    raise RuntimeError("audited archive checksum changed")
+            prune(root, archive, git=False, versions=versions)
         print("CF_AVAILABLE_BYTES", shutil.disk_usage(WEB).free, flush=True)
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--archived-web"]:
-        reclaim_archived_web()
+    if sys.argv[1:2] == ["--archived-web"]:
+        reclaim_archived_web(*sys.argv[2:])
     else:
         main(Path(sys.argv[1]))
