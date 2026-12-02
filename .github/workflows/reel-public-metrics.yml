@@ -55,4 +55,4 @@ jobs:
           python3 -B shared/studio-worker/prototype_public.py --selected-file "$d/edition.json" > "$d/public-metrics.json"
           jq -e '(.version == 1) and (.cards | type == "array" and length > 0 and length <= 200)' "$d/public-metrics.json" > /dev/null
           studio_ssh \
-            'runuser -u vernatun-worker -- sh -eu -c '\''umask 027; cd /var/lib/vernatun-content/scout; tmp=$(mktemp .metrics.XXXXXXXX); trap "rm -f -- $tmp" EXIT; cat > "$tmp"; mv -Tf "$tmp" public-metrics.json'\''' < "$d/public-metrics.json"
+            'runuser -u vernatun-worker -- sh -eu -c '\''umask 027; cd /var/lib/vernatun-content/scout; tmp=$(mktemp .metrics.XXXXXXXX); trap "rm -f -- $tmp" EXIT; cat > "$tmp"; chmod 0640 "$tmp"; mv -Tf "$tmp" public-metrics.json'\''' < "$d/public-metrics.json"
