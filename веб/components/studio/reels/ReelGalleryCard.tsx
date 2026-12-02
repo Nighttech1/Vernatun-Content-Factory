@@ -17,7 +17,8 @@ type Props = {
   title: string;
   description?: string | null;
   cover?: string | null;
-  onOpen: () => void;
+  onOpen?: () => void;
+  href?: string;
   counts?: ReelCounts;
   pinned?: boolean;
   draft?: boolean;
@@ -26,14 +27,13 @@ type Props = {
   player?: ReactNode;
 };
 
-export function ReelGalleryCard({title, description, cover, onOpen, counts, pinned, draft, tags, byline, player}: Props) {
+export function ReelGalleryCard({title, description, cover, onOpen, href, counts, pinned, draft, tags, byline, player}: Props) {
   const [failedCover, setFailedCover] = useState<string | null>(null);
   const hasCover = Boolean(cover && cover !== failedCover);
   const fullCaption = description?.trim() || "";
   const titlePrefix = title.replace(/…$/, "");
   const subtitle = fullCaption.startsWith(titlePrefix) ? fullCaption.slice(titlePrefix.length).trim() : fullCaption;
-  return <article className={styles.card}>
-    {player || <button type="button" aria-label={title} className={styles.surface} onClick={onOpen}>
+  const face = (<>
       {hasCover && cover && <img src={cover} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailedCover(cover)}/>}
       <span className={styles.top}>{!draft && <span className={styles.play}><Play size={13} fill="currentColor" aria-hidden/></span>}
         {pinned && <Pin size={14} aria-label="Закреплён"/>}</span>
@@ -43,7 +43,11 @@ export function ReelGalleryCard({title, description, cover, onOpen, counts, pinn
         {subtitle && <span className={styles.description}>{subtitle}</span>}
         {tags?.length ? <small>{tags.map(tag => "#" + tag).join(" ")}</small> : null}
       </span>
-    </button>}
+    </>);
+  return <article className={styles.card}>
+    {player || (href
+      ? <a href={href} aria-label={title} className={styles.surface}>{face}</a>
+      : <button type="button" aria-label={title} className={styles.surface} onClick={onOpen}>{face}</button>)}
     {counts && !player && <dl className={styles.counters}>
       {metricIcons.map(({key, label, Icon}) => {
         const n = counts[key];

@@ -105,8 +105,9 @@ export async function acceptMobileStudio({ browser, origin, original, storage })
       }
     }
     await ours.getByRole("button",{name:"Черновики",exact:true}).tap();
-    await ours.getByRole("button", {name:title,exact:true}).click();
-    await page.waitForURL(editorUrl);
+    const draftLink = ours.getByRole("link", {name:title,exact:true});
+    assert.equal(new URL(await draftLink.getAttribute("href"), page.url()).href, editorUrl);
+    await Promise.all([page.waitForURL(editorUrl, {waitUntil:"domcontentloaded"}), draftLink.tap()]);
     await chat.waitFor();
     for (const width of [320,360,390,768,1440]) {
       await page.setViewportSize({width,height:800});

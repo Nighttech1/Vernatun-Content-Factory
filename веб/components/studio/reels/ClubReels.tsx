@@ -12,10 +12,9 @@ type Props = {
   posts: FeedPost[];
   drafts: CardSummary[];
   loading: boolean;
-  onCard: (card: CardSummary) => void;
 };
 
-export function ClubReels({ posts, drafts, loading, onCard }: Props) {
+export function ClubReels({ posts, drafts, loading }: Props) {
   const [tab, setTab] = useState<"published" | "drafts" | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [failedVideo, setFailedVideo] = useState<string | null>(null);
@@ -57,7 +56,7 @@ export function ClubReels({ posts, drafts, loading, onCard }: Props) {
         return <ReelGalleryCard key={post.id} title={post.title} description={post.description} cover={post.thumbUrl}
           onOpen={() => setPlaying(post.id)} player={player} counts={post.reelMetrics || {}}/>;
       }) : visibleDrafts.map(card =>
-        <ReelGalleryCard draft key={card.id} title={card.title} description={card.brief} cover={card.coverUrl} onOpen={() => onCard(card)}/>
+        <ReelGalleryCard draft key={card.id} title={card.title} description={card.brief} cover={card.coverUrl} href={"?edit=" + encodeURIComponent(card.id)}/>
       )}
       {(published ? !visiblePosts.length : !visibleDrafts.length) && <p role="status" className={styles.empty}>{query.trim() && (published ? posts.length : drafts.length) ? "По этому запросу рилсов нет." : published ? loading ? "Загружаем рилсы…" : "В ленте пока нет опубликованных рилсов." : "Черновиков пока нет."}</p>}
     </div>

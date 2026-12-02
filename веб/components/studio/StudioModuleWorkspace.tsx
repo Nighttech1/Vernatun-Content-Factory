@@ -551,7 +551,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                 data-testid="workspace-dual-carousels"
                 className={isCustomReels || isReels ? gallery.lanes : "grid min-h-[28rem] grid-cols-1 gap-3 lg:grid-cols-2 lg:h-[calc(100dvh-11rem)] lg:min-h-0 lg:items-stretch"}
               >
-                {isCustomReels ? <ClubReels posts={oursView} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading} onCard={openCard}/> : <VerticalPostCarousel
+                {isCustomReels ? <ClubReels posts={oursView} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading}/> : <VerticalPostCarousel
                   title="Наши"
                   tone="ours"
                   moduleId={moduleId}
