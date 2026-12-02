@@ -790,7 +790,7 @@ def chat_turns(rows):
                        "model":answer.get("model"), "reasoning":answer.get("reasoning")})
         if row["type"] == "reel_edit_chat":
             ctx = json.loads(row["payload"])["context"]
-            result[-1].update({key:ctx.get(key) for key in ("assetId","referenceId","sourceName","time")})
+            result[-1].update({key:ctx.get(key) for key in ("assetId","referenceId","jobId","sourceName","time")})
     return result
 
 
@@ -835,6 +835,12 @@ def edit_chat(db, c, p):
             require(source["mime"].startswith("video/"), "invalid_media", 422)
             assets = [{k:v for k,v in source.items() if k != "url"}]
             source_name = source["name"]
+        elif p.get("jobId"):
+            result = status(row_by_id(db, "jobs", c["id"], p["jobId"]))
+            require(result["type"] in {"reel_render","reel_revision","reel_rough_cut","reel_motion"}
+                    and result["status"] == "succeeded" and (result.get("driveVideo") or result.get("playbackUrl"))
+                    and HASH.fullmatch(str(review_data(result).get("masterSha256"))), "waiting_material", 409)
+            source_name = stage_spec(c, result["type"])["label"]
         elif p.get("referenceId"):
             require(db.execute("SELECT 1 FROM sqlite_master WHERE name='reel_prototypes' AND type='table'").fetchone(), "not_found", 404)
             ref = db.execute("SELECT title,url FROM reel_prototypes WHERE id=?", (p["referenceId"],)).fetchone()
@@ -843,7 +849,8 @@ def edit_chat(db, c, p):
         jid = str(uuid4())
         ctx = {"title":c["title"], "brief":c["brief"], "sourceName":source_name,
                "message":p["message"], "history":chat_history(history), "assets":assets,
-               "links":links, "time":p.get("time"), "assetId":p.get("assetId"), "referenceId":p.get("referenceId")}
+               "links":links, "time":p.get("time"), "assetId":p.get("assetId"), "referenceId":p.get("referenceId"),
+               "jobId":p.get("jobId"), "previousJobIds":[p["jobId"]] if p.get("jobId") else []}
         payload = {"jobId":jid, "type":"reel_edit_chat", "cardId":c["id"],
                    "assetIds":[a["id"] for a in assets], "context":ctx}
         db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,?,?,?)",
@@ -933,6 +940,8 @@ def run(p):
         if op.startswith("prototype"):
             from studio_prototypes import run as run_prototypes
             result = run_prototypes(db, p, require, cancel_chat=cancel_reference_chat)
+            if op in {"prototypeSettings", "prototypeCreateTag"}:
+                return result
             # Serialize the projection of committed data with other exports. The worker reads
             # only public Instagram shortcodes and has no access to the Studio database.
             with db:
@@ -952,7 +961,15 @@ def run(p):
             return {"ok":True}
         if op == "cards":
             f = format_spec(p["format"])["id"] if p.get("format") else None
-            return {"cards":[dict(r) for r in db.execute("SELECT id,title,format FROM cards WHERE (? IS NULL OR format=?) ORDER BY rowid DESC",(f,f))]}
+            return {"cards": [dict(row) for row in db.execute("""
+                SELECT c.id, c.title, c.format, substr(c.brief, 1, 600) AS brief,
+                  (SELECT json_extract(a.info, '$.coverUrl') FROM assets a
+                   WHERE a.card = c.id AND a.digest IS NOT NULL
+                     AND json_extract(a.info, '$.role') = 'footage'
+                     AND json_extract(a.info, '$.coverUrl') IS NOT NULL
+                   ORDER BY a.touched DESC LIMIT 1) AS coverUrl
+                FROM cards c WHERE (? IS NULL OR c.format = ?) ORDER BY c.rowid DESC
+            """, (f, f))]}
         if op == "create":
             id = p.get("id") or str(uuid4())
             with db:

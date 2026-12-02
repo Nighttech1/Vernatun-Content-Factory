@@ -23,6 +23,24 @@ export async function productionRequest<T>(path: string, init: RequestInit = {},
   return data as T;
 }
 
+type ProductionSession = {
+  configured: boolean;
+  authenticated: boolean;
+  publicDevelopment?: boolean;
+  csrfToken?: string | null;
+};
+
+export async function openProductionSession(signal: AbortSignal) {
+  const current = await productionRequest<ProductionSession>("/session", {signal});
+  if (!current.configured || !current.publicDevelopment || current.authenticated) return current;
+  await productionRequest("/session", {
+    method: "POST", body: JSON.stringify({publicDevelopment: true}), signal,
+  });
+  const session = await productionRequest<ProductionSession>("/session", {signal});
+  if (!session.authenticated) throw new Error("Чтобы открыть Студию, разрешите cookies для этого сайта.");
+  return session;
+}
+
 export function errorText(error: unknown) {
   return error instanceof Error ? error.message : "Не удалось связаться со студией.";
 }
@@ -55,7 +73,7 @@ export type Asset = ProductionAsset;
 export type Card = ProductionCard;
 export type LinkRef = ProductionLink;
 export type Job = ProductionJob;
-export type CardSummary = Pick<Card, "id" | "title">;
+export type CardSummary = Pick<Card, "id" | "title"> & {brief?: string; coverUrl?: string | null};
 
 export function fileSize(size: number) {
   return size >= 1024 * 1024 * 1024 ? `${(size / 1024 ** 3).toFixed(2)} ГБ` : `${(size / 1024 ** 2).toLocaleString("ru-RU", {maximumFractionDigits: 2})} МБ`;

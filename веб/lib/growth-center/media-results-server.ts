@@ -44,7 +44,7 @@ class GraphError extends Error {
 function count(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
-type GraphMedia = { id?: string; permalink?: string; like_count?: number; total_views_count?: number; reposts_count?: number; saved_count?: number };
+type GraphMedia = { id?: string; permalink?: string; like_count?: number; total_views_count?: number; reposts_count?: number; saved_count?: number; sends_count?: number };
 type GraphPage = { data: GraphMedia[]; paging?: { next?: string, cursors?: { after?: string } } };
 
 // Never follow provider-supplied absolute URLs or forward a token to a card URL.
@@ -59,6 +59,8 @@ export async function collectMediaResults(keys: Set<string>, readPage: (after?: 
       const key = media.permalink && instagramPostKey(media.permalink);
       if (!key || !keys.has(key)) continue;
       const result = { measuredAt, likes: count(media.like_count), views: count(media.total_views_count), reposts: count(media.reposts_count), saves: count(media.saved_count) };
+      // A provider may expose direct sends independently of reposts and general shares.
+      if (count(media.sends_count) !== null) Object.assign(result, { sends: count(media.sends_count) });
       if (enrich) await enrich(media, result);
       records[key] = result;
     }

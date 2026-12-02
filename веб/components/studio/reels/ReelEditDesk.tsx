@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Clapperboard, MonitorPlay, Paperclip } from "lucide-react";
+import { MonitorPlay, Paperclip } from "lucide-react";
 import { AssetUpload } from "../production/AssetUpload";
 import { driveUrl, errorText, privateMediaUrl, productionRequest, type Card } from "../production/client";
 import { ReferenceChat } from "./ReferenceChat";
@@ -12,6 +12,10 @@ import styles from "./edit-desk.module.css";
 type Props = {card: Card; csrf: string; onExpired: () => void; refresh: () => Promise<void>; useReply: (text: string) => void};
 type PrototypeChoice = {id: string; title: string; url: string};
 type WorkingFile = {file: File; url: string; assetId?: string};
+const outputLabels: Record<string,string> = {
+  reel_rough_cut:"Черновой монтаж", reel_motion:"Версия с анимацией", reel_render:"Мастер", reel_revision:"Обновлённый мастер",
+};
+const outputDate = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
 
 export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) {
   const [references, setReferences] = useState<PrototypeChoice[]>([]);
@@ -55,15 +59,51 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) 
     return [{key:asset.id, title:asset.name, assetId:asset.id, native, original, embed:original ? embedUrl(original) || undefined : undefined}];
   });
   if (local) own.unshift({key:"local", title:local.file.name, native:local.url, assetId:local.assetId});
+  const results: MonitorSource[] = [...card.jobs].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).flatMap(job => {
+    if (job.status !== "succeeded" || !outputLabels[job.type]) return [];
+    const native = privateMediaUrl(job.playbackUrl);
+    const original = driveUrl(job.driveVideo?.driveUrl);
+    if (!native && !original) return [];
+    return [{key:"job-"+job.id, jobId:job.id, title:outputLabels[job.type] + " · " + outputDate.format(new Date(job.createdAt)),
+      native, original, embed:original ? embedUrl(original) || undefined : undefined}];
+  });
+  const newest = results[0]?.key;
+  const previousOutput = useRef(newest);
+  useEffect(() => {
+    if (newest && newest !== previousOutput.current) select(newest);
+    previousOutput.current = newest;
+  }, [newest]);
   const refs: MonitorSource[] = references.map(r => ({key:"ref-"+r.id, title:r.title, referenceId:r.id, original:r.url, embed:embedUrl(r.url) || undefined}));
   const originating = refs.find(r => card.id === "prototype-" + r.referenceId);
-  const selected = [...own, ...refs].find(s => s.key === selectedKey) || own[0] || originating;
+  const selected = [...results, ...own, ...refs].find(s => s.key === selectedKey) || results[0] || own[0] || originating;
   // A changed source has a new time origin even before metadata or a timeupdate arrives.
   const nativeUrl = selected?.native;
   useEffect(() => { playhead.current = 0; }, [selected?.key, nativeUrl]);
 
+  const attachments = <details className={styles.attach}>
+    <summary data-testid="reel-edit-uploads"><Paperclip size={16}/> Материалы</summary>
+    <div className={styles.sources}>
+      <label>Видео в мониторе
+        <select aria-label="Видео в мониторе" value={selected?.key || ""} onChange={e => select(e.currentTarget.value)}>
+          {!selected && <option value="">Выберите видео</option>}
+          {!!results.length && <optgroup label="Версии монтажа">{results.map(s => <option key={s.key} value={s.key}>{s.title}</option>)}</optgroup>}
+          {!!own.length && <optgroup label="Файлы карточки">{own.map(s => <option key={s.key} value={s.key}>{s.title}</option>)}</optgroup>}
+          {!!refs.length && <optgroup label="Рилсы-прототипы">{refs.map(s => <option key={s.key} value={s.key}>{s.title}</option>)}</optgroup>}
+        </select>
+      </label>
+      {listError && <p role="alert">{listError} <button type="button" onClick={() => setAttempt(n => n+1)}>Обновить референсы</button></p>}
+      <div className={styles.switches} aria-label="Тип файла">
+        <button type="button" aria-pressed={uploadRole === "footage"} onClick={() => setUploadRole("footage")}>Наша съёмка</button>
+        <button type="button" aria-pressed={uploadRole === "reference"} onClick={() => setUploadRole("reference")}>Референс</button>
+      </div>
+      {(["footage", "reference"] as const).map(role => <div key={role} hidden={uploadRole !== role}>
+        <AssetUpload role={role} cardId={card.id} csrf={csrf} assets={card.assets} onComplete={refresh} onExpired={onExpired} hideAssets onSelectFile={preview}
+          onUploaded={(file,id) => setLocal(current => current?.file === file ? {...current, assetId:id} : current)}/>
+      </div>)}
+    </div>
+  </details>;
+
   return <section id="edit" aria-label="Монтажная рилса" data-testid="reel-edit-desk" className={styles.desk}>
-    <header className={styles.title}><Clapperboard size={23}/><h3>Монтажная</h3></header>
     <div className={styles.views} role="group" aria-label="Вид монтажной">
       <button type="button" aria-pressed={view === "both"} onClick={() => setView("both")}>Вместе</button>
       <button type="button" aria-pressed={view === "chat"} onClick={() => setView("chat")}>Чат</button>
@@ -72,39 +112,15 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) 
     <div className={styles.columns} data-view={view}>
       <div className={styles.left}>
         <ReferenceChat cardId={card.id} csrfToken={csrf} pendingSource={selected?.key === "local" && !local?.assetId}
-          sourceContext={() => ({assetId:selected?.assetId, referenceId:selected?.referenceId, time:nativeUrl ? Math.round(playhead.current * 100) / 100 : undefined})}
-          onUseReply={useReply}/>
-        <div className={styles.sources}><h4><Paperclip size={16}/> Загрузка исходников</h4>
-          <div className={styles.switches} aria-label="Тип файла">
-            <button type="button" aria-pressed={uploadRole === "footage"} onClick={() => setUploadRole("footage")}>Наша съёмка</button>
-            <button type="button" aria-pressed={uploadRole === "reference"} onClick={() => setUploadRole("reference")}>Референс</button>
-          </div>
-          {(["footage", "reference"] as const).map(role => <div key={role} hidden={uploadRole !== role}>
-            <AssetUpload role={role} cardId={card.id} csrf={csrf} assets={card.assets} onComplete={refresh} onExpired={onExpired} hideAssets onSelectFile={preview}
-              onUploaded={(file,id) => setLocal(current => current?.file === file ? {...current, assetId:id} : current)}/>
-          </div>)}
-        </div>
+          sourceContext={() => ({assetId:selected?.assetId, referenceId:selected?.referenceId, jobId:selected?.jobId,
+            time:nativeUrl ? Math.round(playhead.current * 100) / 100 : undefined})}
+          onUseReply={useReply} attachments={attachments}/>
       </div>
       <div className={styles.right}>
-        <label className={styles.pick}><span><MonitorPlay size={17}/> Видео в мониторе</span><select aria-label="Видео в мониторе" value={selected?.key || ""} onChange={e => select(e.currentTarget.value)}>
-          {!selected && <option value="">Выберите видео</option>}
-          {!!own.length && <optgroup label="Файлы карточки">{own.map(s => <option key={s.key} value={s.key}>{s.title}</option>)}</optgroup>}
-          {!!refs.length && <optgroup label="Рилсы-прототипы">{refs.map(s => <option key={s.key} value={s.key}>{s.title}</option>)}</optgroup>}
-        </select></label>
-        {listError && <p role="alert">{listError} <button type="button" onClick={() => setAttempt(n => n+1)}>Обновить референсы</button></p>}
+        <h3 className={styles.monitorTitle}><MonitorPlay size={16}/>{selected?.assetId || selected?.native?.startsWith("blob:") ? "Исходник" : selected?.referenceId ? "Референс" : "Результат монтажа"}</h3>
         <SourceMonitor key={selected?.native || selected?.embed || selected?.key || "empty"} source={selected} onTime={t => { playhead.current = t; }}/>
+        {selected && <small className={styles.currentVersion}>{selected.title}</small>}
       </div>
-    </div>
-  </section>;
-}
-
-export function EmptyEditDesk() {
-  return <section className={styles.desk} aria-label="Монтажная рилса" data-testid="reel-edit-desk">
-    <header className={styles.title}><Clapperboard size={23}/><h3>Монтажная</h3></header>
-    <div className={styles.columns}>
-      <div className={styles.emptyIntro}><h4>Первый монтаж</h4><p>Создайте карточку, чтобы загрузить съёмку, выбрать референс и обсудить правки с ИИ.</p>
-        <button type="button" onClick={() => document.getElementById("production-create-entry")?.focus()}>Назвать рилс</button></div>
-      <SourceMonitor onTime={() => {}}/>
     </div>
   </section>;
 }

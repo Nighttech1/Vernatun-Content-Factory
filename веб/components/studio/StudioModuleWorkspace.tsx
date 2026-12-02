@@ -10,7 +10,7 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { DraftEmptyBlock } from "@/components/studio/workspace/DraftEmptyBlock";
 import type { DraftEmptyMode } from "@/components/studio/workspace/DraftEmptyBlock";
@@ -29,7 +29,6 @@ import {
 import { GlowButton } from "@/components/ui/glow-button";
 import { ClubReels } from "./reels/ClubReels";
 import gallery from "./reels/gallery.module.css";
-import { ReelsFrameworkPanel } from "@/components/studio/reels/ReelsFrameworkPanel";
 import type { CarouselDraft } from "@/lib/studio/carousel-draft-types";
 import {
   bootstrapFeed,
@@ -101,7 +100,9 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
   const router = useRouter();
   const [ownerCsrf, setOwnerCsrf] = useState<string | null>();
   const [reelDrafts, setReelDrafts] = useState<CardSummary[]>([]);
-  const [requestedCard, setRequestedCard] = useState<CardSummary | null>(null);
+  const search = useSearchParams();
+  const editTarget = moduleId === "custom-reels" ? search.get("edit") : null;
+  const openCard = (card: CardSummary) => router.push("/studio/custom-reels?edit=" + encodeURIComponent(card.id));
   const role = useSessionStore((s) => s.role);
   const customModules = useStudioStore((s) => s.customModules);
   const hydrateCustomModules = useStudioStore((s) => s.hydrateCustomModules);
@@ -282,7 +283,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
    * Never calls /scout/run from this surface.
    */
   useEffect(() => {
-    if (productionOnly || shouldSkipFeedNetworkFetch(moduleId)) {
+    if (editTarget || productionOnly || shouldSkipFeedNetworkFetch(moduleId)) {
       setFeedLoading(false);
       setFeedRefreshing(false);
       return;
@@ -291,11 +292,11 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     return () => {
       feedAbortRef.current?.abort();
     };
-  }, [fetchFeed, moduleId, productionOnly]);
+  }, [editTarget, fetchFeed, moduleId, productionOnly]);
 
   /** S52 — after Scout «Разведать», refresh competitors from new snapshot. */
   useEffect(() => {
-    if (productionOnly) return;
+    if (productionOnly || editTarget) return;
     function onScoutSnap(ev: Event) {
       const detail = (ev as CustomEvent<{ moduleId?: string }>).detail;
       if (detail?.moduleId && detail.moduleId !== moduleId) return;
@@ -305,7 +306,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     return () => {
       window.removeEventListener(SCOUT_SNAPSHOT_UPDATED_EVENT, onScoutSnap);
     };
-  }, [fetchFeed, moduleId, productionOnly]);
+  }, [editTarget, fetchFeed, moduleId, productionOnly]);
 
   /**
    * C-49: topic via Competitors search (replaces ModuleIdeaBar).
@@ -432,7 +433,15 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     />
   );
 
-  const productionPanel = format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} onCards={isCustomReels ? setReelDrafts : undefined} requestedCard={moduleId === "custom-reels" ? requestedCard : null}/>;
+  const productionPanel = format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} onCards={isCustomReels ? setReelDrafts : undefined} editTarget={editTarget} onCreated={card => router.replace("/studio/custom-reels?edit=" + encodeURIComponent(card.id))}/>;
+
+  if (isCustomReels && editTarget) return (
+    <div data-testid="studio-module-page" data-module-id={moduleId} className={gallery.editorPage}>
+      <Link href="/studio/custom-reels" className={gallery.deskLink}>← К рилсам</Link>
+      {editTarget === "new" && <h1 className="text-2xl font-semibold">Новый рилс</h1>}
+      {productionPanel || <p role="alert">Не удалось загрузить каталог производства.</p>}
+    </div>
+  );
 
   return (
     <>
@@ -478,7 +487,6 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                 >
                   Аналитика
                 </Link>
-                {isCustomReels && format && <a className={gallery.deskLink} href="#reels-production">Монтажная</a>}
                 {isCarouselEngine ? (
                   <GlowButton
                     data-testid="create-carousel-btn"
@@ -486,10 +494,12 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                   >
                     Создать карусель
                   </GlowButton>
+                ) : isCustomReels && format ? (
+                  <a data-testid="workspace-create-btn" className={gallery.createLink} href="/studio/custom-reels?edit=new">Создать</a>
                 ) : (
                   <GlowButton
                     data-testid="workspace-create-btn"
-                    onClick={format && isCustomReels ? () => document.getElementById("production-create-entry")?.focus() : openDraftEditor}
+                    onClick={openDraftEditor}
                   >
                     Создать
                   </GlowButton>
@@ -541,7 +551,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                 data-testid="workspace-dual-carousels"
                 className={isCustomReels || isReels ? gallery.lanes : "grid min-h-[28rem] grid-cols-1 gap-3 lg:grid-cols-2 lg:h-[calc(100dvh-11rem)] lg:min-h-0 lg:items-stretch"}
               >
-                {isCustomReels ? <ClubReels posts={oursView} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading} onCard={card => setRequestedCard({...card})}/> : <VerticalPostCarousel
+                {isCustomReels ? <ClubReels posts={oursView} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading} onCard={openCard}/> : <VerticalPostCarousel
                   title="Наши"
                   tone="ours"
                   moduleId={moduleId}
@@ -559,15 +569,14 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                   openDraftsNonce={openDraftsNonce}
                   onSelectDraft={openDraftPreview}
                 />}
-                {isCustomReels ? <PrototypeLibrary csrf={ownerCsrf} onCard={setRequestedCard} legacy={competitorFeed} feed={competitors}/> : competitorFeed}
+                {isCustomReels ? <PrototypeLibrary csrf={ownerCsrf} onCard={openCard} feed={competitors}/> : competitorFeed}
               </div>
             </div>
           </>
         ) : null}
         {isCustomReels && productionPanel && <div id="reels-production" tabIndex={-1} className={gallery.productionAnchor}>{productionPanel}</div>}
-        {isCustomReels && <details className="rounded-xl border border-[var(--border-glass)] px-4 py-3"><summary className="cursor-pointer text-sm text-[var(--text-muted)]">Прежние проекты Reels</summary><ReelsFrameworkPanel /></details>}
       </motion.div>
-      <GenerationDrawer />
+      {!isCustomReels && <GenerationDrawer />}
       {razborPost ? (
         <RazborModal
           open

@@ -105,6 +105,10 @@ def recommendation(candidate, info, ts):
     item = {"url": url, "title": caption[:150] or f"Reel @{owner}", "author": owner,
             "tags": [tag for tag in TAGS if tag in tags][:4], "discoveredAt": iso(ts),
             "publishedAt": iso(published), "metricsObservedAt": iso(ts), **metrics}
+    if caption:
+        item["caption"] = caption[:2200]
+    if isinstance(info.get("thumbnail"), str):
+        item["coverUrl"] = info["thumbnail"][:4096]
     return score, item
 
 

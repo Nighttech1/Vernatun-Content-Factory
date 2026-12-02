@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdir, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
 
 // Use a public-development fixture: examples and the montage request stay in
 // isolated local storage. No worker, social publisher or model provider runs here.
-export async function acceptMobileStudio({ browser, origin, original }) {
+export async function acceptMobileStudio({ browser, origin, original, storage }) {
   const context = await browser.newContext({
     viewport: { width: 360, height: 800 }, deviceScaleFactor: 1,
     hasTouch: true, isMobile: true, reducedMotion: "reduce", ignoreHTTPSErrors: true,
@@ -48,31 +50,72 @@ export async function acceptMobileStudio({ browser, origin, original }) {
       }
     }
 
+    const published = [1,2].map(i => ({
+      id:"own-qa-" + i, source:"ours", sourceMode:"live", mediaType:"VIDEO", username:"mosarmclub",
+      title:"QA проверка обложки " + i, description:"Описание съёмки для QA " + i,
+      thumbUrl:origin + "/qa-mobile-cover.png", metrics:{likes:i,views:1_200},
+      reelMetrics:{likes:i, views:1_200, sends:i === 1 ? 0 : null},
+      permalink:"https://www.instagram.com/reel/QAMobile" + i + "/",
+    }));
+    await page.route("**/qa-mobile-cover.png",route => route.fulfill({contentType:"image/png",
+      body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9gAAAABJRU5ErkJggg==","base64")}));
+    await page.route("**/api/studio/custom-reels/feed*",route => route.fulfill({json:{ours:published,competitors:[],sourceMode:"live"}}));
     await visit("/studio/custom-reels", "carousel-ours");
     const ours = page.getByTestId("carousel-ours");
     const references = page.getByTestId("reel-prototypes");
     const title = "QA монтаж в мобильной Студии";
+    await references.getByRole("button",{name:"Добавить рилс"}).waitFor();
+    assert.equal(await page.getByTestId("reel-edit-desk").count(), 0);
+    await page.getByTestId("workspace-create-btn").tap();
+    await page.waitForURL(url => url.searchParams.get("edit") === "new");
     await page.getByTestId("production-card-title").fill(title);
     await page.getByTestId("production-create").tap();
     const desk = page.getByTestId("reel-edit-desk");
     const chat = desk.getByRole("region", {name: "Монтажный чат"});
     await chat.waitFor();
-    for (const width of [320, 360, 390, 768, 1440]) {
+    const editorUrl = page.url();
+    const cardId = new URL(editorUrl).searchParams.get("edit");
+    assert(cardId && cardId !== "new");
+    assert.equal(await ours.count(),0);
+    assert.equal(await references.count(),0);
+
+    await page.goto(origin + "/studio/custom-reels");
+    await ours.getByRole("button", {name:"Опубликовано"}).tap();
+    const posts = ours.locator("article");
+    const picks = references.locator("article");
+    await posts.nth(1).waitFor();
+    const firstPost = posts.first();
+    await firstPost.getByText(published[0].description).waitFor();
+    assert.equal(await firstPost.locator("img").getAttribute("src"),published[0].thumbUrl);
+    for (const metric of ["Лайки","Просмотры","Отправки"]) await firstPost.getByText(metric,{exact:true}).waitFor({state:"attached"});
+    assert.equal(await firstPost.locator("dd").last().textContent(),"0");
+    assert.equal(await posts.nth(1).locator("dd").last().textContent(),"—");
+    await picks.nth(1).waitFor();
+    for (const width of [320, 360, 390, 1440]) {
       await page.setViewportSize({width, height: 880});
       const left = await withinScreen(ours, "Наши");
       const right = await withinScreen(references, "Референсы");
       assert(left.x + left.width <= right.x + 1 && Math.abs(left.y - right.y) < 5, "Ленты не стоят рядом при " + width);
+      for (const cards of [posts,picks]) {
+        const [first, second] = await Promise.all([cards.first().boundingBox(), cards.nth(1).boundingBox()]);
+        if (width === 1440) assert(first.x + first.width <= second.x + 1 && Math.abs(first.y - second.y) < 2,
+          "Две карточки в строке на большом экране");
+        else assert(Math.abs(first.x - second.x) < 2 && first.y + first.height <= second.y + 1,
+          "Одна карточка на строку при " + width);
+      }
+    }
+    await ours.getByRole("button",{name:"Черновики",exact:true}).tap();
+    await ours.getByRole("button", {name:title,exact:true}).click();
+    await page.waitForURL(editorUrl);
+    await chat.waitFor();
+    for (const width of [320,360,390,768,1440]) {
+      await page.setViewportSize({width,height:800});
       const chatBox = await withinScreen(chat, "Чат");
       const videoBox = await withinScreen(desk.getByTestId("reel-source-monitor"), "Монитор");
       assert(chatBox.x + chatBox.width <= videoBox.x + 1, "Монитор должен быть справа от чата при " + width);
     }
     await page.setViewportSize({width: 360, height: 800});
-    await ours.getByRole("button", {name: "Черновики"}).tap();
-    await ours.getByRole("button", {name: title, exact: true}).waitFor();
-    const views = desk.getByRole("group", {name: "Вид монтажной"});
-    await views.getByRole("button", {name: "Видео", exact: true}).tap();
-    assert(await chat.isHidden());
-    await views.getByRole("button", {name: "Вместе"}).tap();
+    await desk.getByTestId("reel-edit-uploads").click();
     const source = desk.getByLabel("Видео в мониторе");
     const reference = source.locator('optgroup[label="Рилсы-прототипы"] option').first();
     await reference.waitFor({state: "attached"});
@@ -96,10 +139,27 @@ export async function acceptMobileStudio({ browser, origin, original }) {
     await chat.getByRole("textbox", {name: "Сообщение"}).fill(text);
     assert(await chat.getByRole("button", {name: "Отправить"}).isDisabled(), "Незагруженный файл не должен попадать в задание");
     await desk.getByTestId("production-send-footage").tap();
+    const submitted = page.waitForResponse(r => r.url().endsWith("/edit-chat") && r.request().method() === "POST");
     await chat.getByRole("button", {name: "Отправить"}).tap();
+    const turn = (await (await submitted).json()).turns.at(-1);
+    assert.equal(turn.message, text);
     await chat.getByText(text, {exact: false}).first().waitFor();
+    const reply = "Монтажная проверка: " + "Подрежем паузу перед репликой и добавим титр. ".repeat(55);
+    const fixture = path.join(storage, "results",turn.id + ".json");
+    await mkdir(path.dirname(fixture),{recursive:true});
+    await writeFile(fixture + ".tmp",JSON.stringify({jobId:turn.id,cardId,type:"reel_edit_chat",
+      status:"succeeded",finishedAt:new Date().toISOString(),result:{data:{reply,evidence:"history"}}}));
+    await rename(fixture + ".tmp",fixture);
     await page.reload();
-    await page.getByTestId("production-card-select").selectOption({label: title});
+    assert.equal(page.url(),editorUrl);
+    await chat.getByText(reply,{exact:true}).waitFor();
+    const history = chat.locator("ol");
+    assert(await history.evaluate(el => el.scrollHeight > el.clientHeight + 1), "Длинный ответ должен прокручиваться внутри чата");
+    const composer = chat.getByRole("textbox",{name:"Сообщение"});
+    const before = await composer.boundingBox();
+    await history.evaluate(el => {el.scrollTop=0;});
+    const after = await composer.boundingBox();
+    assert(before && after && Math.abs(before.y - after.y) < 1, "Поле ввода должно оставаться на месте");
     await chat.getByText(text, {exact: false}).first().waitFor();
     assert.deepEqual(errors, [], "Необработанная ошибка мобильной Студии");
     return {mobileStudioScreens: true, reelsSideBySide: true, montageSourceTimelineAndChat: true};

@@ -1,0 +1,58 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { Eye, Heart, Pin, Play, Send } from "lucide-react";
+import styles from "./reel-gallery-card.module.css";
+
+const metricIcons = [
+  { key: "likes", label: "Лайки", Icon: Heart },
+  { key: "views", label: "Просмотры", Icon: Eye },
+  { key: "sends", label: "Отправки", Icon: Send },
+] as const;
+type Metric = typeof metricIcons[number]["key"];
+export type ReelCounts = Partial<Record<Metric, number | null>>;
+const compact = new Intl.NumberFormat("ru", { notation: "compact", maximumFractionDigits: 1 });
+
+type Props = {
+  title: string;
+  description?: string | null;
+  cover?: string | null;
+  onOpen: () => void;
+  counts?: ReelCounts;
+  pinned?: boolean;
+  draft?: boolean;
+  tags?: string[];
+  byline?: string;
+  player?: ReactNode;
+};
+
+export function ReelGalleryCard({title, description, cover, onOpen, counts, pinned, draft, tags, byline, player}: Props) {
+  const [failedCover, setFailedCover] = useState<string | null>(null);
+  const hasCover = Boolean(cover && cover !== failedCover);
+  const fullCaption = description?.trim() || "";
+  const titlePrefix = title.replace(/…$/, "");
+  const subtitle = fullCaption.startsWith(titlePrefix) ? fullCaption.slice(titlePrefix.length).trim() : fullCaption;
+  return <article className={styles.card}>
+    {player || <button type="button" aria-label={title} className={styles.surface} onClick={onOpen}>
+      {hasCover && cover && <img src={cover} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailedCover(cover)}/>}
+      <span className={styles.top}>{!draft && <span className={styles.play}><Play size={13} fill="currentColor" aria-hidden/></span>}
+        {pinned && <Pin size={14} aria-label="Закреплён"/>}</span>
+      <span className={styles.caption}>
+        {byline && <small>{byline}</small>}
+        <strong>{title}</strong>
+        {subtitle && <span className={styles.description}>{subtitle}</span>}
+        {tags?.length ? <small>{tags.map(tag => "#" + tag).join(" ")}</small> : null}
+      </span>
+    </button>}
+    {counts && !player && <dl className={styles.counters}>
+      {metricIcons.map(({key, label, Icon}) => {
+        const n = counts[key];
+        const known = typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+        return <div key={key} onClick={onOpen} title={label + " · " + (known ? n.toLocaleString("ru") : "нет данных")}>
+          <dt><Icon aria-hidden size={14}/><span className={styles.sr}>{label}</span></dt>
+          <dd aria-label={known ? n.toLocaleString("ru") : "Нет данных"}>{known ? compact.format(n).replace(/\s*тыс\./u, "к").replace(/\s+млн/u, "млн") : "—"}</dd>
+        </div>;
+      })}
+    </dl>}
+  </article>;
+}

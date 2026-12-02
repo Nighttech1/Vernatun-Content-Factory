@@ -2,15 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clapperboard, LockKeyhole } from "lucide-react";
-import { EmptyEditDesk } from "../reels/ReelEditDesk";
 import { ProductionCard } from "./ProductionCard";
-import { productionRequest, errorText, ProductionError, type CardSummary, type Format } from "./client";
+import { openProductionSession, productionRequest, errorText, ProductionError, type CardSummary, type Format } from "./client";
 import styles from "./production.module.css";
 
 type Session = {configured: boolean; authenticated: boolean; publicDevelopment?: boolean; csrfToken?: string | null};
 const emptySession: Session = {configured: true, authenticated: false};
 
-export function ProductionPanel({format, onOwnerAccess, requestedCard, onCards}: {format: Format; onOwnerAccess?: (csrf: string | null | undefined) => void; requestedCard?: CardSummary | null; onCards?: (cards: CardSummary[]) => void}) {
+export function ProductionPanel({format, onOwnerAccess, editTarget, onCreated, onCards}: {format: Format; onOwnerAccess?: (csrf: string | null | undefined) => void; editTarget?: string | null; onCreated?: (card: CardSummary) => void; onCards?: (cards: CardSummary[]) => void}) {
   const [session, setSession] = useState<Session | null>(null);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
@@ -21,14 +20,7 @@ export function ProductionPanel({format, onOwnerAccess, requestedCard, onCards}:
     const controller = new AbortController();
     async function connect() {
       const signal = controller.signal;
-      let current = await productionRequest<Session>("/session", {signal});
-      if (current.configured && current.publicDevelopment && !current.authenticated) {
-        await productionRequest("/session", {
-          method: "POST", body: JSON.stringify({publicDevelopment: true}), signal,
-        });
-        current = await productionRequest<Session>("/session", {signal});
-        if (!current.authenticated) throw new Error("Чтобы открыть Студию, разрешите cookies для этого сайта.");
-      }
+      const current = await openProductionSession(signal);
       if (!signal.aborted) setSession(current);
     }
     connect().catch(err => { if (!controller.signal.aborted) setError(errorText(err)); });
@@ -66,11 +58,12 @@ export function ProductionPanel({format, onOwnerAccess, requestedCard, onCards}:
     finally { setBusy(false); }
   }
 
-  return <section className={styles.panel} aria-label="Производство" data-testid="studio-production">
-    <header className={styles.header}>
-      <div className={styles.heading}><Clapperboard size={25} aria-hidden="true"/><div><p className={styles.kicker}>Производство</p><h2>{format.label}</h2></div></div>
+  const reel = format.id === "custom-reels";
+  return <section className={reel ? styles.panel + " " + styles.reelShell : styles.panel} aria-label="Производство" data-testid="studio-production">
+    {(!reel || (session?.authenticated && !session.publicDevelopment)) && <header className={styles.header}>
+      {!reel && <div className={styles.heading}><Clapperboard size={25} aria-hidden="true"/><div><p className={styles.kicker}>Производство</p><h2>{format.label}</h2></div></div>}
       {session?.authenticated && !session.publicDevelopment && <button type="button" disabled={busy} onClick={() => authenticate(true)}>Выйти</button>}
-    </header>
+    </header>}
     {error && <p className={styles.error} role="alert">{error}</p>}
     {!session && (error ? <button onClick={() => {setError(""); setSessionAttempt(n => n + 1);}}>Повторить подключение</button> : <p role="status">Проверяем доступ…</p>)}
     {session && !session.configured && <p role="status">Доступ владельца ещё не настроен на сервере.</p>}
@@ -78,11 +71,11 @@ export function ProductionPanel({format, onOwnerAccess, requestedCard, onCards}:
       <LockKeyhole size={18} aria-hidden="true" /><label>Пароль владельца<input autoComplete="current-password" type="password" id="production-create-entry" value={secret} data-testid="production-secret" onChange={e => setSecret(e.target.value)} required /></label>
       <button className={styles.primary} type="submit" data-testid="production-signin" disabled={busy || !secret}>{busy ? "Входим…" : "Войти в производство"}</button>
     </form>}
-    {session?.authenticated && session.csrfToken && <CardLibrary key={format.id} format={format} csrf={session.csrfToken} onExpired={expired} requestedCard={requestedCard} onCards={onCards}/>}
+    {session?.authenticated && session.csrfToken && <CardLibrary key={format.id} format={format} csrf={session.csrfToken} onExpired={expired} editTarget={editTarget} onCreated={onCreated} onCards={onCards}/>}
   </section>;
 }
 
-function CardLibrary({format, csrf, onExpired, requestedCard, onCards}: {format: Format; csrf: string; onExpired: () => void; requestedCard?: CardSummary | null; onCards?: (cards: CardSummary[]) => void}) {
+function CardLibrary({format, csrf, onExpired, editTarget, onCreated, onCards}: {format: Format; csrf: string; onExpired: () => void; editTarget?: string | null; onCreated?: (card: CardSummary) => void; onCards?: (cards: CardSummary[]) => void}) {
   const [cards, setCards] = useState<CardSummary[]>([]);
   useEffect(() => {onCards?.(cards);}, [cards, onCards]);
   const [id, setId] = useState("");
@@ -109,13 +102,6 @@ function CardLibrary({format, csrf, onExpired, requestedCard, onCards}: {format:
     return () => controller.abort();
   }, [format.id, onExpired, attempt]);
 
-  useEffect(() => {
-    if (!requestedCard) return;
-    setCards(prev => [requestedCard, ...prev.filter(row => row.id !== requestedCard.id)]);
-    setId(requestedCard.id);
-    document.getElementById("production-card-select")?.focus();
-  }, [requestedCard]);
-
   async function createCard() {
     const name = title.trim();
     if (!name || createLock.current) return;
@@ -135,25 +121,27 @@ function CardLibrary({format, csrf, onExpired, requestedCard, onCards}: {format:
       }
       setCards(prev => [row, ...prev.filter(c => c.id !== row.id)]);
       setId(row.id); setTitle(""); requestId.current = null;
+      if (format.id === "custom-reels") onCreated?.(row);
     } catch (err) {
       if (err instanceof ProductionError && err.status === 401) onExpired();
       else setError(errorText(err));
     } finally { createLock.current = false; setBusy(false); }
   }
 
+  const reel = format.id === "custom-reels";
+  const editingId = reel ? (editTarget !== "new" ? editTarget : null) : id;
   return <>
-    <div className={styles.library}>
-      <label>Карточка производства<select id="production-card-select" data-testid="production-card-select" value={id} disabled={loading || !cards.length || busy} onChange={e => setId(e.target.value)}>
+    {(!reel || editTarget === "new") && <div className={styles.library}>
+      {!reel && <label>Карточка производства<select id="production-card-select" data-testid="production-card-select" value={id} disabled={loading || !cards.length || busy} onChange={e => setId(e.target.value)}>
         {!cards.length && <option value="">{loading ? "Загрузка карточек…" : "Карточек пока нет"}</option>}
         {cards.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-      </select></label>
+      </select></label>}
       <form onSubmit={e => {e.preventDefault(); void createCard();}}>
-        <label>Название новой карточки<input id="production-create-entry" data-testid="production-card-title" value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required/></label>
-        <button type="submit" className={styles.primary} data-testid="production-create" disabled={loading || busy || !title.trim()}>Создать карточку</button>
+        <label>{reel ? "Название рилса" : "Название новой карточки"}<input id="production-create-entry" data-testid="production-card-title" value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required/></label>
+        <button type="submit" className={styles.primary} data-testid="production-create" disabled={loading || busy || !title.trim()}>{reel ? "Открыть монтажную" : "Создать карточку"}</button>
       </form>
-    </div>
+    </div>}
     {error && <div role="alert" className={styles.error}>{error} <button onClick={() => setAttempt(n => n + 1)}>Обновить список</button></div>}
-    {format.id === "custom-reels" && !id && !loading && !error && <EmptyEditDesk/>}
-    {id && <ProductionCard key={id} id={id} format={format} csrf={csrf} onExpired={onExpired}/>}
+    {editingId && <ProductionCard key={editingId} id={editingId} format={format} csrf={csrf} onExpired={onExpired}/>}
   </>;
 }

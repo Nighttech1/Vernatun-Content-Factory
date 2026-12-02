@@ -42,6 +42,7 @@ type Props = {id: string; format: Format; csrf: string; onExpired: () => void};
 export function ProductionCard({id, format, csrf, onExpired}: Props) {
   const [card, setCard] = useState<Card | null>(null);
   const [notes, setNotes] = useState("");
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [readError, setReadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -65,11 +66,12 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
     const seq = ++sequence.current;
     try {
       const next = await productionRequest<Card>(base, {signal});
+      if (next.format !== format.id) throw new Error("Эта карточка относится к другому модулю.");
       if (alive.current && sequence.current === seq && !signal?.aborted) {setCard(next); setReadError("");}
     } catch (err) {
       if (!signal?.aborted && sequence.current === seq) reportError(err, false);
     }
-  }, [base, reportError]);
+  }, [base, format.id, reportError]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -196,14 +198,17 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
   const targets = isReel ? [["edit","Монтажная"],["references","Референсы"],["analysis","Анализ"],["script","Сценарий"],["sources","Исходники"],["assembly","Сборка"],["final","Готовый ролик"]] : [["references","Задание"],...(!isArticle ? [["sources","Материалы"]] : []),["stages","Этапы"]];
   return <motion.article className={styles.card} initial={reduceMotion ? false : {y: 4}} animate={{y: 0}} transition={{duration: reduceMotion ? 0 : .18}}>
     <h2 className={styles.cardTitle}>{card.title}</h2>
-    <nav className={styles.navigation} aria-label="Разделы карточки">{targets.map(([anchor,label]) => <a href={`#${anchor}`} key={anchor}>{label}</a>)}<a href="#history">История</a></nav>
     {readError && <p className={styles.error} role="alert">{readError} {retryRead}</p>}
     {actionError && <p className={styles.error} role="alert">{actionError}</p>}
     <span role="status" className={styles.notice}>{notice}</span>
     {isReel && <ReelEditDesk key={card.id} card={card} csrf={csrf} refresh={refresh} onExpired={onExpired} useReply={text => {
       if (text.length > 12000) {setActionError("Ответ длиннее 12 000 знаков. Попросите ИИ сократить задание."); return;}
-      setNotes(text); document.getElementById("reel-assembly-notes")?.focus();
+      setNotes(text); setToolsOpen(true);
+      requestAnimationFrame(() => document.getElementById("reel-assembly-notes")?.focus());
     }}/>}
+    {isReel && <button type="button" className={styles.toolsToggle} data-testid="reel-production-tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}>Сборка и версии</button>}
+    {(!isReel || toolsOpen) && <div className={styles.tools}>
+    <nav className={styles.navigation} aria-label="Разделы карточки">{targets.map(([anchor,label]) => <a href={`#${anchor}`} key={anchor}>{label}</a>)}<a href="#history">История</a></nav>
     <Section id="references" name={isReel ? "Референсы" : "Творческое задание"}>
       <CardBrief brief={card.brief} links={card.links} busy={busy} onSave={patch => write("",patch,"PATCH")} />
       {isReel ? <AssetList role="reference" assets={card.assets}/> : uploads("reference")}
@@ -269,5 +274,6 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
       </details></li>)}</ol>
       {!jobs.length && <p>Заданий пока нет.</p>}
     </Section>
+    </div>}
   </motion.article>;
 }

@@ -16,11 +16,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { widthPx, setWidthPx, commitWidth } = useSidebarWidth();
   const pathname = usePathname();
   const isStudio = pathname === "/studio" || pathname.startsWith("/studio/");
-  const useMobileNav = isStudio || pathname === "/marketing" || pathname === "/growth" || pathname === "/plan";
+  const workspaceSection = isStudio ? "/studio" : pathname === "/settings" ? "/settings" : null;
+  const useMobileNav = workspaceSection || pathname === "/marketing" || pathname === "/growth" || pathname === "/plan";
 
   return (
     <div
-      className={`${isStudio ? studioStyles.shell : ""} min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] ${useMobileNav ? growthStyles.marketingShell : ""}`}
+      className={`${workspaceSection ? studioStyles.shell : ""} min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] ${useMobileNav ? growthStyles.marketingShell : ""}`}
       style={
         {
           "--cf-sidebar-width": `${widthPx}px`,
@@ -41,7 +42,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           animate={{ opacity: 1, y: 0 }}
           transition={reduceMotion ? { duration: 0 } : SPRING}
         >
-          {isStudio && <WorkspaceMobileNav current="/studio" />}
+          {workspaceSection && <WorkspaceMobileNav current={workspaceSection} />}
           {children}
         </motion.main>
       </div>

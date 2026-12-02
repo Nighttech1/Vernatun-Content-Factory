@@ -49,6 +49,10 @@ async function test() {
     const linked = {url:"https://instagram.com/reel/fixture_123/?igsh=private", tags:["Хук"]};
     assert.equal((await req("POST", "prototypes", linked, {"X-Growth-CSRF":""})).status, 403);
     assert.equal((await req("POST", "prototypes", {...linked, source:"scout"})).status, 422);
+    assert.equal((await req("POST","prototypes/tags",{name:"Музыка"},{"X-Growth-CSRF":""})).status,403);
+    assert.equal((await ok("POST","prototypes/tags",{name:"Музыка"})).tag,"Музыка");
+    assert.equal((await ok("POST","prototypes/tags",{name:"#музыка"})).tag,"Музыка");
+    assert.equal((await ok("GET","prototypes/settings")).retentionDays,30);
     const ref = (await ok("POST", "prototypes", linked)).item;
     assert.equal(ref.url, "https://www.instagram.com/reel/fixture_123/");
     assert.equal((await ok("PATCH", "prototypes/"+ref.id, {tags:["Монтаж"]})).item.tags[0], "Монтаж");
@@ -59,6 +63,7 @@ async function test() {
     const refs = await ok("GET", "prototypes");
     assert.equal(refs.items.find((row: {source: string}) => row.source === "scout").views, 5200);
     assert.equal(refs.retentionDays, 30);
+    assert.deepEqual(new Set(refs.tags),new Set(["Хук","Монтаж","Музыка"]));
     const linkedCard = "prototype-" + ref.id;
     await ok("POST", "cards", {id:linkedCard, format:"custom-reels", title:"Наша версия", brief:"Правки владельца"});
     const editChat = "cards/" + linkedCard + "/edit-chat";

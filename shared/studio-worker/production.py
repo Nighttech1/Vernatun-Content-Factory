@@ -271,14 +271,17 @@ def master_source(root, job, work, previous, guard):
     if not videos:
         raise Failure("waiting_material")
     prior = videos[-1]
+    return prior["jobId"], hydrate_master(root, prior, work / "output/master.mp4", guard)
+
+
+def hydrate_master(root, prior, dest, guard):
     digest = prior["result"]["data"]["masterSha256"]
-    dest = work / "output/master.mp4"
     remote = next((a.get("driveVideo") for a in prior.get("artifacts", []) if a.get("name") == "master.mp4"), None)
     if remote is None:
         index = root / "jobs" / prior["jobId"] / "drive-master.json"
         if index.exists():
             migrated = read_json(checked_file(root, "jobs", prior["jobId"], "drive-master.json"))
-            if (migrated.get("jobId"), migrated.get("cardId"), migrated.get("sha256")) != (prior["jobId"], job["cardId"], digest):
+            if (migrated.get("jobId"), migrated.get("cardId"), migrated.get("sha256")) != (prior["jobId"], prior["cardId"], digest):
                 raise Failure("invalid_result")
             remote = migrated["driveVideo"]
     if remote:
@@ -286,7 +289,7 @@ def master_source(root, job, work, previous, guard):
         Drive.from_config(guard).get(remote, digest, target, dest)
     else:
         copy_verified(checked_file(root, "jobs", prior["jobId"], "output", "master.mp4"), dest, digest, guard)
-    return prior["jobId"], digest
+    return digest
 
 
 def execute(root, job, work, guard, progress):

@@ -6,6 +6,8 @@
  * Soft-fail per side. Never logs access tokens or scraper keys.
  */
 
+import { readMediaResults } from "@/lib/growth-center/media-results-server";
+import { instagramPostKey } from "@/lib/growth-center/media-results";
 import {
   getCached,
   igFeedCacheKeyCompetitors,
@@ -108,6 +110,10 @@ function mapMediaToPost(
     id: `ig-${source}-${externalId}`,
     source,
     title: titleFromCaption(media.caption, externalId),
+    ...(mediaType === "VIDEO" ? {
+      description: media.caption?.trim(),
+      reelMetrics: { likes: typeof media.like_count === "number" ? media.like_count : null },
+    } : {}),
     thumbUrl,
     mediaUrl: mediaType === "VIDEO" ? media.media_url : undefined,
     metrics: {
@@ -574,6 +580,16 @@ export async function fetchCustomReelsLiveFeed(
   if (config) {
     try { ours = await fetchOursMedia(config, true); }
     catch { console.warn("[ig-feed] club reels currently unavailable"); }
+  }
+  if (ours.length) {
+    // Reuse measurements from the configured analytics schedule; loading the gallery
+    // must never run an insights collection or substitute impressions for views.
+    const snapshot = await readMediaResults().catch(() => null);
+    ours = ours.map(post => {
+      const key = post.permalink && instagramPostKey(post.permalink);
+      const record = key && snapshot?.records[key];
+      return record ? {...post, reelMetrics: {...post.reelMetrics, views: record.views, sends: record.sends}} : post;
+    });
   }
   return {ours, competitors, sourceMode: aggregateFeedSourceMode(ours, competitors)};
 }

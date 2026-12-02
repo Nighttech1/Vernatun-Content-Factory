@@ -4,7 +4,7 @@ import math
 import re
 
 from drive_files import Drive
-from production import download_references, hydrate_asset, inspect_video, sandbox, transcribe
+from production import download_references, hydrate_asset, hydrate_master, inspect_video, previous_jobs, sandbox, transcribe
 from runtime import Failure, atomic_json, checked_run, model_json, subscription_session
 
 MODEL = "gpt-6.2-astra"
@@ -27,8 +27,8 @@ PROMPT = """Ты собеседница и режиссёр Reels армянск
 """
 
 
-EDIT_PROMPT = """Ты монтажёр армянского клуба «Вернатун». Ответь по-русски на последнее пожелание
-владельца в контексте проекта и переписки. Предложи конкретные монтажные решения и таймкоды.
+EDIT_PROMPT = """Ты руководитель отдела Reels армянского клуба «Вернатун». Дай монтажёру конкретные правки по последнему пожеланию
+владельца. Отвечай по-русски, учитывай проект, переписку и текущую версию ролика. Предлагай решения и таймкоды.
 Поле time — позиция указателя воспроизведения в секундах выбранного исходника или референса.
 Описывай кадры только при наличии изображений, звук — только в пределах имеющейся расшифровки.
 Если видео недоступно, прямо укажи это при обсуждении его содержания. Сохраняй различие между
@@ -40,7 +40,15 @@ EDIT_PROMPT = """Ты монтажёр армянского клуба «Вер�
 
 def get_evidence(job, work, guard, *, root=None, playhead=None):
     try:
-        if job.get("assetIds"):
+        if job["context"].get("jobId"):
+            prior, = previous_jobs(root, job)
+            if (prior["type"] not in {"reel_render","reel_revision","reel_rough_cut","reel_motion"}
+                    or not any(a.get("name") == "master.mp4" for a in prior.get("artifacts", []))):
+                raise Failure("invalid_job")
+            uid = prior["jobId"]
+            digest = hydrate_master(root, prior, work / "inputs" / uid, guard)
+            references = [{"id":uid, "name":"master.mp4", "path":uid, "mime":"video/mp4","role":"video","sha256":digest}]
+        elif job.get("assetIds"):
             record, = job["context"]["assets"]
             uid = record["id"]
             hydrate_asset(root, job["cardId"], record, work / "inputs" / uid, guard)
@@ -55,6 +63,8 @@ def get_evidence(job, work, guard, *, root=None, playhead=None):
                 references = [{"id":uid, "name":uid, "path":uid, "mime":mime, "role":"reference","sha256":info["sha256"]}]
             else:
                 references, _ = download_references(job, work, guard)
+    except FileNotFoundError:
+        return [], [], []
     except Failure as exc:
         if exc.code not in ("waiting_material", "drive_unavailable", "drive_source_invalid"):
             raise
@@ -108,13 +118,16 @@ def respond(job, work, guard, progress, *, root=None):
             or [asset.get("id") for asset in assets] != ids
             or (assets and (not editing or link or root is None)) or (not editing and not link)):
         raise Failure("invalid_job")
+    output = ctx.get("jobId")
+    if output and (not editing or root is None or assets or link or ctx.get("previousJobIds") != [output]):
+        raise Failure("invalid_job")
     playhead = ctx.get("time")
     if playhead is not None and (type(playhead) not in (float, int) or not math.isfinite(playhead) or playhead < 0):
         raise Failure("invalid_job")
     session = subscription_session(work, guard)
     progress("reference", 15)
     images, timestamps, transcript = [], [], []
-    if ctx.get("observe") or (editing and (link or assets)):
+    if ctx.get("observe") or (editing and (link or assets or output)):
         images, timestamps, transcript = get_evidence(job, work, guard, root=root, playhead=playhead)
         evidence = "frames" if images else ("speech" if transcript else "unavailable")
     else:
@@ -125,7 +138,7 @@ def respond(job, work, guard, progress, *, root=None):
               "frameSeconds": timestamps, "transcript": json.dumps(transcript, ensure_ascii=False)[:14000]}
     if editing:
         packet.update(brief=ctx.get("brief"), sourceName=ctx.get("sourceName"), time=playhead,
-                      sourceKind=assets[0].get("role") if assets else ("reference" if link else None))
+                      sourceKind=assets[0].get("role") if assets else ("reference" if link else "edit" if output else None))
     progress("chat", 68)
     result = model_json(work, (EDIT_PROMPT if editing else PROMPT) + json.dumps(packet, ensure_ascii=False), guard, images=images,
                         schema=SCHEMA, requested_model=MODEL, reasoning="high", session=session)

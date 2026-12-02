@@ -1,0 +1,22 @@
+.card {position:relative;isolation:isolate;min-width:0;aspect-ratio:9/16;overflow:hidden;border:1px solid var(--border-glass);border-radius:14px;background:linear-gradient(150deg,#413c34,#252322 50%,#131414);color:#fff;container-type:inline-size;}
+.card > button.surface {display:flex;position:absolute;inset:0;width:100%;height:100%;padding:0;min-width:0;border:0;border-radius:0;background:transparent;color:#fff;text-align:left;align-items:stretch;justify-content:space-between;flex-direction:column;}
+.surface img,.card>video,.card>iframe {position:absolute;inset:0;width:100%;height:100%;border:0;object-fit:cover;}
+.surface::after {content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0006 0%,transparent 32%,#0001 42%,#000d 95%);pointer-events:none;}
+.top,.caption,.counters {position:relative;z-index:1;}
+.top {display:flex;justify-content:space-between;align-items:flex-start;gap:6px;padding:clamp(6px,4cqw,12px);}
+.play {display:grid;place-items:center;box-sizing:border-box;width:29px;height:29px;border-radius:50%;background:#151515ad;border:1px solid #ffffff50;}
+.caption {display:grid;align-content:end;gap:4px;padding:clamp(6px,5cqw,14px);line-height:1.2;overflow:hidden;}
+.caption strong,.caption small,.description {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;}
+.caption strong {font-size:clamp(13px,7.3cqw,22px);font-weight:650;letter-spacing:-.02em;}
+.caption small,.description {color:#e3e0dd;font-size:clamp(11px,5.2cqw,14px);}
+.caption small {-webkit-line-clamp:1;}
+.card:has(.counters) .caption {padding-bottom:var(--metric-height);}
+.card {--metric-height:32px;}
+.counters {position:absolute;inset:auto 0 0;min-height:calc(var(--metric-height) - 3px);display:grid;align-content:center;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 1px;margin:0;padding:3px clamp(4px,3cqw,12px);border-top:1px solid #ffffff26;background:#101010b5;color:white;font-size:clamp(10px,4.5cqw,13px);font-variant-numeric:tabular-nums;}
+.counters>div,.counters dt {min-width:0;display:flex;align-items:center;}
+.counters>div {gap:2px;justify-content:center;}
+.counters dd {margin:0;white-space:nowrap;}
+.counters svg {width:clamp(10px,6cqw,15px);flex-shrink:0;}
+.sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%);white-space:nowrap;}
+.surface:focus-visible {outline:2px solid var(--accent-gold);outline-offset:-4px;}
+@container (max-width:150px) { .counters {gap:1px;} .caption {gap:2px;} .card:has(.counters) .caption {padding-bottom:32px;} }

@@ -109,13 +109,37 @@ class ReferenceChatTests(unittest.TestCase):
             self.assertEqual(len(model.call_args.kwargs["images"]),4)
         reply, = store.run({"op":"readEditChat","cardId":card})["turns"]
         self.assertEqual((reply["status"],reply["evidence"]),("succeeded","frames"))
+        output_id = str(uuid4())
+        output_dir = self.root / "jobs" / output_id / "output"
+        output_dir.mkdir(parents=True)
+        (output_dir / "master.mp4").write_bytes(data)
+        with store.db_open() as db:
+            db.execute("INSERT INTO jobs(id,card,type,notes,created,payload,state) VALUES(?,?,?,?,?,?,?)",
+                       (output_id,card,"reel_render","",store.stamp(),"{}","{}"))
+        store.atomic_json(self.root / "results" / (output_id + ".json"), {
+            "jobId":output_id,"cardId":card,"type":"reel_render","status":"succeeded",
+            "result":{"data":{"masterSha256":hashlib.sha256(data).hexdigest()}},
+            "artifacts":[{"name":"master.mp4"}]})
+        with self.assertRaises(store.Problem):
+            store.run({**send,"cardId":"other","assetId":None,"jobId":output_id})
+        with patch.object(store, "REPO", WEB.parents[1]):
+            out_turn = store.run({"op":"sendEditChat","cardId":card,"requestId":str(uuid4()),
+                                  "message":"Сдвинь титр","jobId":output_id,"time":2.5})["turns"][-1]
+        self.assertEqual(out_turn["jobId"],output_id)
+        with (patch("reference_chat.subscription_session",return_value=object()),
+              patch("reference_chat.sandbox",return_value=[]),
+              patch("reference_chat.model_json",return_value={"reply":"Подвинь титр на полсекунды."}) as model):
+            self.queue.attempt(self.root / "queue" / (out_turn["id"]+".json"))
+            packet = json.loads(model.call_args.args[1].split("JSON с полем reply.\n",1)[1])
+            self.assertEqual((packet["sourceKind"],packet["time"]),("edit",2.5))
+            self.assertEqual(len(model.call_args.kwargs["images"]),4)
         second = store.run({"op":"sendEditChat","cardId":card,"requestId":str(uuid4()),
-                            "message":"Сравни с референсом","referenceId":self.ref})["turns"][1]
+                            "message":"Сравни с референсом","referenceId":self.ref})["turns"][-1]
         job = read_json(self.root / "queue" / (second["id"]+".json"))
         self.assertEqual(job["context"]["links"][0]["url"],"https://www.instagram.com/reel/abc/")
         self.assertEqual(job["context"]["history"][0]["source"],"лето.mp4")
         with store.db_open() as db:
-            self.assertFalse(store.jobs_for(db,card))
+            self.assertEqual([r["id"] for r in store.jobs_for(db,card)], [output_id])
 
     def test_login_blocks_before_download(self):
         first = store.run(self.send)["turns"][0]

@@ -13,19 +13,32 @@ async function json(response, label) {
   return response.json();
 }
 
+async function revealTools(page) {
+  if (!await page.getByTestId("production-job-reel_script").isVisible()) {
+    await page.getByTestId("reel-production-tools").click();
+  }
+}
+async function revealUploads(page) {
+  const disclosure = page.getByTestId("reel-edit-uploads");
+  if (!await page.getByTestId("production-upload-footage").isVisible()) await disclosure.click();
+}
 async function cardFromUi(page, origin, title) {
   await page.getByTestId("production-card-title").fill(title);
   const created = page.waitForResponse(res => res.url() === origin + "/api/studio-production/cards" && res.request().method() === "POST");
   await page.getByTestId("production-create").click();
   const row = await (await created).json();
   assert.equal(row.title, title);
-  const select = page.getByTestId("production-card-select");
-  await page.waitForFunction(id => document.querySelector('[data-testid="production-card-select"]')?.value === id, row.id);
-  assert.equal(await select.inputValue(), row.id);
+  if (new URL(page.url()).pathname.endsWith("/custom-reels")) {
+    await page.waitForURL(url => url.searchParams.get("edit") === row.id);
+    await page.getByTestId("reel-edit-desk").waitFor();
+  } else {
+    await page.waitForFunction(id => document.querySelector('[data-testid="production-card-select"]')?.value === id, row.id);
+  }
   return row;
 }
 
 async function testInterruptedUpload(page, source, cardBase) {
+  await revealUploads(page);
   const upload = page.getByTestId("production-upload-footage");
   const seen = [];
   let waiting = true;
@@ -55,7 +68,8 @@ async function testInterruptedUpload(page, source, cardBase) {
     const interrupted = partial.uploads[0];
     assert(interrupted.offset > 0 && interrupted.offset < interrupted.size);
     await page.reload({ waitUntil: "domcontentloaded" });
-    await page.getByTestId("production-card-select").selectOption(partial.id);
+    assert.equal(new URL(page.url()).searchParams.get("edit"), partial.id);
+    await revealUploads(page);
     await page.getByTestId("production-upload-footage").setInputFiles(source);
     const complete = page.waitForResponse(async res => {
       if (res.request().method() !== "PATCH" || !res.url().startsWith(cardBase + "/uploads/") || !res.ok()) return false;
@@ -109,6 +123,7 @@ async function verifyDriveCover(page, url, { touch = false } = {}) {
 }
 
 async function archiveOriginal({ page, cardBase, otherBase, storage, cardId, asset, source, visitor, headers }) {
+  await revealTools(page);
   const original = path.join(storage, "cards", cardId, "assets", asset.id, "original");
   const expected = sha256(await readFile(source));
   assert.equal(sha256(await readFile(original)), expected, "lost original before Drive verification");
@@ -155,12 +170,14 @@ async function archiveOriginal({ page, cardBase, otherBase, storage, cardId, ass
   assert.equal((await page.request.get(cover.replace(cardBase, otherBase))).status(), 404);
   assert.equal(await page.locator(`video[src*="${asset.id}"], video source[src*="${asset.id}"]`).count(), 0);
   await page.reload({waitUntil:"domcontentloaded"});
-  await page.getByTestId("production-card-select").selectOption(cardId);
+  assert.equal(new URL(page.url()).searchParams.get("edit"), cardId);
+  await revealTools(page);
   await verifyDriveCover(page, receipt.driveUrl);
   return receipt;
 }
 
 async function importDriveSource({page, base, cardId, storage, original}) {
+  await revealUploads(page);
   // The source lives only in the private test transport, outside the Studio data root.
   await copyFile(original, path.join(storage, "..", "stub-drive", "incoming-fixture.mp4"));
   await page.getByTestId("production-drive-url-footage").fill("https://drive.google.com/file/d/import_fixture_01/view");
@@ -265,6 +282,9 @@ async function checkQueueAndMaster({ page, headers, base, cardId, source, storag
   const initial = await master("reel_render", originalBytes);
   const movie = initial.url;
   await page.getByTestId("production-final-player").waitFor();
+  const program = page.getByTestId("reel-source-monitor");
+  await program.locator("video").filter({visible:true}).waitFor();
+  await page.waitForFunction(url => document.querySelector('[data-testid="reel-source-monitor"] video')?.currentSrc === url, movie);
   assert([403,404,409].includes((await page.request.get(movie + "?download=1")).status()), "master download available before acceptance");
   assert.equal(await page.getByTestId("production-download").count(), 0);
   const legacyOutput = path.join(storage,"jobs",initial.id,"output","master.mp4");
@@ -298,6 +318,7 @@ async function checkQueueAndMaster({ page, headers, base, cardId, source, storag
   await page.getByTestId("production-approve-final").click();
   await json(await approved, "approve reviewed master");
   await verifyDriveCover(page, revised.url);
+  await page.waitForFunction(url => document.querySelector('[data-testid="reel-source-monitor"] iframe')?.src === url.replace(/\/view$/, "/preview"), revised.url);
   assert.equal(await page.locator(`video[src*="${revised.id}"]`).count(), 0);
   assert([403,404,409].includes((await page.request.get(movie + "?download=1")).status()), "rejected version became downloadable");
   assert.equal((await visitor.request.get(movie)).status(), 401);
@@ -351,6 +372,8 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     await tile.click();
     await owner.getByTestId("production-secret").fill(secret);
     await owner.getByTestId("production-signin").click();
+    await owner.getByRole("region",{name:"Рилсы-прототипы"}).getByRole("button",{name:"Добавить рилс"}).waitFor();
+    await owner.getByTestId("workspace-create-btn").click();
     await owner.getByTestId("production-create").waitFor();
     const session = await json(await owner.request.get(base + "/session"), "owner session");
     assert(session.authenticated && session.csrfToken);
@@ -377,8 +400,10 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     assert.equal(first.id, savedId);
     assert.equal((await json(await owner.request.get(cardsUrl), "list after retry")).cards.length, 1);
     checks.lostCreateResponseIsIdempotent = true;
+    await owner.goto(origin + "/studio/custom-reels?edit=new");
     const second = await cardFromUi(owner, origin, "Второй контрольный ролик");
-    await owner.getByTestId("production-card-select").selectOption(first.id);
+    await owner.goto(origin + "/studio/custom-reels?edit=" + first.id);
+    await revealTools(owner);
     const cardBase = base + "/cards/" + first.id;
     const otherBase = base + "/cards/" + second.id;
     assert.equal((await owner.request.post(cardBase + "/jobs", { data: { type: "reel_script", requestId: randomUUID() }, headers: { Origin: origin } })).status(), 403);
@@ -426,7 +451,9 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     assert(mobileBounds && mobileBounds.x >= 0 && mobileBounds.x + mobileBounds.width <= 391);
     await visitor.getByTestId("production-secret").fill(secret);
     await visitor.getByTestId("production-signin").tap();
-    await visitor.getByTestId("production-card-select").selectOption(first.id);
+    await visitor.getByRole("region",{name:"Рилсы-прототипы"}).getByRole("button",{name:"Добавить рилс"}).waitFor();
+    await visitor.goto(origin + "/studio/custom-reels?edit=" + first.id);
+    await revealTools(visitor);
     await visitor.locator("strong").and(visitor.getByText(path.basename(original), { exact: true })).waitFor();
     assert(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await verifyDriveCover(visitor, receipt.driveUrl, {touch: true});

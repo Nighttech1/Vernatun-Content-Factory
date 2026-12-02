@@ -111,7 +111,7 @@ try {
   const preview = path.join(root, "монтажный-исходник.webm");
   execFileSync("ffmpeg", ["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=160x284:rate=20",
     "-t", "2", "-threads", "1", "-c:v", "libvpx-vp9", preview], {timeout: 30_000});
-  Object.assign(report.checks, await acceptMobileStudio({browser, origin, original: preview}));
+  Object.assign(report.checks, await acceptMobileStudio({browser, origin, original: preview, storage:publicStorage}));
   assert(Object.values(report.checks).every(Boolean));
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 } finally {

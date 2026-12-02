@@ -24,10 +24,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Read public profile counters
-        run: |
-          python3 -B shared/studio-worker/prototype_public.py > "$RUNNER_TEMP/public-metrics.json"
-          jq -e '(.version == 1) and (.cards | type == "array" and length > 0 and length <= 200)' "$RUNNER_TEMP/public-metrics.json" > /dev/null
       - name: Read pinned host trust
         if: env.HAS_HOST_KEYS != 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -52,5 +48,11 @@ jobs:
           if [[ -n "$HOST_KEYS" ]]; then printf '%s\n' "$HOST_KEYS" > "$d/hosts"; else cp previous-trust/known_hosts "$d/hosts"; fi
           port="${SSH_PORT:-22}"
           [[ "$SSH_USER" =~ ^[A-Za-z0-9_-]+$ && "$port" =~ ^[0-9]+$ ]]
-          ssh -i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12 "$SSH_USER@content.vernatunspeakclub.com" \
-            'runuser -u vernatun-worker -- sh -eu -c '\''umask 027; cd /var/lib/vernatun-content/scout; tmp=$(mktemp .metrics.XXXXXXXX); trap "rm -f -- $tmp" EXIT; cat > "$tmp"; mv -Tf "$tmp" public-metrics.json'\''' < "$RUNNER_TEMP/public-metrics.json"
+          studio_ssh() {
+            ssh -i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12 "$SSH_USER@content.vernatunspeakclub.com" "$@"
+          }
+          studio_ssh 'f=/var/lib/vernatun-content/scout/reel-prototypes.json; if test -f "$f"; then runuser -u vernatun-worker -- head -c 1048577 "$f"; else echo "[]"; fi' > "$d/edition.json"
+          python3 -B shared/studio-worker/prototype_public.py --selected-file "$d/edition.json" > "$d/public-metrics.json"
+          jq -e '(.version == 1) and (.cards | type == "array" and length > 0 and length <= 200)' "$d/public-metrics.json" > /dev/null
+          studio_ssh \
+            'runuser -u vernatun-worker -- sh -eu -c '\''umask 027; cd /var/lib/vernatun-content/scout; tmp=$(mktemp .metrics.XXXXXXXX); trap "rm -f -- $tmp" EXIT; cat > "$tmp"; mv -Tf "$tmp" public-metrics.json'\''' < "$d/public-metrics.json"

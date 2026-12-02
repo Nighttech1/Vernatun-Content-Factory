@@ -10,8 +10,8 @@ const sections = [
   { href: "/growth", label: "Ситуационный центр", shortLabel: "Ситцентр", Icon: ChartNoAxesColumnIncreasing },
 ];
 
-export function WorkspaceMobileNav({ current }: { current: "/growth" | "/plan" | "/studio" }) {
-  const compact = current === "/studio";
+export function WorkspaceMobileNav({ current }: { current: "/growth" | "/plan" | "/studio" | "/settings" }) {
+  const compact = current === "/studio" || current === "/settings";
   return (
     <nav className={styles.mobileNav} aria-label="Разделы фабрики">
       {sections.map(({ href, label, shortLabel, Icon }) => (

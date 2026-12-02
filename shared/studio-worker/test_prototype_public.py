@@ -4,13 +4,13 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from prototype_public import ProfileCards, cached_cards, public_snapshot
+from prototype_public import ProfileCards, ReelCaption, cached_cards, public_snapshot
 from prototype_scout import recommendation
 
 
 class PublicTests(unittest.TestCase):
     now = datetime(2026, 12, 1, 7, tzinfo=timezone.utc).timestamp()
-    page = """<article class="media-card"><a href="/reel/Some123"><span class="frame"><img src="cover"><span>Video</span></span></a>
+    page = """<article class="media-card"><a href="/reel/Some123"><span class="frame"><img src="/i/cover.jpg?u=public"><span>Video</span></span></a>
     <div class="body"><span class="by truncate">@mos.petikyan</span><p dir="auto">Армянский юмор <a href="/other">в Москве</a></p>
     <div class="media-meta"><span title="19,885"><i class="ico ico-play"></i>19.9K<span class="sr-only">plays</span></span>
     <span title="0"><i class="ico ico-heart"></i>0</span><time datetime="2026-11-30T08:52:31.000Z">date</time></div></div></article>"""
@@ -24,12 +24,24 @@ class PublicTests(unittest.TestCase):
         row, info = self.parse(self.page)[0]
         self.assertEqual((info["view_count"], info["like_count"]), (19885, 0))
         self.assertEqual(info["description"], "Армянский юмор в Москве")
+        self.assertEqual(info["thumbnail"], "https://picmany.com/i/cover.jpg?u=public")
         self.assertNotIn("comment_count", info)
         self.assertEqual(row["tags"], ["Юмор", "Диаспора"])
         self.assertFalse(self.parse(self.page.replace("/reel/", "/p/")))
         self.assertFalse(self.parse(self.page.replace("@mos.petikyan", "@another")))
         self.assertFalse(self.parse(self.page.replace("Армянский юмор", "Новая скидка на армянский юмор")))
         self.assertNotIn("view_count", self.parse(self.page.replace('title="19,885"', 'title="19.9K"'))[0][1])
+
+    def test_full_caption_belongs_to_exact_reel_and_author(self):
+        source = {"@type": "VideoObject", "url": "https://picmany.com/reel/Some123",
+                  "author": {"url": "https://picmany.com/mos.petikyan"}, "description": "Армянский юмор"}
+        def parse(post):
+            parser = ReelCaption("Some123", "mos.petikyan")
+            parser.feed('<script type="application/ld+json">' + json.dumps(post) + '</script>')
+            return parser.caption
+        self.assertEqual(parse(source), "Армянский юмор")
+        self.assertIsNone(parse({**source, "url": "https://picmany.com/reel/Other"}))
+        self.assertIsNone(parse({**source, "author": {"url": "https://picmany.com/other"}}))
 
     def test_historical_source_timestamp_validation_and_numeric_evidence(self):
         row, info = self.parse(self.page)[0]

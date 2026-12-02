@@ -13,6 +13,7 @@ import { BrandPanel } from "@/components/settings/BrandPanel";
 import { DesignPreviewPanel } from "@/components/settings/DesignPreviewPanel";
 import { DesignLibraryCarousel } from "@/components/settings/DesignLibraryCarousel";
 import { LandscapesPanel } from "@/components/settings/LandscapesPanel";
+import { ReelRetentionSetting } from "./ReelRetentionSetting";
 import { GrowthInsightsSettings } from "./GrowthInsightsSettings";
 import { PlatformsPanel } from "@/components/settings/PlatformsPanel";
 import { PublicistSettingsPanel } from "@/components/settings/PublicistSettingsPanel";
@@ -53,7 +54,7 @@ export function SettingsShell() {
 
   return (
     <div
-      className="relative -mx-4 flex w-full max-w-none flex-col gap-6 px-1 pb-8 md:-mx-6 md:px-2 xl:pr-8"
+      className="relative flex w-full min-w-0 max-w-none flex-col gap-6 pb-8 lg:-mx-6 lg:px-2 xl:pr-8"
       data-testid="settings-shell"
       data-pad="s50-wide"
     >
@@ -123,10 +124,9 @@ export function SettingsShell() {
           >
             Рилсы
           </h2>
-          <p className="text-xs text-[var(--text-muted)]">
-            Сколько карточек в dual-feed (Наши и Конкуренты).
-          </p>
         </div>
+
+        <ReelRetentionSetting />
 
         {!hydrated ? (
           <p className="text-sm text-[var(--text-muted)]" aria-live="polite">

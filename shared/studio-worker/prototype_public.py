@@ -1,4 +1,5 @@
 """Read exact public counters from Reel cards on a bounded set of Armenian culture profiles."""
+import argparse
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 import json
@@ -48,11 +49,17 @@ class ProfileCards(HTMLParser):
         if tag == "article" and "media-card" in classes:
             self.card = {"caption": [], "by": [], "metrics": {}}
             self.stack = []
+        if self.card is not None and tag == "img" and self.stack and self.stack[-1][1] == "frame":
+            src = attrs.get("src") or ""
+            if src.startswith("/i/") and len(src) <= 4080:
+                self.card["thumbnail"] = ROOT.rstrip("/") + src
         if self.card is None or tag in ("img", "br", "input", "meta", "link", "hr", "source", "wbr"):
             return
         field = self.stack[-1][1] if self.stack else ""
         if tag == "a" and (m := CODE.fullmatch(attrs.get("href", ""))) and not field:
             self.card["code"] = m[1]
+        if tag == "span" and "frame" in classes and self.card.get("code"):
+            field = "frame"
         if "by" in classes:
             field = "by"
         elif tag == "p":
@@ -102,12 +109,69 @@ class ProfileCards(HTMLParser):
         self.items.append(({"url": url, "tags": tags}, {
             "webpage_url": url, "uploader_id": self.profile, "description": caption,
             "timestamp": date.timestamp(), **card["metrics"],
+            **({"thumbnail": card["thumbnail"]} if card.get("thumbnail") else {}),
         }))
 
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
+
+
+class ReelCaption(HTMLParser):
+    """Keep the full description only when the structured post and author match."""
+    def __init__(self, code, profile):
+        super().__init__()
+        self.url = ROOT + "reel/" + code
+        self.author = ROOT + profile
+        self.structured = False
+        self.caption = None
+        self.cover = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self.structured = dict(attrs).get("type") == "application/ld+json"
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self.structured = False
+
+    def handle_data(self, data):
+        if not self.structured:
+            return
+        try:
+            post = json.loads(data)
+        except ValueError:
+            return
+        if not isinstance(post, dict) or post.get("@type") != "VideoObject" or post.get("url") != self.url:
+            return
+        author = post.get("author")
+        caption = post.get("description")
+        if isinstance(author, dict) and author.get("url") == self.author and isinstance(caption, str):
+            self.caption = " ".join(caption.split())[:2200]
+            thumbnail = post.get("thumbnailUrl")
+            if isinstance(thumbnail, list):
+                thumbnail = next((item for item in thumbnail if isinstance(item, str)), None)
+            if isinstance(thumbnail, str) and thumbnail.startswith(ROOT + "i/") and len(thumbnail) <= 4096:
+                self.cover = thumbnail
+
+
+def read_public_html(opener, url, guard, deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return None
+    req = Request(url, headers={"Accept": "text/html", "User-Agent": "Vernatun-Studio/1.0"})
+    with opener.open(req, timeout=min(6, remaining)) as response:
+        if response.geturl() != url or response.headers.get_content_type() != "text/html":
+            return None
+        data = bytearray()
+        while len(data) <= MAX_BYTES and time.monotonic() < deadline:
+            guard()
+            piece = response.read(65536)
+            if not piece:
+                return data.decode("utf-8")
+            data.extend(piece)
+    return None
 
 
 def public_cards(guard):
@@ -120,27 +184,46 @@ def public_cards(guard):
         if remaining <= 0:
             break
         url = ROOT + profile
-        req = Request(url, headers={"Accept": "text/html", "User-Agent": "Vernatun-Studio/1.0"})
         try:
-            with opener.open(req, timeout=min(6, remaining)) as response:
-                if response.geturl() != url or response.headers.get_content_type() != "text/html":
-                    continue
-                data = bytearray()
-                while len(data) <= MAX_BYTES and time.monotonic() < deadline:
-                    guard()
-                    piece = response.read(65536)
-                    if not piece:
-                        break
-                    data.extend(piece)
-                else:
-                    continue
+            html = read_public_html(opener, url, guard, deadline)
+            if html is None:
+                continue
             parser = ProfileCards(profile)
-            parser.feed(data.decode("utf-8"))
+            parser.feed(html)
             parser.close()
             for row, info in parser.items:
                 yield row, info, url
         except (OSError, URLError, HTTPException, UnicodeError, ValueError):
             continue
+
+
+def detail_for(code, author, opener, guard, deadline):
+    detail = ReelCaption(code, author)
+    try:
+        page = read_public_html(opener, detail.url, guard, deadline)
+        if page:
+            detail.feed(page)
+            detail.close()
+    except (OSError, URLError, HTTPException, UnicodeError, ValueError):
+        pass
+    return detail
+
+
+def public_caption_details(records, guard):
+    # Collect all profiles first so a slow detail page cannot displace a source.
+    rows = list(records)
+    opener = build_opener(NoRedirect())
+    deadline = time.monotonic() + 45
+    descriptions_left = 12
+    for row, info, source in rows:
+        # Profile cards truncate captions around 220 characters.
+        if len(info["description"]) >= 210 and descriptions_left and time.monotonic() < deadline:
+            descriptions_left -= 1
+            code = row["url"].split("/")[-2]
+            detail = detail_for(code, info["uploader_id"], opener, guard, deadline)
+            if detail.caption and detail.caption.startswith(info["description"].rstrip("…")):
+                info["description"] = detail.caption
+        yield row, info, source
 
 
 COUNTERS = {"views": "view_count", "likes": "like_count", "comments": "comment_count"}
@@ -153,6 +236,7 @@ def public_snapshot(records, now):
         rows.append({"code": row["url"].split("/")[-2], "author": info["uploader_id"],
                      "caption": info["description"], "publishedAt": datetime.fromtimestamp(
                          info["timestamp"], timezone.utc).isoformat(), "sourceUrl": source,
+                     **({"coverUrl": info["thumbnail"]} if info.get("thumbnail") else {}),
                      **{key: info[field] for key, field in COUNTERS.items() if field in info}})
     return {"version": 1, "observedAt": datetime.fromtimestamp(now, timezone.utc).isoformat(), "cards": rows}
 
@@ -167,9 +251,9 @@ def timestamp(value):
         return None
 
 
-def cached_cards(folder, now, bundled=BUNDLED):
+def cached_cards(folder, now, bundled=BUNDLED, *, require_topics=True):
     snapshots = []
-    for path in (folder / "public-metrics.json", bundled):
+    for path in dict.fromkeys((folder / "public-metrics.json", bundled)):
         try:
             if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_BYTES:
                 continue
@@ -197,16 +281,63 @@ def cached_cards(folder, now, bundled=BUNDLED):
             if not 0 <= now - published < 30 * 86400:
                 continue
             tags = topics(caption)
-            if not tags:
+            if require_topics and not tags:
                 continue
             url = f"https://www.instagram.com/reel/{code}/"
             metrics = {field: card[key] for key, field in COUNTERS.items() if key in card}
             yield ({"url": url, "tags": tags}, {"webpage_url": url, "uploader_id": author,
-                   "description": caption, "timestamp": published, **metrics}, ROOT + author, observed)
+                   "description": caption, "timestamp": published, **metrics,
+                   **({"thumbnail": card["coverUrl"]} if card.get("coverUrl") else {})}, ROOT + author, observed)
+
+
+def selected_pairs(file, now):
+    if file and file.is_file() and file.stat().st_size <= MAX_BYTES:
+        try:
+            items = json.loads(file.read_bytes())
+        except (OSError, ValueError):
+            items = []
+        if isinstance(items, list):
+            for item in items[:200]:
+                if not isinstance(item, dict) or item.get("metricSource") != "picmany":
+                    continue
+                code = re.fullmatch(r"https://www\.instagram\.com/reel/([A-Za-z0-9_-]{3,64})/", str(item.get("url", "")))
+                author = item.get("author")
+                if code and author in PROFILES:
+                    yield code[1], author
+    # Backfill the first edition on installations without a scout history.
+    for row, info, _, _ in cached_cards(BUNDLED.parent, now, require_topics=False):
+        yield row["url"].split("/")[-2], info["uploader_id"]
+
+
+def prior_visuals(snapshot, now, selected_file=None):
+    # Refresh exact source pages of recent selections missing from profile grids,
+    # without re-dating old counters or inserting an unselected recommendation.
+    seen = {row["code"] for row in snapshot["cards"] if row.get("coverUrl")}
+    visuals = []
+    deadline = time.monotonic() + 45
+    opener = build_opener(NoRedirect())
+    attempted = 0
+    for code, author in selected_pairs(selected_file, now):
+        if code in seen:
+            continue
+        if attempted >= 12 or time.monotonic() >= deadline:
+            break
+        seen.add(code)
+        attempted += 1
+        detail = detail_for(code, author, opener, lambda: None, deadline)
+        if detail.cover:
+            visuals.append({"code": code, "author": author, "sourceUrl": ROOT + author,
+                            "caption": detail.caption, "coverUrl": detail.cover})
+    return visuals
 
 
 if __name__ == "__main__":
-    snapshot = public_snapshot(public_cards(lambda: None), time.time())
+    cli = argparse.ArgumentParser()
+    cli.add_argument("--selected-file", type=Path)
+    args = cli.parse_args()
+    records = public_caption_details(public_cards(lambda: None), lambda: None)
+    snapshot = public_snapshot(records, time.time())
+    snapshot["visuals"] = prior_visuals(snapshot, time.time(), args.selected_file)
     if not snapshot["cards"]:
         sys.exit("No verifiable public Reel cards fetched")
     print(json.dumps(snapshot, ensure_ascii=False, allow_nan=False))

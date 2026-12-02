@@ -202,9 +202,9 @@ async function dispatch(req: Request, p: string[]) {
     if (method === "POST") {
       const turn = await body(req, z.object({
         requestId: z.string().uuid(), message: z.string().trim().min(1).max(4000),
-        assetId: z.string().uuid().optional(), referenceId: z.string().uuid().optional(),
+        assetId: z.string().uuid().optional(), referenceId: z.string().uuid().optional(), jobId: z.string().uuid().optional(),
         time: z.number().finite().nonnegative().optional(),
-      }).strict().refine(value => !(value.assetId && value.referenceId)));
+      }).strict().refine(value => [value.assetId, value.referenceId, value.jobId].filter(Boolean).length <= 1));
       return json(await store("sendEditChat", { cardId, ...turn }));
     }
   }

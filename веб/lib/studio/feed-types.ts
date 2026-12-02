@@ -26,6 +26,9 @@ export type FeedPost = {
   id: string;
   source: FeedPostSource;
   title: string;
+  description?: string;
+  /** Only observed source values; legacy feed metrics may contain default zeros. */
+  reelMetrics?: { likes?: number | null; views?: number | null; sends?: number | null };
   thumbUrl?: string;
   metrics: FeedPostMetrics;
   topicTags?: string[];

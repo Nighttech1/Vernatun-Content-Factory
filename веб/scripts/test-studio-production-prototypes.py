@@ -1,5 +1,6 @@
 """Real SQLite regression tests for retention, deduplication, and source validation."""
 import datetime as dt
+import json
 import sqlite3
 import unittest
 
@@ -41,6 +42,29 @@ class Prototypes(unittest.TestCase):
         self.assertIsNone(entry["expiresAt"])
         with self.assertRaises(ValueError):
             self.api("Update", id=entry["id"], tags=["bad\x00tag"])
+
+    def test_tag_catalog_backfills_reuses_and_survives_deletion(self):
+        prototypes.schema(self.db)
+        for code, label in (("a","Танцы"),("b","танцы")):
+            self.db.execute("INSERT INTO reel_prototypes VALUES(?,?,?,?,?,?,?,?,?,?)",
+                            (code,code,"https://www.instagram.com/reel/"+code+"/",code,json.dumps([label]),
+                             "manual",1,prototypes.iso(self.day),None,None))
+        self.db.commit()
+        library = self.api("List")
+        self.assertEqual(library["tags"], ["Танцы"])
+        self.assertEqual([r["tags"] for r in library["items"]], [["Танцы"],["Танцы"]])
+        self.assertEqual(self.api("CreateTag",name=" #ТАНЦЫ ")["tags"], ["Танцы"])
+        self.assertEqual(self.api("CreateTag",name="Без рилсов")["tag"], "Без рилсов")
+        for row in library["items"]:
+            self.api("Delete",id=row["id"])
+        self.assertEqual(self.api("List")["tags"], ["Без рилсов","Танцы"])
+        scout = self.api("List",suggestions=[{**self.scout(),"tags":["танцы","Монтаж"]}])["items"][0]
+        self.assertEqual(scout["tags"],["Танцы","Монтаж"])
+        edited = self.api("Update",id=scout["id"],tags=["МОНТАЖ","Тема"])
+        self.assertEqual(edited["item"]["tags"],["Монтаж","Тема"])
+        self.assertIn("Тема", self.api("List")["tags"])
+        with self.assertRaises(ValueError):
+            self.api("CreateTag",name="   #  ")
 
     def test_drive_file_manual_only(self):
         first = self.api("Create", url="https://drive.google.com/open?id=example_1")["item"]
@@ -103,6 +127,20 @@ class Prototypes(unittest.TestCase):
         row = next(r for r in self.api("List", days=1, suggestions=[newer])["items"] if "Batch0" in r["url"])
         self.assertEqual(row["views"], 12345)
         self.assertIsNone(row["likes"])
+
+    def test_cover_backfill_preserves_metrics_and_owner_title(self):
+        base = {**self.scout(), "metricsObservedAt": prototypes.iso(self.day), "sends": 0}
+        row = self.api("List", suggestions=[base])["items"][0]
+        self.api("Update", id=row["id"], title="Наш заголовок")
+        cover = "https://picmany.com/i/thumb.jpg?u=public"
+        update = {**base, "coverUrl": cover, "caption": "Подпись автора", "visualObservedAt": "2026-12-02T00:00:00Z"}
+        revised = self.api("List", days=1, suggestions=[update])["items"][0]
+        self.assertEqual((revised["coverUrl"], revised["caption"], revised["title"], revised["sends"]),
+                         (cover, "Подпись автора", "Наш заголовок", 0))
+        stale = {**base, "coverUrl": "https://picmany.com/i/old.jpg", "caption": "Старая подпись"}
+        self.assertEqual(self.api("List", days=1, suggestions=[stale])["items"][0], revised)
+        for invalid in ("https://picmany.com.evil/i/a", "https://picmany.com/not-image", "data:image/png;base64,demo"):
+            self.assertIsNone(prototypes.cover_url(invalid))
 
     def test_metric_evidence_belongs_to_this_reel_or_author(self):
         sample = {**self.scout(), "author": "club", "metricsObservedAt": prototypes.iso(self.day)}

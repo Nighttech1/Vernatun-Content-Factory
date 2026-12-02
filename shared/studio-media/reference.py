@@ -203,7 +203,7 @@ def fetch(url, output, *, metadata_only=False):
             info = json.loads(metadata.read_text(encoding="utf-8"))
             return {key: info.get(key) for key in ("id", "webpage_url", "title", "description",
                     "uploader", "channel", "uploader_id", "view_count", "like_count", "comment_count",
-                    "repost_count", "save_count", "upload_date", "timestamp")}
+                    "repost_count", "save_count", "upload_date", "timestamp", "thumbnail")}
         file = results / "original"
         if file.is_symlink() or not file.is_file() or not 0 < file.stat().st_size <= MAX_FILE:
             raise ValueError("Public source unavailable; upload the original file")

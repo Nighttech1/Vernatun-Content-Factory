@@ -7,7 +7,7 @@ import styles from "./edit-desk.module.css";
 
 export type MonitorSource = {
   key: string; title: string; native?: string; embed?: string; original?: string;
-  assetId?: string; referenceId?: string;
+  assetId?: string; referenceId?: string; jobId?: string;
 };
 
 export function SourceMonitor({source, onTime}: {source?: MonitorSource; onTime: (value: number) => void}) {

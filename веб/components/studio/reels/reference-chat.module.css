@@ -13,3 +13,11 @@
 .chat textarea { width:100%; resize:vertical; padding:10px; border:1px solid var(--border-glass,#50545a); border-radius:8px; background:var(--bg-card,#141820); color:inherit; }
 .chat button { min-height:40px; border:1px solid var(--border-glass,#50545a); border-radius:8px; padding:6px 12px; color:inherit; cursor:pointer; }
 .chat button:disabled { opacity:.5; cursor:default; }
+.chat.montage {display:flex; flex-direction:column; min-height:0; height:100%; overflow:hidden; gap:8px;}
+.montage header {padding-bottom:8px; border-bottom:1px solid var(--desk-line);}
+.montage .history {flex:1 1 0; min-height:0; max-height:none; align-content:start; overscroll-behavior:contain; scrollbar-width:thin;}
+.montage .history:empty {display:block;}
+.montage form {flex:none; margin-top:auto;}
+.montage .actions {justify-content:flex-end;}
+.montage .user {margin-inline-start:clamp(0px,2vw,20px);}
+.srLabel {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;}
