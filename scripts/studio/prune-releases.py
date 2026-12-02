@@ -102,9 +102,9 @@ def in_use(root):
     return False
 
 
-def require_live_versions():
-    for base, previous, service in ((WEB, PREVIOUS_WEB, "content-factory"), (WORKER, PREVIOUS_WORKER, "vernatun-content-worker")):
-        current = base / "releases" / CURRENT
+def require_live_versions(current_id=CURRENT, previous_web=PREVIOUS_WEB, previous_worker=PREVIOUS_WORKER):
+    for base, previous, service in ((WEB, previous_web, "content-factory"), (WORKER, previous_worker, "vernatun-content-worker")):
+        current = base / "releases" / current_id
         rollback = base / "releases" / previous
         if (base / "current").resolve(strict=True) != current or rollback.resolve(strict=True) != rollback or not rollback.is_dir():
             raise RuntimeError("unexpected current or rollback release")
@@ -114,7 +114,7 @@ def require_live_versions():
             raise RuntimeError("unexpected service working directory")
 
 
-def prune(root, archive, *, git):
+def prune(root, archive, *, git, versions=()):
     if not os.path.lexists(root):
         print("CF_PRUNE_ALREADY_ABSENT", root.name)
         return
@@ -126,7 +126,7 @@ def prune(root, archive, *, git):
     if not same_as_archive(root, archive, git=git):
         print("CF_PRUNE_RETAINED_DIFFERENCES", root.name)
         return
-    require_live_versions()
+    require_live_versions(*versions)
     if in_use(root):
         print("CF_PRUNE_RETAINED_IN_USE", root.name)
         return
@@ -158,9 +158,8 @@ def reclaim_archived_web():
     retired = ("9d6f4adc6e0b2722dd91656c6b0a45a31aa0690f", "53c53f71ca01a895468178ec2e0e30db0724f066")
     with open("/run/lock/vernatun-studio-install.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if (WEB / "current").resolve(strict=True) != current or rollback.resolve(strict=True) != rollback:
-            raise RuntimeError("Unexpected live or rollback release")
-        subprocess.run(["systemctl", "is-active", "--quiet", "content-factory.service"], check=True)
+        versions = (current.name, rollback.name, rollback.name)
+        require_live_versions(*versions)
         for version in retired:
             root = WEB / "releases" / version
             if not root.exists() or shutil.disk_usage(WEB).free >= 7120000000:
@@ -169,7 +168,7 @@ def reclaim_archived_web():
                 if record.resolve(strict=True) != record or not re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{40}", record.parent.name):
                     continue
                 if record.read_text().strip() == str(root):
-                    prune(root, record.parent / "previous-release.tar.gz", git=False)
+                    prune(root, record.parent / "previous-release.tar.gz", git=False, versions=versions)
                     if not root.exists():
                         break
         print("CF_AVAILABLE_BYTES", shutil.disk_usage(WEB).free, flush=True)
