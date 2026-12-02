@@ -57,8 +57,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage })
       const url = "/studio/" + moduleId + "/analytics";
       const link = page.getByTestId("module-top-analytics");
       assert.equal(await link.getAttribute("href"),url);
-      await link.tap();
-      await page.waitForURL(url => url.pathname === "/studio/" + moduleId + "/analytics");
+      await Promise.all([page.waitForURL(origin + url, {waitUntil:"domcontentloaded"}), link.tap()]);
       const dashboard = page.getByTestId("analytics-dashboard");
       await dashboard.getByRole("heading",{name:"Запуск этапов"}).waitFor();
       assert.equal(await dashboard.getAttribute("data-module-id"),moduleId);

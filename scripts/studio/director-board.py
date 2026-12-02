@@ -32,7 +32,8 @@ def run(args, origin=ORIGIN):
             return json.load(response)
 
     view = request()
-    cards = {card["id"]: card for card in view["cards"]}
+    active = set(view["activeCardIds"])
+    cards = {card["id"]: card for card in view["cards"] if card["id"] in active}
     if args.command == "list":
         return [{"id": c["id"], "column": c["column"], "title": c["title"]} for c in cards.values()]
     card = cards.get(args.card)

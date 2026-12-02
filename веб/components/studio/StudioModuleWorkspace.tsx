@@ -486,7 +486,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                 data-testid="module-top-nav"
                 className="flex flex-wrap items-center justify-end gap-2"
               >
-                <Link
+                <a
                   href={`/studio/${encodeURIComponent(moduleId)}/analytics`}
                   data-testid="module-top-analytics"
                   className={cn(
@@ -495,7 +495,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                   )}
                 >
                   Аналитика
-                </Link>
+                </a>
                 {productionOnly ? null : isCarouselEngine ? (
                   <GlowButton
                     data-testid="create-carousel-btn"

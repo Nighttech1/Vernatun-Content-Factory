@@ -131,7 +131,7 @@ jobs:
             if [[ "$op" = update-worker-software ]]; then
               previous="$(jq -r .previousWorker .github/ops/studio-infrastructure.json)"
               [[ "$previous" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-              git archive --format=tar.gz --output="$d/worker.tgz" "$GITHUB_SHA" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' scripts/studio/seed-pilot.py
+              git archive --format=tar.gz --output="$d/worker.tgz" "$GITHUB_SHA" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' scripts/studio/seed-pilot.py scripts/studio/director-board.py
               [[ "$(wc -c < "$d/worker.tgz")" -lt 67108864 ]]
               digest="$(sha256sum "$d/worker.tgz" | cut -d' ' -f1)"
               ssh "${ssh_args[@]}" "$host" "umask 077; cat > '$stage/worker.tgz'" < "$d/worker.tgz"
