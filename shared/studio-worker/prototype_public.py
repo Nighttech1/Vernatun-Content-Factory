@@ -313,6 +313,9 @@ def prior_visuals(snapshot, now, selected_file=None):
     # Refresh exact source pages of recent selections missing from profile grids,
     # without re-dating old counters or inserting an unselected recommendation.
     seen = {row["code"] for row in snapshot["cards"] if row.get("coverUrl")}
+    cached = {(row["url"].split("/")[-2], info["uploader_id"]): info
+              for row, info, _, _ in cached_cards(BUNDLED.parent, now, require_topics=False)
+              if info.get("thumbnail")}
     visuals = []
     deadline = time.monotonic() + 45
     opener = build_opener(NoRedirect())
@@ -325,6 +328,9 @@ def prior_visuals(snapshot, now, selected_file=None):
         seen.add(code)
         attempted += 1
         detail = detail_for(code, author, opener, lambda: None, deadline)
+        if not detail.cover and (code, author) in cached:
+            info = cached[code, author]
+            detail.cover, detail.caption = info["thumbnail"], info["description"]
         if detail.cover:
             visuals.append({"code": code, "author": author, "sourceUrl": ROOT + author,
                             "caption": detail.caption, "coverUrl": detail.cover})

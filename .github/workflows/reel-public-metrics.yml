@@ -54,5 +54,11 @@ jobs:
           studio_ssh 'f=/var/lib/vernatun-content/scout/reel-prototypes.json; if test -f "$f"; then runuser -u vernatun-worker -- head -c 1048577 "$f"; else echo "[]"; fi' > "$d/edition.json"
           python3 -B shared/studio-worker/prototype_public.py --selected-file "$d/edition.json" > "$d/public-metrics.json"
           jq -e '(.version == 1) and (.cards | type == "array" and length > 0 and length <= 200)' "$d/public-metrics.json" > /dev/null
+          jq -r --slurpfile edition "$d/edition.json" '
+            [.cards[], (.visuals // [])[]] as $media | $edition[0][] |
+            (.url | split("/") | map(select(length > 0)) | last) as $code |
+            "Selected reel " + $code + ": cover=" +
+            (any($media[]; .code == $code and (.coverUrl | type == "string")) | tostring)
+          ' "$d/public-metrics.json"
           studio_ssh \
             'runuser -u vernatun-worker -- sh -eu -c '\''umask 027; cd /var/lib/vernatun-content/scout; tmp=$(mktemp .metrics.XXXXXXXX); trap "rm -f -- $tmp" EXIT; cat > "$tmp"; chmod 0640 "$tmp"; mv -Tf "$tmp" public-metrics.json'\''' < "$d/public-metrics.json"
