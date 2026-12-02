@@ -51,6 +51,15 @@ jobs:
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
           fi
           op="$(jq -r .operation .github/ops/studio-infrastructure.json)"
+          if [[ "$op" = verify-studio-tools ]]; then
+            ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/inventory.sh
+            ssh "${ssh_args[@]}" "$host" 'systemctl is-active --quiet vernatun-content-worker.service &&
+              systemd-run --quiet --wait --pipe --collect --property=User=vernatun-worker --property=Group=vernatun-studio \
+              --property=UMask=0077 --property=NoNewPrivileges=true --property=PrivateTmp=true \
+              --property=RuntimeMaxSec=420 --property=Nice=10 --property=LimitCORE=0 \
+              --property=EnvironmentFile=/etc/vernatun-content-worker.env /usr/bin/python3 -I -B -' < scripts/studio/verify-studio-tools.py
+            exit 0
+          fi
           if [[ "$op" = verify-reel-comparison ]]; then
             ssh "${ssh_args[@]}" "$host" 'systemctl is-active --quiet vernatun-content-worker.service &&
               systemd-run --quiet --wait --pipe --collect --unit=vernatun-verify-reel-comparison \
