@@ -152,6 +152,23 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await page.setViewportSize({width:1366,height:900});
     const [left,right,board] = await Promise.all([calendar.boundingBox(),releases.boundingBox(),page.getByTestId("growth-kanban").boundingBox()]);
     assert(left.x + left.width <= right.x + 1 && left.y < board.y && right.y < board.y);
+    // The clean installation only contains archived cards. Activate one real seed in
+    // this browser response so the list and the board can open the same record.
+    const response = await page.request.get(origin + "/api/growth-workspace");
+    assert(response.ok());
+    const workspace = await response.json();
+    const seed = workspace.cards[0];
+    assert(seed,"В тестовой поставке отсутствует исходная карточка контент-плана");
+    await page.route("**/api/growth-workspace",route => route.fulfill({json:{...workspace,activeCardIds:[seed.id]}}));
+    await page.reload();
+    await releases.getByLabel("Период плана выпусков").selectOption("all");
+    for (const button of [releases.getByTestId("release-card-" + seed.id),page.getByTestId("growth-open-" + seed.id)]) {
+      await button.click();
+      const detail = page.getByTestId("growth-card-dialog");
+      await detail.getByRole("heading",{name:seed.title,exact:true}).waitFor();
+      await page.keyboard.press("Escape");
+      await detail.waitFor({state:"detached"});
+    }
     return {scheduledReelsMetrics:true, prototypeLibrary:true, perPrototypeConversation:true, retention:true, planAndStudioNavigation:true};
   } catch (error) {
     const panels = page.getByTestId("reel-prototypes");
