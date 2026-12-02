@@ -1,4 +1,5 @@
 """Read-only VPS audit. Exercise the installed worker with disposable local fixtures."""
+import base64
 import hashlib
 import json
 import os
@@ -7,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from uuid import uuid4
+import time
 
 
 def emit(label, value):
@@ -32,6 +35,17 @@ def smoke_asr(work, production):
             phrase in text for phrase in ("добрый вечер","в клубе","проверка звука","завершена")):
         raise ValueError("Russian speech or timestamps failed verification")
     return {"runtime":"local whisper.cpp","language":result["language"],"segments":len(result["segments"])}
+
+
+def smoke_dictation(work, production):
+    speech = Path("/opt/vernatun-media/asr/SMOKE-RU.ogg").read_bytes()
+    context = {"audio":base64.b64encode(speech).decode(),"mime":"audio/ogg","sha256":hashlib.sha256(speech).hexdigest()}
+    job = {"jobId":str(uuid4()),"cardId":"dictation-smoke","type":"reel_dictation","assetIds":[],"context":context}
+    result = production.transcribe_dictation(job,work,lambda:None)
+    text = result["data"]["text"].casefold()
+    if not all(word in text for word in ("добрый вечер","в клубе","проверка звука","завершена")):
+        raise ValueError("Dictation failed known Russian phrases")
+    return {"runtime":"local whisper.cpp","knownPhrases":4}
 
 
 def smoke_motion(work, production):
@@ -64,6 +78,31 @@ def smoke_motion(work, production):
             "codecs":[qa["videoCodec"],qa["audioCodec"]],"zoomAreaRatio":round(end/start,2),"contactSheetVerified":True}
 
 
+def audit_drive(drive_class):
+    config = Path(os.environ.get("STUDIO_DRIVE_CONFIG", "/var/lib/vernatun-worker-private/drive/config.json"))
+    if not config.is_file():
+        return {"status":"configure","reason":"missing_drive_configuration"}
+    deadline = time.monotonic() + 90
+    def guard():
+        if time.monotonic() >= deadline:
+            raise TimeoutError()
+    drive = drive_class.from_config(guard)
+    for folder in {drive.folder, drive.output_folder, *drive.source_folders}:
+        meta = drive._json("/" + folder, fields="id,mimeType,trashed,capabilities(canAddChildren,canListChildren)")
+        if (meta.get("id") != folder or meta.get("trashed") is not False
+                or meta.get("mimeType") != "application/vnd.google-apps.folder"):
+            raise ValueError("Unavailable Drive folder")
+        capabilities = meta.get("capabilities", {})
+        if folder in (drive.folder, drive.output_folder) and capabilities.get("canAddChildren") is not True:
+            raise ValueError("Drive destination does not accept files")
+        if folder in drive.source_folders and capabilities.get("canListChildren") is not True:
+            raise ValueError("Drive source does not allow listing")
+    result = {"status":"ok","mediaFolder":True,"outputFolder":True,"sourceFolders":len(drive.source_folders)}
+    if not drive.source_folders:
+        result.update(status="configure",reason="missing_source_folders")
+    return result
+
+
 def main():
     worker = Path("/opt/vernatun-media/worker/current").resolve(strict=True)
     sys.path.insert(0,str(worker/"shared/studio-worker"))
@@ -85,7 +124,13 @@ def main():
             tools[tool] = "version unavailable"
     emit("STUDIO_TOOL_VERSIONS",tools)
     failures = []
-    for label, test in [("ASR",smoke_asr),("MOTION",smoke_motion)]:
+    try:
+        emit("STUDIO_DRIVE", audit_drive(production.Drive))
+    except Exception as exc:
+        # Provider messages and request URLs may identify files or accounts.
+        emit("STUDIO_DRIVE", {"status":"failed","error":type(exc).__name__})
+        failures.append("DRIVE")
+    for label, test in [("ASR",smoke_asr),("DICTATION",smoke_dictation),("MOTION",smoke_motion)]:
         try:
             with tempfile.TemporaryDirectory(dir=scratch,prefix="tools-audit-") as folder:
                 work = Path(folder)
