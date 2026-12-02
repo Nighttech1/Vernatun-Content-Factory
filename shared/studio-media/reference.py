@@ -162,6 +162,8 @@ class PublicVideoCard(HTMLParser):
             doc = json.loads(value)
             if not isinstance(doc, dict) or doc.get("@type") != "VideoObject" or doc.get("url") != self.page:
                 return
+            if doc.get("requiresSubscription") in (True, "true", "True") or doc.get("isAccessibleForFree") in (False, "false", "False"):
+                return
             url = doc.get("contentUrl")
             if not isinstance(url,str) or not url.isascii() or len(url) > 8192 or re.search(r"[\x00-\x20\x7f\\]", url):
                 return

@@ -43,14 +43,15 @@ class ReferenceTest(unittest.TestCase):
     def test_video_object_is_bound_to_the_exact_reel_and_instagram_cdn(self):
         url = "https://scontent-abc1-2.xx.fbcdn.net/v/foo.mp4?temporary=1"
         canonical = "https://picmany.com/reel/Reel123"
-        def parsed(page, media, type="VideoObject"):
+        def parsed(page, media, type="VideoObject", **extra):
             parser = PublicVideoCard("Reel123")
-            data = {"@type":type,"url":page,"contentUrl":media}
+            data = {"@type":type,"url":page,"contentUrl":media,**extra}
             parser.feed('<script type="application/ld+json">' + json.dumps(data) + '</script>')
             return parser.videos
         self.assertEqual(parsed(canonical,url),{url})
         self.assertFalse(parsed(canonical+"/other",url))
         self.assertFalse(parsed(canonical,url,"ImageObject"))
+        self.assertFalse(parsed(canonical,url,requiresSubscription=True))
         for broken in ("https://scontent.cdninstagram.com.evil/vid.mp4","http://scontent.cdninstagram.com/vid.mp4",
                        "https://example.com@video.fbcdn.net/foo","https://video.fbcdn.net:1234/foo","https://127.0.0.1/foo"):
             self.assertFalse(parsed(canonical,broken))
