@@ -495,7 +495,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                     Создать карусель
                   </GlowButton>
                 ) : isCustomReels && format ? (
-                  <a data-testid="workspace-create-btn" className={gallery.createLink} href="/studio/custom-reels?edit=new">Создать</a>
+                  <Link data-testid="workspace-create-btn" className={gallery.createLink} href="/studio/custom-reels?edit=new">Создать</Link>
                 ) : (
                   <GlowButton
                     data-testid="workspace-create-btn"
