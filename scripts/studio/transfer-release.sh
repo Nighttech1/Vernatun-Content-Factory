@@ -9,7 +9,8 @@ temp="$(mktemp -d)"; trap 'rm -rf "$temp"' EXIT
 printf '%s\n' "$STUDIO_SSH_KEY" > "$temp/key"
 if [[ -n "$STUDIO_HOST_KEYS" ]]; then printf '%s\n' "$STUDIO_HOST_KEYS" > "$temp/hosts"; else cp previous-trust/known_hosts "$temp/hosts"; fi
 host="$STUDIO_SSH_USER@content.vernatunspeakclub.com"
-opts=(-i "$temp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$temp/hosts" -o ConnectTimeout=15)
+opts=(-i "$temp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$temp/hosts" -o ConnectTimeout=15
+  -o ServerAliveInterval=10 -o ServerAliveCountMax=2 -o ControlMaster=auto -o ControlPersist=30 -o "ControlPath=$temp/ssh.sock")
 remote="/var/tmp/vernatun-studio-$STUDIO_SOURCE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 font_source=bundle
 if [[ -f payload/fonts.cms ]]; then
@@ -68,9 +69,9 @@ if (( avail < need || stageavail < $2 + 268435456 )); then echo INSUFFICIENT_CAP
 umask 077
 mkdir "$5"
 PREFLIGHT
-# Clean only the freshly created directory owned by this run, including after SCP failure.
+# Clean only the freshly created directory owned by this run, including after transfer failure.
 cleanup() {
-  ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,asr-installed.sha256,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,deploy-worker.sh,dataset.json,restore-runtime.sh}; rmdir -- '$remote'" || true
+  timeout -k 5 25 ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,asr-installed.sha256,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,deploy-worker.sh,dataset.json,restore-runtime.sh}; rmdir -- '$remote'" || true
   rm -rf "$temp"
 }
 trap cleanup EXIT
@@ -81,7 +82,44 @@ case "$font_source" in
   sealed) files+=(fonts.cms) ;;
   bundle) files+=(brand-fonts.tar.gz) ;;
 esac
-scp "${opts[@]}" -P "$port" "${files[@]}" "$host:$remote/"
+if [[ "$mode" = full && "$asr_input" = asr-installed.sha256 ]]; then
+  files+=(../scripts/studio/restore-runtime.sh)
+fi
+
+# Leave the rest of the activation job for backup, installation and verification.
+upload_deadline=$((SECONDS + 600))
+upload_file() {
+  local source=$1 name=${1##*/} block=$((4 * 1024 * 1024)) size whole checksum offset index attempt write remaining
+  # Names enter a remote shell command. Only simple basenames from our package are valid.
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]
+  size=$(stat -c %s -- "$source")
+  whole=$(sha256sum -- "$source" | cut -d' ' -f1)
+  for ((index=0; index==0 || index*block<size; index++)); do
+    offset=$((index * block))
+    dd if="$source" of="$temp/chunk" bs="$block" skip="$index" count=1 status=none
+    checksum=$(sha256sum "$temp/chunk" | cut -d' ' -f1)
+    # Replaying a partial or unacknowledged write always targets the same range.
+    # The remote lock serializes attempts even if a dropped SSH channel is still closing.
+    write="set -euo pipefail; umask 077; cd '$remote'; exec 9>>'$name'; flock -w 5 9
+      dd of='$name' bs=$block seek=$index conv=notrunc iflag=fullblock status=none
+      dd if='$name' bs=$block skip=$index count=1 status=none | sha256sum --check --status <(printf '%s  -\n' '$checksum')"
+    if ((offset + block >= size)); then
+      write+="; printf '%s  %s\n' '$whole' '$name' | sha256sum --check --status"
+    fi
+    for attempt in 1 2 3; do
+      remaining=$((upload_deadline - SECONDS))
+      if ((remaining <= 0)); then echo "Studio upload deadline exceeded" >&2; return 1; fi
+      if ((remaining > 60)); then remaining=60; fi
+      if timeout -k 5 "$remaining" ssh "${opts[@]}" -p "$port" "$host" "$write" < "$temp/chunk"; then
+        printf 'Studio upload verified: %s %s/%s bytes\n' "$name" "$((size < offset+block ? size : offset+block))" "$size"
+        break
+      fi
+      printf 'Studio upload failed: %s offset=%s attempt=%s/3\n' "$name" "$offset" "$attempt" >&2
+      if ((attempt == 3)); then return 1; fi
+    done
+  done
+}
+for file in "${files[@]}"; do upload_file "$file"; done
 if [[ "$font_source" != bundle ]]; then
   ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$remote'" <<'OPEN_FONTS'
 set -euo pipefail
@@ -118,7 +156,6 @@ if [[ "$font_source" = sealed ]]; then
 fi
 
 if [[ "$mode" = full && "$asr_input" = asr-installed.sha256 ]]; then
-  scp "${opts[@]}" -P "$port" ../scripts/studio/restore-runtime.sh "$host:$remote/restore-runtime.sh"
   # Compaction is verified independently of the already healthy web release.
   # The original full backup stays in place on a failed reconstruction.
   if ! ssh "${opts[@]}" -p "$port" "$host" "nice -n 10 ionice -c 3 bash -se -- '$STUDIO_SOURCE' '$STUDIO_PREVIOUS' '$remote'" < ../scripts/studio/compact-release-snapshot.sh; then
