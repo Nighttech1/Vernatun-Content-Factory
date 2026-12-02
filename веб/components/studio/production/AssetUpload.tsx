@@ -115,7 +115,7 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
         body:JSON.stringify({url,role,comment:text,requestId:driveRequest.current.id})},csrf);
       await onComplete();
       if (mounted.current) {
-        setDriveLink(""); setComment(""); setMessage("Видео добавлено в очередь проверки");
+        setDriveLink(""); setComment(""); setMessage("Ссылка добавлена в очередь проверки");
         driveRequest.current = null;
       }
     } catch (error) {
@@ -133,7 +133,7 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
       accept={role === "background" ? "image/png,.png" : role === "voice" || role === "music" ? "audio/*,.wav,.m4a,.flac" : "video/*,audio/*,.mov,.mkv,.m4v,.wav"}
       onChange={e => { const next = e.target.files?.[0] || null; setFile(next); onSelectFile?.(next); setMessage(""); setProgress(null); }} /></label>
     {(role === "footage" || role === "reference") && <div className={styles.actions}>
-      <label>Ссылка на видео с Google Диска<input type="url" data-testid={`production-drive-url-${role}`} disabled={working}
+      <label>Ссылка на файл или папку Google Диска<input type="url" data-testid={`production-drive-url-${role}`} disabled={working}
         value={driveLink} onChange={e => setDriveLink(e.target.value)} placeholder="https://drive.google.com/file/d/…" /></label>
       <button type="button" data-testid={`production-drive-add-${role}`} disabled={working || !driveLink.trim()} onClick={attachDrive}>Прикрепить видео</button>
     </div>}

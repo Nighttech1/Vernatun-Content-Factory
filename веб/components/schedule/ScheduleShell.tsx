@@ -2,10 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { nextWeekKey, moscowWeekKey } from "@/lib/growth-center/workspace-model";
-import { CalendarDays, ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronRight, Plus } from "lucide-react";
 import { ScheduleCalendar, moscowCalendarDate, timeFromIso, toDayKey } from "./ScheduleCalendar";
 import { apiDeleteScheduleSlotByPostId, apiUpsertScheduleSlot } from "@/lib/studio/sprint8-client";
-import { useCarouselDraftsStore } from "@/lib/studio/carousel-drafts-store";
 import { hydrateScheduleFromApi, readScheduleFromStorage, type ScheduleSlotV1 } from "@/lib/schedule/storage";
 import { readPlatformsFromStorage, type PublishPlatform } from "@/lib/settings/platforms";
 import { useStudioStore } from "@/lib/studio-store";
@@ -17,6 +16,8 @@ export type PlanRelease = {
   id: string;
   title: string;
   date: string | null;
+  manualDate?: boolean;
+  editable?: boolean;
   time?: string;
   format: string;
   status: string;
@@ -27,7 +28,7 @@ export type PlanRelease = {
 
 const prettyDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
 
-export function ScheduleShell({ releases = [] }: { releases?: PlanRelease[] }) {
+export function ScheduleShell({ releases = [], canWrite = false, onAssign }: { releases?: PlanRelease[]; canWrite?: boolean; onAssign?: (id: string, date: string) => Promise<boolean> }) {
   const [month, setMonth] = useState(() => moscowCalendarDate(new Date()));
   const [day, setDay] = useState<Date | null>(null);
   const [range, setRange] = useState<"month" | "all" | "day" | "week" | "upcoming">("month");
@@ -38,7 +39,8 @@ export function ScheduleShell({ releases = [] }: { releases?: PlanRelease[] }) {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [error, setError] = useState("");
-  const drafts = useCarouselDraftsStore(state => state.drafts);
+  const [pickingDraft, setPickingDraft] = useState(false);
+  const calendarArea = useRef<HTMLDivElement>(null);
   const customModules = useStudioStore(state => state.customModules);
   const hydrateModules = useStudioStore(state => state.hydrateCustomModules);
 
@@ -77,14 +79,16 @@ export function ScheduleShell({ releases = [] }: { releases?: PlanRelease[] }) {
 
   const modules = mergeStudioModules(customModules);
   const cardById = new Map(releases.map(row => [row.id, row]));
-  const titles = Object.fromEntries(slots.map(slot => {
-    const existing = cardById.get(slot.postId)?.title ?? drafts.find(d => d.id === slot.postId)?.title;
-    // Resolve labels of slots saved by the previous calendar without importing its demo queue.
-    const oldTitle = existing ?? listReadyPostsForModule(slot.moduleId).find(post => post.id === slot.postId)?.title;
-    return [slot.postId, oldTitle ?? slot.postId];
+  const calendarSlots = slots.filter(slot => {
+    const row = cardById.get(slot.postId);
+    if (row) return !row.manualDate;
+    return !listReadyPostsForModule(slot.moduleId).some(fixture => fixture.id === slot.postId);
+  });
+  const titles = Object.fromEntries(calendarSlots.map(slot => {
+    return [slot.postId, cardById.get(slot.postId)?.title ?? slot.postId];
   }));
   const rows = new Map(cardById);
-  for (const slot of slots) {
+  for (const slot of calendarSlots) {
     const card = rows.get(slot.postId);
     rows.set(slot.postId, {
       id: slot.postId, title: titles[slot.postId], date: toDayKey(moscowCalendarDate(slot.startsAt)), time: timeFromIso(slot.startsAt),
@@ -95,10 +99,11 @@ export function ScheduleShell({ releases = [] }: { releases?: PlanRelease[] }) {
     });
   }
   const counts = new Map<string, number>();
-  const scheduled = new Set(slots.map(slot => slot.postId));
+  const scheduled = new Set(calendarSlots.map(slot => slot.postId));
   for (const row of releases) {
     if (row.date && !scheduled.has(row.id)) counts.set(row.date, (counts.get(row.date) ?? 0) + 1);
   }
+  const undated = [...rows.values()].filter(row => row.editable && !row.date);
   const monthKey = toDayKey(month).slice(0, 7);
   const weekStart = moscowWeekKey(new Date());
   const weekEnd = nextWeekKey(weekStart);
@@ -117,6 +122,12 @@ export function ScheduleShell({ releases = [] }: { releases?: PlanRelease[] }) {
     setDay(next);
     setRange("day");
     if (toDayKey(next).slice(0, 7) !== monthKey) setMonth(next);
+    if (!dropped && pickingDraft && draftId && canWrite && onAssign && !inFlight.current) {
+      inFlight.current = true;
+      void onAssign(draftId, toDayKey(next)).then(saved => {
+        if (saved) { setPickingDraft(false); setDraftId(""); }
+      }).finally(() => { inFlight.current = false; });
+    }
     const moved = dropped && slots.find(slot => slot.postId === dropped.postId);
     if (moved) void saveSlot({ ...moved, startsAt: slotTime(next, timeFromIso(moved.startsAt)) });
   }
@@ -127,30 +138,35 @@ export function ScheduleShell({ releases = [] }: { releases?: PlanRelease[] }) {
 
   return <section className={styles.planner} aria-label="Календарь выпусков" data-testid="growth-publication-calendar">
     <div className={styles.layout} data-testid="plan-release-layout">
-      <div className={styles.calendar}>
+      <div ref={calendarArea} className={styles.calendar}>
         <ScheduleCalendar month={month} onMonthChange={value => { setMonth(value); setDay(null); setRange("month"); }}
           selectedDay={range === "day" ? day : null} onSelectDay={changeDay} releaseCounts={counts}
-          slots={slots} postTitles={titles}
+          slots={calendarSlots} postTitles={titles}
           platforms={platforms} editRequest={editRequest}
           onSlotSave={(slot, date, time, platformId) => { void saveSlot({...slot, startsAt: slotTime(date, time), platformId}); }}
           onSlotRemove={id => { const slot = slots.find(item => item.postId === id); if (slot) void saveSlot(slot, true); }} />
-        {drafts.length > 0 && <details className={styles.drafts}>
-          <summary>Назначить слот черновику</summary>
-          <label>Черновик<select value={draftId} onChange={event => setDraftId(event.target.value)}>
-            <option value="">Выбрать черновик</option>{drafts.map(draft => <option key={draft.id} value={draft.id}>{draft.title}</option>)}
-          </select></label>
-          <button type="button" disabled={busy || !draftId || !day} onClick={() => day && void saveSlot({
-            postId: draftId, moduleId: "carousel-engine", startsAt: slotTime(day, "12:00"),
-          })}>{day ? "Назначить на " + prettyDate.format(day) : "Выбери день в календаре"}</button>
-        </details>}
         {error && <p role="alert">{error}</p>}
       </div>
-      <section className={styles.agenda} data-testid="release-list" aria-label="План выпусков">
-        <header><h2>План выпусков</h2><select aria-label="Период плана выпусков" value={range} onChange={event => setRange(event.target.value as typeof range)}>
+      <section className={styles.agenda} data-testid="release-list" aria-label="План выпуска">
+        <header><h2>План выпуска</h2>
+          <button type="button" className={styles.addRelease} data-testid="plan-add-release" aria-label="Добавить выпуск" aria-expanded={pickingDraft} onClick={() => { setPickingDraft(!pickingDraft); setDraftId(""); }} disabled={!canWrite || busy}><Plus size={18} /></button>
+          <select aria-label="Период плана выпусков" value={range} onChange={event => setRange(event.target.value as typeof range)}>
           <option value="month">За месяц</option><option value="week">Текущая неделя</option>
           <option value="upcoming">С этой недели</option><option value="all">Весь план</option>
           {day && <option value="day">{prettyDate.format(day)}</option>}
         </select></header>
+        {pickingDraft && <div className={styles.picker}>
+          {undated.length ? <label>Черновик без даты<select data-testid="plan-unscheduled-draft" value={draftId} onChange={event => {
+            setDraftId(event.target.value);
+            if (event.target.value && window.matchMedia("(max-width:850px)").matches) {
+              calendarArea.current?.scrollIntoView({block:"start"});
+            }
+          }}>
+            <option value="">Выберите черновик</option>
+            {undated.map(row => <option key={row.id} value={row.id}>{row.title} · {row.format}</option>)}
+          </select></label> : <p>Все черновики уже с датой выпуска.</p>}
+          {draftId && <p role="status">Выберите день выпуска в календаре.</p>}
+        </div>}
         <div className={styles.list}>
           {visible.length === 0 && <p className={styles.empty}>На этот период выпусков пока нет.</p>}
           {visible.map(row => {

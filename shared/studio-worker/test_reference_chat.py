@@ -1,4 +1,5 @@
 """Durable chat/queue integration without credentials or subscription usage."""
+import base64
 import hashlib
 import importlib.util
 import json
@@ -8,10 +9,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 from unittest.mock import patch
 from uuid import uuid4
 
-from production import download_references
+from production import download_references, revision_source
 from reference_chat import get_evidence
 from runtime import model_json
 from runtime import Failure, read_json
@@ -79,6 +81,49 @@ class ReferenceChatTests(unittest.TestCase):
         with self.assertRaises(store.Problem):
             store.run(self.query)
 
+    @patch("production.sandbox",return_value=[])
+    def test_revision_hydrates_exact_legacy_master_without_edit_list(self, _sandbox):
+        card, uid = "legacy-revision", str(uuid4())
+        path = self.root/"jobs"/uid/"output"/"master.mp4"
+        path.parent.mkdir(parents=True)
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=red:s=32x48:r=3:d=2",
+                        "-threads","1","-c:v","mpeg4",str(path)],check=True)
+        (self.work/"inputs").mkdir()
+        (self.work/"output").mkdir()
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        prior = {"type":"reel_render","cardId":card,"jobId":uid,"result":{"data":{"masterSha256":digest}}}
+        other = {**prior,"jobId":str(uuid4())}
+        job = {"cardId":card,"assetIds":[],"context":{"revisionBase":uid,"assets":[]}}
+        assets = []
+        result = revision_source(self.root,job,self.work,[prior,other],assets,lambda:None)
+        self.assertEqual(result["edit"]["clips"],[{"assetId":uid,"start":0,"end":2}])
+        self.assertEqual(assets[0]["sha256"],digest)
+        self.assertEqual((self.work/"inputs"/uid).read_bytes(),path.read_bytes())
+        self.assertEqual(job["assetIds"],[uid])
+
+    @patch("production.sandbox",return_value=[])
+    def test_dictation_decodes_webm_and_clears_outbox_audio(self, _sandbox):
+        card, uid = "dictation-test", str(uuid4())
+        with store.db_open() as db:
+            db.execute("INSERT INTO cards VALUES(?,?,?,?,?)",(card,"custom-reels","Монтаж","","[]"))
+        audio = subprocess.check_output(["ffmpeg","-v","error","-f","lavfi","-i","sine=duration=0.5","-c:a","libopus","-f","webm","-"])
+        request = {"op":"sendDictation","cardId":card,"id":uid,"mime":"audio/webm","bytes":base64.b64encode(audio).decode()}
+        self.assertEqual(store.run(request)["status"],"queued")
+        with self.assertRaises(store.Problem):
+            store.run({**request,"id":str(uuid4())})
+        with store.db_open() as db:
+            payload, = db.execute("SELECT payload FROM jobs WHERE id=?",(uid,)).fetchone()
+            self.assertNotIn("audio",json.loads(payload)["context"])
+        def whisper(work,guard,assets):
+            with wave.open(str(work/"inputs"/uid)) as wav:
+                self.assertEqual((wav.getnchannels(),wav.getframerate(),wav.getnframes()),(1,16000,8000))
+            return [{"segments":[{"text":"Сократи паузу"}]}]
+        path = self.root/"queue"/(uid+".json")
+        with patch("production.transcribe",side_effect=whisper):
+            self.queue.attempt(path)
+        self.assertFalse(path.exists())
+        self.assertEqual(store.run({**request,"op":"readDictation"})["text"],"Сократи паузу")
+
     @patch("production.sandbox", return_value=[])
     def test_edit_chat_binds_current_frame_and_project(self, _offline_probe):
         card, uid = "editor-1", str(uuid4())
@@ -102,17 +147,19 @@ class ReferenceChatTests(unittest.TestCase):
         for conflict in ({**send,"time":2}, {**send,"requestId":str(uuid4())}):
             with self.assertRaises(store.Problem):
                 store.run(conflict)
+        proposal = {"script":"Встреча клуба","shots":[{"scene":"Крупный","timing":"0:03","text":"Показать героя"}]}
         with (patch("reference_chat.subscription_session",return_value=object()),
               patch("reference_chat.sandbox",return_value=[]),
-              patch("reference_chat.model_json",return_value={"reply":"Смена плана на отметке 3 с."}) as model):
+              patch("reference_chat.model_json",return_value={"reply":"Смена плана на отметке 3 с.","shootingPlan":proposal}) as model):
             self.queue.attempt(self.root / "queue" / (first["id"]+".json"))
-            packet = json.loads(model.call_args.args[1].split("JSON с полем reply.\n",1)[1])
+            packet = json.loads(model.call_args.args[1].rsplit("\n",1)[1])
             self.assertEqual(packet["sourceKind"],"footage")
             self.assertEqual(packet["time"],3)
             self.assertEqual(packet["frameSeconds"],[0,2,3,4])
             self.assertEqual(len(model.call_args.kwargs["images"]),4)
         reply, = store.run({"op":"readEditChat","cardId":card})["turns"]
         self.assertEqual((reply["status"],reply["evidence"]),("succeeded","frames"))
+        self.assertEqual(reply["shootingPlan"],proposal)
         output_id = str(uuid4())
         output_dir = self.root / "jobs" / output_id / "output"
         output_dir.mkdir(parents=True)
@@ -134,7 +181,7 @@ class ReferenceChatTests(unittest.TestCase):
         self.assertEqual(out_turn["assetId"],uid)  # source auto-resolved alongside the selected output
 
         def compare(_work, prompt, _guard, *, images, **kwargs):
-            packet = json.loads(prompt.split("JSON с полем reply.\n",1)[1])
+            packet = json.loads(prompt.rsplit("\n",1)[1])
             roles = packet["evidenceByVideo"]
             self.assertEqual(roles["source"]["status"], "frames")
             self.assertEqual(roles["result"]["status"], "frames")
@@ -200,6 +247,7 @@ class ReferenceChatTests(unittest.TestCase):
         # Explicitly deleting the library entry does not remove the saved draft or change its video.
         store.run({"op":"prototypeDelete", "id":self.ref})
         self.assertEqual(store.run({"op":"card","cardId":card["id"]})["prototype"], card["prototype"])
+        self.assertEqual(store.run(query)["turns"][0]["reply"],"Добавим хук.")
 
     def test_login_blocks_before_download(self):
         first = store.run(self.send)["turns"][0]

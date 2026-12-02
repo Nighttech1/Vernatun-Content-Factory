@@ -89,3 +89,7 @@
 @container (max-width:120px) {
   .headingActions {flex-direction:column;}
 }
+.panel>.heading {flex-wrap:wrap;}
+.panel .headingActions .primary svg {color:#151109;stroke:currentColor;stroke-width:3;}
+.panel .syncTime {width:100%;text-align:right;font-size:11px;line-height:1.2;color:var(--text-muted);}
+@container(max-width:225px) {.panel>.heading h2 {width:100%;}.panel .headingActions {flex-flow:row nowrap;}.panel .headingActions button {width:28px;height:28px;}}

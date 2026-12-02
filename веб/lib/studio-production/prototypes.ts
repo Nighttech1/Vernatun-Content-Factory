@@ -29,6 +29,7 @@ export async function prototypeRoute(req: Request, parts: string[], store: Store
     if (req.method === "POST") return store("prototypeCreate", await read(req, create));
     if (req.method === "PATCH") return store("prototypeRetention", await read(req, retention));
   }
+  if (parts.length === 2 && parts[1] === "tags" && req.method === "GET") return store("prototypeTags");
   if (parts.length === 2 && parts[1] === "tags" && req.method === "POST") {
     return store("prototypeCreateTag", await read(req, z.object({ name:z.string().trim().min(1).max(40) }).strict()));
   }

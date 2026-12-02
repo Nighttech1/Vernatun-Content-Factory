@@ -167,7 +167,9 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
   const script = done("reel_script");
   const caption = delivery.caption || fieldsOf(jobs.find(job => job.id === card.approvedScriptJobId)).caption;
   const anyActive = jobs.some(job => job.type !== "full" && activeJob(job));
-  const hasFull = jobs.some(job => job.type === "full" && (activeJob(job) || job.status === "waiting_approval"));
+  const currentFull = jobs.find(job => job.type === "full" && (activeJob(job) || job.status === "waiting_approval"));
+  const hasFull = !!currentFull;
+  const waitingForReview = currentFull?.status === "waiting_approval" && currentFull.stage === "reel_art_review";
 
   function stageView(stage: Stage, showResult = true) {
     const job = latest(stage.id);
@@ -222,16 +224,11 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
     {readError && <p className={styles.error} role="alert">{readError} {retryRead}</p>}
     {actionError && <p className={styles.error} role="alert">{actionError}</p>}
     <span role="status" className={styles.notice}>{notice}</span>
-    {isReel && <ReelEditDesk key={card.id} card={card} csrf={csrf} refresh={refresh} onExpired={onExpired} useReply={text => {
-      if (text.length > 12000) {setActionError("Ответ длиннее 12 000 знаков. Попросите ИИ сократить задание."); return;}
-      setNotes(text); setToolsOpen(true);
-      requestAnimationFrame(() => document.getElementById("reel-assembly-notes")?.focus());
-    }}/>}
-    {isReel && <button type="button" className={styles.toolsToggle} data-testid="reel-production-tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}>Сборка и версии</button>}
+    {isReel && <button type="button" className={styles.toolsToggle} data-testid="reel-production-tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}>Управление производством</button>}
     {(!isReel || toolsOpen) && <div className={styles.tools}>
     <nav className={styles.navigation} aria-label="Разделы карточки">{targets.map(([anchor,label]) => <a href={`#${anchor}`} key={anchor}>{label}</a>)}<a href="#history">История</a></nav>
     <Section id="references" name={isReel ? "Референсы" : "Творческое задание"}>
-      <CardBrief brief={card.brief} links={card.links} busy={busy} onSave={patch => write("",patch,"PATCH")} />
+      <CardBrief tags={isReel ? card.tags || [] : undefined} brief={card.brief} links={card.links} busy={busy} onSave={patch => write("",patch,"PATCH")} />
       {isReel ? <AssetList role="reference" assets={card.assets}/> : uploads("reference")}
       {showImports("reference")}
       {isReel && stages.has("reel_reference_analysis") && stageView(stages.get("reel_reference_analysis")!, false)}
@@ -296,5 +293,12 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
       {!jobs.length && <p>Заданий пока нет.</p>}
     </Section>
     </div>}
+    {isReel && <ReelEditDesk key={card.id} card={card} csrf={csrf} refresh={refresh} onExpired={onExpired}
+      onBuild={async (instructions,baseJobId) => {
+        const type = versionJobs.length ? "reel_revision" : "full";
+        const ok = await write("/jobs", {type, notes:instructions.trim(), ...(type === "reel_revision" && baseJobId ? {baseJobId} : {})});
+        if (ok) setNotice("Задание добавлено в очередь");
+        return ok;
+      }} building={busy || (hasFull && !(waitingForReview && versionJobs.length)) || anyActive} hasMaster={versionJobs.length > 0}/>}
   </motion.article>;
 }

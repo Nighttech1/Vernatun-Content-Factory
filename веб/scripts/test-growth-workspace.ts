@@ -3,6 +3,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { createWorkspaceStore, WorkspaceError, workspaceView } from "../lib/growth-center/workspace-store";
+import { isLegacyPlanFixture } from "../lib/growth-center/studio-plan-drafts";
+import type { DraftApi } from "../lib/db/sprint8-mappers";
 import { emptyCounts, getWeeklySeries, moscowWeekKey, validateWorkspaceCommand, weekCutoff, type WorkspaceCapabilities, type WorkspaceCommand } from "../lib/growth-center/workspace-model";
 import { getWorkspaceAuth, issueSession, readAuthConfig, requireWorkspaceMutation, revokeSession, SESSION_COOKIE, CSRF_HEADER } from "../lib/growth-center/workspace-auth";
 import { deliverWorkspaceItem, flushWorkspaceGit, readGitConfig } from "../lib/growth-center/workspace-github";
@@ -20,6 +22,46 @@ async function main() {
   const mutate = async (command: Omit<WorkspaceCommand, "expectedRevision" | "requestId">, requestId = `request-${count}-${Date.now()}`) => store.mutate({ ...command, expectedRevision: (await store.read()).revision, requestId } as WorkspaceCommand);
   try {
     await test("seed preserves 24 production IDs and all counts unknown", async () => { const state = await store.read(); assert.equal(state.cards.length, 24); assert.equal(new Set(state.cards.map(card => card.id)).size, 24); assert.deepEqual(workspaceView(state, caps, now).counts, emptyCounts()); assert(state.cards.every(card => card.script === null && card.origin.evidence === "unverified" && card.publication === null)); });
+    await test("only proven untouched historical demo outputs are hidden from the plan", async () => {
+      const createdAt = "2026-10-16T12:00:00Z";
+      const row: DraftApi = {id:"draft-s54-a", title:"Армянский алфавит", moduleId:"carousel-engine",
+        status:"unpublished",createdAt,updatedAt:createdAt,slides:[{imageUrl:"/generated/carousel/s54-a-123/slide_01.png"}]};
+      assert(isLegacyPlanFixture(row,false));
+      assert(!isLegacyPlanFixture(row,true));
+      assert(!isLegacyPlanFixture({...row,updatedAt:"2026-10-17T12:00:00Z"},false));
+      assert(!isLegacyPlanFixture({...row,status:"scheduled"},false));
+      assert(!isLegacyPlanFixture({...row,id:"real-task"},false));
+      assert(!isLegacyPlanFixture({...row,slides:[{imageUrl:"/our/cover.png"}]},false));
+      const smoke = {...row, id:"vernatun-smoke-3-A", sourceCompetitorId:"vernatun-smoke"};
+      assert(isLegacyPlanFixture(smoke,false));
+      assert(!isLegacyPlanFixture({...smoke,sourceCompetitorId:"real-reference"},false));
+    });
+    await test("real Studio drafts from multiple formats share durable dates, titles and kanban order", async () => {
+      const drafts = [
+        {id:"studio-reel-draft", title:"Рабочий рилс", moduleId:"custom-reels", format:"Рилс"},
+        {id:"studio-article-draft", title:"Рабочая статья", moduleId:"site-articles", format:"Статья"},
+      ];
+      const options = {directory:path.join(root,"studio-plan"), studioDrafts:async () => ({drafts, incomplete:false})};
+      const primary = createWorkspaceStore(options);
+      const state = await primary.read();
+      assert.deepEqual(workspaceView(state,caps).activeCardIds, drafts.map(row => row.id));
+      const cardId = drafts[1].id;
+      const edit = await primary.mutate({type:"update_card",cardId,expectedRevision:state.revision,requestId:"date",
+        patch:{plannedDate:"2026-12-17",title:"Уточнённое название статьи"}});
+      await primary.mutate({type:"move_card",cardId,column:"development",beforeCardId:null,
+        expectedRevision:edit.state.revision,requestId:"move-draft"});
+      drafts[1].title = "Новое название из студии";
+      const reopened = createWorkspaceStore(options);
+      const saved = await reopened.read();
+      const card = saved.cards.find(row => row.id === cardId)!;
+      assert.equal(card.plannedDate,"2026-12-17"); assert.equal(card.column,"development");
+      assert.equal(card.title,"Уточнённое название статьи"); assert.equal(card.studioDraft?.sourceTitle,drafts[1].title);
+      assert.equal(saved.cards.filter(row => row.id === cardId).length,1);
+      assert.deepEqual((await reopened.read()).revision,saved.revision);
+      await reopened.mutate({type:"update_card",cardId,patch:{plannedDate:null},requestId:"clear-date",expectedRevision:saved.revision});
+      assert.equal((await createWorkspaceStore(options).read()).cards.find(row => row.id === cardId)?.plannedDate,null);
+      assert(!validateWorkspaceCommand({type:"update_card",cardId,patch:{plannedDate:"2026-02-30"},requestId:"bad-date",expectedRevision:0}).ok);
+    });
     const save: WorkspaceCommand = { type: "save_counts", counts: { ...emptyCounts(), awareness: 0, desire: 7 }, source: "Изолированный тест, не измерения клуба", expectedRevision: 0, requestId: "first-facts" };
     await test("durable save and second store see same facts with real zero distinct from null", async () => { await store.mutate(save); const second = createWorkspaceStore({ directory: path.join(root, "primary"), now: () => now }); assert.deepEqual(workspaceView(await second.read(), caps, now).counts, save.counts); const mode = (await fs.stat(path.join(root, "primary", "state.json"))).mode & 0o777; assert.equal(mode, 0o600); });
     await test("stale revision and reused key with changed payload fail", async () => { await reject(store.mutate({ ...save, requestId: "stale" }), "revision_conflict"); await reject(store.mutate({ ...save, source: "Changed" }), "idempotency_conflict"); });

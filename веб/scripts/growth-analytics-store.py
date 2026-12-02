@@ -26,6 +26,7 @@ def initialize(db):
     db.execute("INSERT OR IGNORE INTO private_key (id,salt) VALUES (1,randomblob(32))")
     db.commit()
     db.execute("CREATE INDEX IF NOT EXISTS attendance_history ON events(kind,person,at)")
+    db.execute("CREATE INDEX IF NOT EXISTS by_touch ON events(person,at) WHERE card IS NOT NULL")
     db.execute("CREATE INDEX IF NOT EXISTS by_month ON events(month)")
     db.execute("CREATE INDEX IF NOT EXISTS by_week ON events(week)")
     db.execute("CREATE INDEX IF NOT EXISTS reach_period ON events(kind,period,period_key,at)")
@@ -129,33 +130,60 @@ def periods(db, grain, keys):
     return list(rows.values())
 
 
-def report(db, month):
-    months = periods(db, "month", months_ending_at(month))
-    weeks = periods(db, "week", list(weeks_intersecting(month)))
+def format_stages(grain):
+    column = {"month": "month", "week": "week"}[grain]
+    # A tagged touch always wins. A subsequent event inherits the most recent
+    # tagged touch of the same verified identity within the attribution window.
+    return HISTORY + f"""
+      scoped AS (
+        SELECT e.{column} AS bucket, e.person, e.at, e.kind,
+               COALESCE(e.card, (
+                 SELECT t.card FROM events t WHERE t.person=e.person AND t.card IS NOT NULL
+                   AND t.at<=e.at AND t.at>=strftime('%Y-%m-%dT%H:%M:%fZ',e.at,'-7 days')
+                   AND t.kind IN ('referral','visit','registration','inquiry')
+                 ORDER BY t.at DESC,t.event_id DESC LIMIT 1
+               )) AS card
+        FROM events e WHERE e.{column} BETWEEN ? AND ? AND e.person IS NOT NULL
+      ), stages AS (""" + STAGE_ROWS + ") "
+
+
+def scoped_periods(db, grain, keys, module):
+    rows = scaffold(keys)
+    query = format_stages(grain) + """
+       SELECT bucket,stage,COUNT(DISTINCT person) FROM stages
+       JOIN card_formats USING(card) WHERE format=? GROUP BY bucket,stage"""
+    for key, stage, count in db.execute(query, (keys[0], keys[-1], module)):
+        rows[key]["counts"][stage] = count
+        if stage == "awareness":
+            rows[key]["reach"]["site"] = count
+    return list(rows.values())
+
+
+def report(db, month, module, formats):
+    db.execute("CREATE TEMP TABLE card_formats(card TEXT PRIMARY KEY, format TEXT NOT NULL)")
+    db.executemany("INSERT INTO card_formats VALUES(?,?)", formats.items())
+    if module == "all":
+        months = periods(db, "month", months_ending_at(month))
+        weeks = periods(db, "week", list(weeks_intersecting(month)))
+    else:
+        months = scoped_periods(db, "month", months_ending_at(month), module)
+        weeks = scoped_periods(db, "week", list(weeks_intersecting(month)), module)
+    comparison = {}
+    monthly = format_stages("month")
+    for fmt, stage, count in db.execute(monthly + """
+           SELECT format,stage,COUNT(DISTINCT person) FROM stages JOIN card_formats USING(card)
+           GROUP BY format,stage""", (month, month)):
+        comparison.setdefault(fmt, empty_counts())[stage] = count
     impact = {}
-    # Meta can deliver the click and the DM separately or out of order. Attribution
-    # follows their event time across month boundaries; a message's own tag wins.
-    attributed = """
-        scoped AS (
-          SELECT month AS bucket,e.person,e.at,e.kind,
-                 COALESCE(e.card,CASE WHEN e.source='instagram' AND e.kind='inquiry' THEN (
-                   SELECT r.card FROM events r
-                   WHERE r.kind='referral' AND r.source=e.source AND r.person=e.person
-                     AND r.at<=e.at AND r.at>=strftime('%Y-%m-%dT%H:%M:%fZ',e.at,'-7 days')
-                   ORDER BY r.at DESC,r.event_id DESC LIMIT 1
-                 ) END) AS card
-          FROM events e WHERE month=?
-        ),
-    """
-    sql = (HISTORY + attributed + "stages AS (" + STAGE_ROWS + ") "
-           "SELECT card,stage,COUNT(DISTINCT person) FROM stages "
-           "WHERE card IS NOT NULL GROUP BY card,stage")
-    for card, stage, count in db.execute(sql, (month,)):
+    for card, stage, count in db.execute(monthly + """
+           SELECT card,stage,COUNT(DISTINCT person) FROM stages LEFT JOIN card_formats USING(card)
+           WHERE card IS NOT NULL AND (?='all' OR format=?) GROUP BY card,stage""",
+           (month, month, module, module)):
         impact.setdefault(card, empty_counts())[stage] = count
     sources = dict.fromkeys(SOURCES)
     for source, received in db.execute("SELECT source,MAX(received) FROM events GROUP BY source"):
         sources[source] = received
-    return {"month": month, "counts": months[-1]["counts"], "reach": months[-1]["reach"],
+    return {"module": module, "comparison": comparison, "month": month, "counts": months[-1]["counts"], "reach": months[-1]["reach"],
             "months": months, "weeks": weeks, "impact": impact, "sources": sources,
             "updatedAt": max((value for value in sources.values() if value), default=None)}
 
@@ -172,7 +200,7 @@ def main():
             result = ingest(db, request)
         else:
             db.execute("BEGIN")
-            result = report(db, request["month"])
+            result = report(db, request["month"], request.get("module", "all"), request.get("formats", {}))
     return result
 
 

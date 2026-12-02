@@ -294,9 +294,10 @@ async function optionalHttpCheck() {
         headers: { Accept: "application/json, text/html" },
       });
       clearTimeout(timer);
+      const legacy = new URL(url).pathname === "/analytics";
       assert(
-        res.status === 200,
-        `C-18 HTTP: GET ${url} expected 200, got ${res.status}`,
+        legacy ? [307,308].includes(res.status) && new URL(res.headers.get("location") || "/",url).pathname === "/growth" : res.status === 200,
+        `C-18 HTTP: GET ${url} expected ${legacy ? "redirect to /growth" : "200"}, got ${res.status}`,
       );
       console.log(`HTTP optional: GET ${url} → ${res.status}`);
     } catch (err) {

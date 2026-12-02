@@ -5,6 +5,8 @@ export type ReachBreakdown = { site: number | null; instagram: number | null };
 export type AnalyticsPeriod = { key: string; counts: Counts; reach: ReachBreakdown };
 
 export type GrowthAnalytics = {
+  module?: string;
+  comparison?: Record<string, Counts>;
   month: string;
   counts: Counts;
   reach: ReachBreakdown;

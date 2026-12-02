@@ -486,16 +486,6 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                 data-testid="module-top-nav"
                 className="flex flex-wrap items-center justify-end gap-2"
               >
-                <a
-                  href={`/studio/${encodeURIComponent(moduleId)}/analytics`}
-                  data-testid="module-top-analytics"
-                  className={cn(
-                    "inline-flex min-h-11 items-center justify-center rounded-md border border-[var(--border-glass)] bg-[var(--bg-elevated)] px-3.5 py-2 text-sm text-[var(--text-primary)] transition-colors",
-                    "hover:border-[color-mix(in_srgb,var(--accent-blue-bright)_40%,var(--border-glass))] hover:text-[var(--accent-blue-bright)]",
-                  )}
-                >
-                  Аналитика
-                </a>
                 {productionOnly ? null : isCarouselEngine ? (
                   <GlowButton
                     data-testid="create-carousel-btn"
@@ -558,7 +548,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                 data-testid="workspace-dual-carousels"
                 className={isCustomReels || isReels ? gallery.lanes : "grid min-h-[28rem] grid-cols-1 gap-3 lg:grid-cols-2 lg:h-[calc(100dvh-11rem)] lg:min-h-0 lg:items-stretch"}
               >
-                {isCustomReels ? <ClubReels posts={oursView} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading}/> : <VerticalPostCarousel
+                {isCustomReels ? <ClubReels posts={ours} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading}/> : <VerticalPostCarousel
                   title="Наши"
                   tone="ours"
                   moduleId={moduleId}

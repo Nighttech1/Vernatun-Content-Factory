@@ -12,7 +12,7 @@ import styles from "./dynamics.module.css";
 type Props = {
   data: GrowthAnalytics | null; month: string; stage: WorkspaceStageId;
   onStage: (stage: WorkspaceStageId) => void; archiveLabels: Record<WorkspaceStageId, string>;
-  view: WorkspaceView | null; error: boolean; retry: () => void;
+  view: WorkspaceView | null; allowArchive: boolean; error: boolean; retry: () => void;
 };
 
 type PlotRow = Counts & { key: string; source?: string; version?: number; corrected?: boolean };
@@ -35,10 +35,10 @@ const humanTime = (at: string) => new Date(at).toLocaleString("ru-RU", {
   day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow",
 });
 
-export function GrowthDynamics({ data, month, stage, onStage, archiveLabels, view, error, retry }: Props) {
+export function GrowthDynamics({ data, month, stage, onStage, archiveLabels, view, allowArchive, error, retry }: Props) {
   const [unit, setUnit] = useState<"month" | "week">("month");
   const [archive, setArchive] = useState(false);
-  const archived = unit === "week" && archive;
+  const archived = allowArchive && unit === "week" && archive;
   const reduce = useReducedMotion();
   const labels = archived ? archiveLabels : funnelLabels;
   const rows = useMemo<PlotRow[]>(() => archived ? archiveRows(view, month) :
@@ -56,7 +56,7 @@ export function GrowthDynamics({ data, month, stage, onStage, archiveLabels, vie
         <button key={key} type="button" data-testid={key === "month" ? "growth-period-months" : "growth-period-weeks"}
           aria-pressed={unit === key} onClick={() => setUnit(key)}>{key === "month" ? "Месяцы" : "Недели"}</button>)}</div>
     </div>
-    {unit === "week" && <div className={styles.archiveControls}>
+    {allowArchive && unit === "week" && <div className={styles.archiveControls}>
       <button type="button" data-testid="growth-archive" aria-pressed={archived} onClick={() => setArchive(!archive)}>
         {archived ? "Вернуться к событиям" : "Архив недельных замеров"}
       </button></div>}
@@ -90,7 +90,8 @@ export function GrowthDynamics({ data, month, stage, onStage, archiveLabels, vie
         <tbody>{rows.map(row => <tr key={row.key}><th scope="row">{periodLabel(row.key)}</th>{WORKSPACE_STAGE_IDS.map(id => <td key={id}>{show(row[id])}</td>)}</tr>)}</tbody></table>
     </div></details>}
     {data && !archived && <details className={styles.details}><summary>Источники данных</summary>
-      <p>Узнали о клубе за месяц · Instagram {show(data.reach.instagram)} · сайт {show(data.reach.site)}. Аудитории могут пересекаться.</p>
+      {allowArchive ? <p>Узнали о клубе за месяц · Instagram {show(data.reach.instagram)} · сайт {show(data.reach.site)}. Аудитории могут пересекаться.</p> :
+        <p>Сайт · {show(data.reach.site)}. Учитываем материал, указанный в событии, или последнюю отметку материала у этого участника за предыдущие 7 дней.</p>}
       <p>Последнее поступление по московскому времени</p>
       <dl className={styles.sources}>{(["instagram", "site", "bot"] as const).map(key => {
         const stamp = data.sources[key];

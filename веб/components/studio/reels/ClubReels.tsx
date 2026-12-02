@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Archive, Radio } from "lucide-react";
+import { ReelFilters, matchesReel, reelTags, uniqueTags, type ReelSort } from "./ReelFilters";
 import { ReelGalleryCard } from "./ReelGalleryCard";
 import type { CardSummary } from "../production/client";
 import type { FeedPost } from "@/lib/studio/feed-types";
@@ -10,22 +11,35 @@ import styles from "./gallery.module.css";
 
 type Props = {
   posts: FeedPost[];
+  limit: number;
   drafts: CardSummary[];
   loading: boolean;
 };
 
-export function ClubReels({ posts, drafts, loading }: Props) {
+export function ClubReels({ posts, drafts, loading, limit }: Props) {
   const [tab, setTab] = useState<"published" | "drafts" | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [failedVideo, setFailedVideo] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState("newest");
+  const [sort, setSort] = useState<ReelSort>("recent");
+  const [tag, setTag] = useState("");
   const published = tab ? tab === "published" : loading || posts.length > 0 || drafts.length === 0;
-  const matches = (title: string) => title.toLocaleLowerCase("ru").includes(query.trim().toLocaleLowerCase("ru"));
-  const visiblePosts = posts.filter(post => matches(post.title));
-  if (sort === "oldest") visiblePosts.reverse();
-  if (sort === "likes") visiblePosts.sort((a, b) => b.metrics.likes - a.metrics.likes);
-  const visibleDrafts = drafts.filter(card => matches(card.title));
+  const items = published ? posts.map(post => ({
+    title: post.title, description: post.description, author: post.username, counts: post.reelMetrics,
+    tags: reelTags(post.topicTags, post.title, post.description), post, card: undefined,
+  })) : drafts.map(card => ({
+    title: card.title, description: card.brief, author: undefined, counts: undefined,
+    tags: reelTags(card.tags, card.title, card.brief), post: undefined, card,
+  }));
+  const tags = uniqueTags(items.flatMap(item=>item.tags));
+  const activeTag = tags.includes(tag) ? tag : "";
+  const ranking = !published && (sort === "likes" || sort === "views") ? "recent" : sort;
+  const filtered = items.filter(item=>matchesReel(query,activeTag,item.tags,item.title,item.description,item.author));
+  if (ranking === "oldest") filtered.reverse();
+  else if (ranking === "likes" || ranking === "views") filtered.sort((a,b)=>(b.counts?.[ranking] ?? -1) - (a.counts?.[ranking] ?? -1));
+  else if (ranking === "title") filtered.sort((a,b)=>a.title.localeCompare(b.title,"ru"));
+  else if (ranking === "tags") filtered.sort((a,b)=>Number(!a.tags.length)-Number(!b.tags.length) || (a.tags[0] || "").localeCompare(b.tags[0] || "","ru"));
+  const visible = published ? filtered.slice(0,limit) : filtered;
   return <section aria-label="Наши рилсы" data-testid="carousel-ours" tabIndex={0} className={styles.club}>
     <header className={styles.heading}>
       <h2>Наши</h2>
@@ -38,27 +52,21 @@ export function ClubReels({ posts, drafts, loading }: Props) {
         </button>
       </div>
     </header>
-    {(published ? posts.length : drafts.length) > 0 && <details className={styles.tools}>
-      <summary>Поиск и сортировка</summary>
-      <input aria-label="Поиск наших рилсов" type="search" placeholder="Поиск по названию" value={query} onChange={e => setQuery(e.target.value)}/>
-      {published && <select aria-label="Сортировка наших рилсов" value={sort} onChange={e => setSort(e.target.value)}>
-        <option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="likes">По лайкам</option>
-      </select>}
-    </details>}
+    <ReelFilters ours query={query} setQuery={setQuery} tag={activeTag} setTag={setTag} tags={tags} sort={ranking} setSort={setSort} metrics={published}/>
     <div className={styles.list} data-testid="carousel-ours-scroll">
-      {published ? visiblePosts.map(post => {
+      {visible.map(({post,card,tags:cardTags}) => {
+        if (card) return <ReelGalleryCard draft key={card.id} title={card.title} description={card.brief} tags={cardTags} cover={card.coverUrl} href={"?edit=" + encodeURIComponent(card.id)}/>;
+        if (!post) return null;
         // Instagram sometimes returns /p/ permalinks for media marked REELS.
         const embed = post.permalink && embedUrl(post.permalink.replace(/\/p\/([\w-]+)\/?$/, "/reel/$1/"));
         const player = playing !== post.id ? undefined :
           post.mediaUrl && failedVideo !== post.id ? <video controls playsInline autoPlay preload="metadata" src={post.mediaUrl} poster={post.thumbUrl}
             aria-label={post.title} onError={() => setFailedVideo(post.id)}/> :
           embed ? <iframe title={post.title} src={embed} allowFullScreen/> : <p role="status">Видео временно недоступно.</p>;
-        return <ReelGalleryCard key={post.id} title={post.title} description={post.description} cover={post.thumbUrl}
+        return <ReelGalleryCard key={post.id} tags={cardTags} title={post.title} description={post.description} cover={post.thumbUrl}
           onOpen={() => setPlaying(post.id)} player={player} counts={post.reelMetrics || {}}/>;
-      }) : visibleDrafts.map(card =>
-        <ReelGalleryCard draft key={card.id} title={card.title} description={card.brief} cover={card.coverUrl} href={"?edit=" + encodeURIComponent(card.id)}/>
-      )}
-      {(published ? !visiblePosts.length : !visibleDrafts.length) && <p role="status" className={styles.empty}>{query.trim() && (published ? posts.length : drafts.length) ? "По этому запросу рилсов нет." : published ? loading ? "Загружаем рилсы…" : "В ленте пока нет опубликованных рилсов." : "Черновиков пока нет."}</p>}
+      })}
+      {!visible.length && <p role="status" className={styles.empty}>{(query.trim() || activeTag) && items.length ? "По этому фильтру рилсов нет." : published ? loading ? "Загружаем рилсы…" : "В ленте пока нет опубликованных рилсов." : "Черновиков пока нет."}</p>}
     </div>
   </section>;
 }

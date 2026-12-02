@@ -91,22 +91,24 @@ export async function recordAnalyticsEvents(source: AnalyticsSource, events: rea
 const recentReports = new Map<string, { expires: number; response: Promise<GrowthAnalytics> }>();
 let activeReports = 0;
 
-export function analyticsReport(month: string, directory?: string) {
+export function analyticsReport(month: string, directory?: string, module = "all", formats: Record<string, string> = {}) {
   if (!isAnalyticsMonth(month)) throw new AnalyticsError("invalid_month");
-  if (directory) return storage<GrowthAnalytics>({ op: "read", month }, directory);
+  const query = { op: "read", month, module, formats };
+  if (directory) return storage<GrowthAnalytics>(query, directory);
+  const key = month + "/" + module;
   const now = Date.now();
-  const cached = recentReports.get(month);
+  const cached = recentReports.get(key);
   if (cached && cached.expires > now) return cached.response;
   if (activeReports >= 6) throw new AnalyticsError("analytics_busy", 503);
   activeReports++;
-  const response: Promise<GrowthAnalytics> = Promise.resolve().then(() => storage<GrowthAnalytics>({ op: "read", month }))
+  const response: Promise<GrowthAnalytics> = Promise.resolve().then(() => storage<GrowthAnalytics>(query))
     .catch(error => {
-      if (recentReports.get(month)?.response === response) recentReports.delete(month);
+      if (recentReports.get(key)?.response === response) recentReports.delete(key);
       throw error;
     })
     .finally(() => { activeReports--; });
   for (const [key, entry] of recentReports)
     if (entry.expires <= now || recentReports.size >= 24) recentReports.delete(key);
-  recentReports.set(month, { expires: now + 10000, response });
+  recentReports.set(key, { expires: now + 10000, response });
   return response;
 }

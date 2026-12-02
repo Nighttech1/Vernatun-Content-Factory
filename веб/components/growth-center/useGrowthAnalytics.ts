@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import type { GrowthAnalytics } from "@/lib/growth-center/analytics-model";
 
-export function useGrowthAnalytics(month: string) {
+export function useGrowthAnalytics(month: string, moduleId = "all") {
   const [response, setResponse] = useState<GrowthAnalytics | null>(null);
-  const [failedMonth, setFailedMonth] = useState<string | null>(null);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
+  const key = month + "/" + moduleId;
   useEffect(() => {
     const controller = new AbortController();
     let pending = false;
@@ -16,18 +17,18 @@ export function useGrowthAnalytics(month: string) {
       if (pending || document.visibilityState === "hidden") return;
       pending = true;
       try {
-        const result = await fetch("/api/growth-workspace/analytics?month=" + encodeURIComponent(month), {
+        const result = await fetch("/api/growth-workspace/analytics?" + new URLSearchParams({month,module:moduleId}), {
           cache: "no-store", signal: controller.signal,
         });
         if (!result.ok) throw new Error();
         const payload: GrowthAnalytics = await result.json();
-        if (payload.month !== month) throw new Error();
+        if (payload.month !== month || (payload.module || "all") !== moduleId) throw new Error();
         if (!controller.signal.aborted) {
           setResponse(payload);
-          setFailedMonth(null);
+          setFailedKey(null);
         }
       } catch {
-        if (!controller.signal.aborted) setFailedMonth(month);
+        if (!controller.signal.aborted) setFailedKey(key);
       } finally {
         pending = false;
       }
@@ -43,11 +44,11 @@ export function useGrowthAnalytics(month: string) {
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("focus", refresh);
     };
-  }, [month, attempt]);
+  }, [month, moduleId, key, attempt]);
 
   return {
-    data: response?.month === month ? response : null,
-    error: failedMonth === month,
+    data: response?.month === month && (response.module || "all") === moduleId ? response : null,
+    error: failedKey === key,
     retry: () => setAttempt(value => value + 1),
   };
 }

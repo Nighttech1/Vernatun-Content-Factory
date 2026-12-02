@@ -73,7 +73,7 @@ export type Asset = ProductionAsset;
 export type Card = ProductionCard;
 export type LinkRef = ProductionLink;
 export type Job = ProductionJob;
-export type CardSummary = Pick<Card, "id" | "title"> & {brief?: string; coverUrl?: string | null};
+export type CardSummary = Pick<Card, "id" | "title"> & {tags?: string[]; brief?: string; coverUrl?: string | null};
 
 export function fileSize(size: number) {
   return size >= 1024 * 1024 * 1024 ? `${(size / 1024 ** 3).toFixed(2)} ГБ` : `${(size / 1024 ** 2).toLocaleString("ru-RU", {maximumFractionDigits: 2})} МБ`;

@@ -78,14 +78,14 @@ export async function revokeSession(request: Request, env: Env = process.env, st
   if (!("developmentSession" in auth)) await store.revokeSession(auth.sessionId!);
   return `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/api/growth-workspace; Max-Age=0${readAuthConfig(env).secure ? "; Secure" : ""}`;
 }
-export async function readWorkspaceJson(request: Request): Promise<unknown> {
+export async function readWorkspaceJson(request: Request, maxBytes = 65536): Promise<unknown> {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) throw new WorkspaceError("json_required", 415);
-  if (Number(request.headers.get("content-length")) > 65536) throw new WorkspaceError("body_too_large", 413);
+  if (Number(request.headers.get("content-length")) > maxBytes) throw new WorkspaceError("body_too_large", 413);
   const reader = request.body?.getReader();
   if (!reader) throw new WorkspaceError("invalid_json");
   const chunks: Uint8Array[] = []; let length = 0;
   try {
-    for (;;) { const { done, value } = await reader.read(); if (done) break; length += value.byteLength; if (length > 65536) { await reader.cancel(); throw new WorkspaceError("body_too_large", 413); } chunks.push(value); }
+    for (;;) { const { done, value } = await reader.read(); if (done) break; length += value.byteLength; if (length > maxBytes) { await reader.cancel(); throw new WorkspaceError("body_too_large", 413); } chunks.push(value); }
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch (error) { if (error instanceof WorkspaceError) throw error; throw new WorkspaceError("invalid_json"); }
 }

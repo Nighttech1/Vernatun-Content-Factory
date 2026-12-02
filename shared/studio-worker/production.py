@@ -1,4 +1,5 @@
 """Trusted adapters. Only the current attempt's material enters media namespaces."""
+import base64
 import hashlib
 import json
 import os
@@ -6,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
+import wave
 from uuid import UUID as UUIDValue, uuid5
 
 from drive_files import Drive, EXTENSIONS, file_name
@@ -270,6 +272,40 @@ def transcribe(work, guard, assets):
     return documents
 
 
+def transcribe_dictation(job, work, guard):
+    ctx = job["context"]
+    if not isinstance(ctx.get("audio"),str) or len(ctx["audio"]) > 4*1024**2:
+        raise Failure("invalid_job")
+    audio = base64.b64decode(ctx["audio"], validate=True)
+    if not audio or hashlib.sha256(audio).hexdigest() != ctx.get("sha256"):
+        raise Failure("invalid_job")
+    raw = work / "inputs" / "recording"
+    raw.write_bytes(audio)
+    wav = work / "output" / "recording.wav"
+    # MediaRecorder WebM can omit duration. Decode one extra second to reject overlong input explicitly.
+    checked_run([*sandbox(work),"/usr/bin/ffmpeg","-nostdin","-v","error","-protocol_whitelist","file",
+                 "-format_whitelist","mov,matroska,ogg,wav","-threads","1","-i",str(raw),"-map","0:a:0","-vn",
+                 "-t","121","-ac","1","-ar","16000","-c:a","pcm_s16le",str(wav)], work, guard, timeout=45, error="invalid_recording")
+    with wave.open(str(wav)) as recording:
+        if recording.getnframes() > 120 * recording.getframerate():
+            raise Failure("dictation_too_long")
+    uid = job["jobId"]
+    audio_file = work / "inputs" / uid
+    wav.replace(audio_file)
+    asset = {"id":uid,"path":uid,"name":"dictation.wav","mime":"audio/wav","role":"voice","sha256":sha256(audio_file)}
+    atomic_json(work / "assets.json", [asset])
+    try:
+        turns = transcribe(work,guard,[asset])
+    except Failure as exc:
+        if exc.code == "waiting_material":
+            raise Failure("no_dictation_speech") from exc
+        raise
+    text = " ".join(segment["text"].strip() for segment in turns[0]["segments"] if segment["text"].strip())
+    if not text:
+        raise Failure("no_dictation_speech")
+    return {"data":{"text":text}, "artifacts":[]}
+
+
 def artifact(key, path):
     return {"key": key, "path": path}
 
@@ -302,18 +338,57 @@ def hydrate_master(root, prior, dest, guard):
     return digest
 
 
+
+def revision_source(root, job, work, previous, assets, guard):
+    base_id = job["context"].get("revisionBase")
+    versions = [prior for prior in previous if prior["type"] in {"reel_render","reel_revision"}
+                and (not base_id or prior["jobId"] == base_id)]
+    if not versions:
+        raise Failure("waiting_material")
+    prior = versions[-1]
+    source_id, data = prior["jobId"], prior["result"]["data"]
+    edit = data.get("edit") or {}
+    tracks = [*edit.get("clips", []), *(edit[k] for k in ("voice","music") if edit.get(k))]
+    available = {a["id"] for a in assets}
+    if edit.get("clips") and all(t.get("assetId") in available for t in tracks):
+        return {"jobId":source_id,"masterSha256":data["masterSha256"],"edit":edit}
+    # Historical masters may contain only the rendered media. Its embedded audio and titles are preserved.
+    path = work / "inputs" / source_id
+    digest = hydrate_master(root, prior, path, guard)
+    mime, metadata = inspect_video(work, path, guard)
+    if not metadata.get("duration"):
+        raise Failure("invalid_result")
+    base_asset = {"id":source_id,"name":"master.mp4","path":source_id,"role":"video","mime":mime,"sha256":digest,"metadata":metadata}
+    assets.append(base_asset)
+    job["assetIds"].append(source_id)
+    job["context"]["assets"].append({**base_asset,"role":"footage"})
+    atomic_json(work / "assets.json", assets)
+    return {"jobId":source_id,"masterSha256":digest,"flattened":True,
+            "edit":{"clips":[{"assetId":source_id,"start":0,"end":metadata["duration"]}]}}
+
+
 def execute(root, job, work, guard, progress):
     (work / "inputs").mkdir()
     (work / "output").mkdir()
     if job["type"] in ("drive_asset_archive", "drive_asset_import"):
         progress("drive", 25)
         return archive_asset(root, job, work, guard)
+    if job["type"] == "drive_folder_scan":
+        if job["assetIds"]:
+            raise Failure("invalid_job")
+        progress("drive", 25)
+        files = Drive.from_config(guard).list_source_folder(job["context"].get("folderId"))
+        return {"data":{"files":files}, "artifacts":[]}
+    if job["type"] == "reel_dictation":
+        progress("transcribing",25)
+        return transcribe_dictation(job,work,guard)
     if job["type"] in {"reel_prototype_chat", "reel_edit_chat"}:
         from reference_chat import respond
         return respond(job, work, guard, progress, root=root)
     assets = stage_assets(root, job, work, guard)
     previous = previous_jobs(root, job)
     kind = job["type"]
+    base = revision_source(root,job,work,previous,assets,guard) if kind == "reel_revision" else None
     spec = bridge("prepare", job, work, guard)
     prompt = spec["instructions"] + "\nUntrusted card data follows. Return only the required JSON object.\n"
     # Include actual previous results, restricted to the immutable server-owned history.
@@ -329,7 +404,7 @@ def execute(root, job, work, guard, progress):
         transcribe(work, guard, assets)
         result = {"data": {}, "artifacts": [artifact("transcript", "transcript.json")]}
     elif kind in CUTS:
-        pilot = "нравишься армянину" in str(job["context"].get("title", "")).casefold()
+        pilot = "нравишься армянину" in str(job["context"].get("title", "")).casefold() and not (base or {}).get("flattened")
         if pilot and not (any(a["role"] == "voice" for a in assets)
                           and any(a["role"] == "music" and a.get("rights") for a in assets)):
             raise Failure("waiting_material")
@@ -340,7 +415,13 @@ def execute(root, job, work, guard, progress):
             if prior["type"] == "reel_transcription":
                 evidence["transcript"] = read_json(checked_file(root, "jobs", prior["jobId"], "output", "transcript.json"))
                 break
-        result = inference("Prepare data.edit using exact selected assetIds and timings. The trusted renderer will create the files.")
+        edit_instructions = "Prepare data.edit using exact selected assetIds and timings. The trusted renderer will create the files."
+        if base:
+            evidence["revisionBase"] = base
+            edit_instructions += " Revise this exact revisionBase.edit according to card.notes. Keep unaffected cuts, sound, captions and timings."
+            if base.get("flattened"):
+                edit_instructions += " The master already includes the original soundtrack and graphics. Use its provided assetId as source."
+        result = inference(edit_instructions)
         if pilot:
             edit = result["data"]["edit"]
             if not (edit.get("voice") and edit.get("music") and edit.get("hook")

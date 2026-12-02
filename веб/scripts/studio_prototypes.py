@@ -19,6 +19,7 @@ CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 def schema(db):
     db.executescript("""
     PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS reel_card_tags(card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,tags TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reel_prototypes(
         id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, url TEXT NOT NULL, title TEXT NOT NULL,
         tags TEXT NOT NULL, source TEXT NOT NULL CHECK(source IN ('manual','scout')),
@@ -96,6 +97,8 @@ def ensure_tag_catalog(db):
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reel_tags'").fetchone():
         return
     db.execute("CREATE TABLE reel_tags(key TEXT PRIMARY KEY, name TEXT NOT NULL)")
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='reel_prototypes' AND type='table'").fetchone():
+        return
     for row in db.execute("SELECT id,tags FROM reel_prototypes ORDER BY rowid"):
         saved = json.loads(row["tags"])
         valid = clean_tags(saved)
@@ -252,6 +255,8 @@ def run(db, p, require, now=None, cancel_chat=None):
         if action == "prototypeSettings":
             return {"retentionDays":db.execute("SELECT retention_days FROM reel_prototype_settings WHERE id=1").fetchone()[0]}
         ensure_tag_catalog(db)
+        if action == "prototypeTags":
+            return {"tags":all_tags(db)}
         if action == "prototypeCreateTag":
             tags = clean_tags([p.get("name")])
             require(tags is not None and "," not in tags[0], "invalid_parameters", 422)
@@ -311,6 +316,7 @@ def run(db, p, require, now=None, cancel_chat=None):
             else:
                 require(card["format"] == "custom-reels", "id_conflict", 409)
                 title = card["title"]
+            db.execute("INSERT OR IGNORE INTO reel_card_tags(card,tags) VALUES(?,?)", (card_id,row["tags"]))
             db.execute("INSERT OR REPLACE INTO reel_draft_sources(card,ref,title,url) VALUES(?,?,?,?)",
                        (card_id,row["id"],row["title"],row["url"]))
             db.execute("UPDATE reel_prototypes SET pinned=1 WHERE id=?", (row["id"],))

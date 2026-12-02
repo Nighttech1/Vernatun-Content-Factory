@@ -1,6 +1,8 @@
 """Exercise custody of private videos, including interrupted transfers and rehydration."""
 import hashlib
 import io
+import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,7 +10,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from drive_files import Drive, file_name
+from drive_files import Drive, EXTENSIONS, MissingRemoteFile, file_name
 from production import hydrate_asset, master_source
 from runtime import atomic_json, Failure, read_json, sha256
 from worker import Queue
@@ -40,7 +42,13 @@ class MemoryDrive(Drive):
         if path.endswith("/permissions"):
             return {"permissions": [{"type": "anyone" if path.split("/")[1] in self.public else "user"}]}
         if path:
+            if path[1:] not in self.rows:
+                raise MissingRemoteFile()
             return self.rows[path[1:]]
+        if "mimeType =" in params["q"]:
+            parent = params["q"].split("'")[1]
+            return {"files":[row for row in self.rows.values() if row["parents"] == [parent]
+                             and row["mimeType"] in EXTENSIONS and not row["trashed"]]}
         rows = [v for v in self.rows.values() if "'" + v["name"] + "'" in params["q"] and self.folder in v["parents"]]
         return {"files": rows}
 
@@ -110,6 +118,53 @@ class CustodyTest(unittest.TestCase):
         self.drive.rows["original"]["sha256Checksum"] = "a" * 64
         with self.assertRaisesRegex(Failure, "разрешённой"):
             self.drive.import_source("original", self.base / "out2")
+
+    def test_folder_queue_imports_each_video_once_across_retries(self):
+        spec = importlib.util.spec_from_file_location("studio_store", Path(__file__).resolve().parents[2] /
+                                                       "веб/scripts/studio-production-store.py")
+        store = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(store)
+        store.ROOT = self.root
+        db = store.db_open()
+        self.addCleanup(db.close)
+        self.drive.rows["takes"] = dict(id="takes", name="Дубли", parents=["originals"], trashed=False,
+                                         mimeType="application/vnd.google-apps.folder")
+        for fid in ("first", "second"):
+            self.drive.add(fid, fid + ".mp4", self.source.read_bytes(), "takes")
+        fields = {"requestId":self.uid, "sourceDriveId":"takes", "role":"footage", "comment":""}
+        for attempt in range(2):
+            if attempt:
+                fields["requestId"] = str(uuid4())
+            db.execute("BEGIN IMMEDIATE")
+            for _ in range(2):
+                self.assertEqual(store.import_folder(db, self.card, fields), fields["requestId"])
+            store.pump(db, self.card)
+            self.queue.serve(once=True)
+            db.execute("BEGIN IMMEDIATE")
+            store.pump(db, self.card)
+            view = store.folder_views(db, self.card)[0]
+            self.assertEqual((view["status"], view["count"]), ("succeeded", 2))
+            for _ in range(2):
+                self.queue.serve(once=True)
+            db.execute("BEGIN IMMEDIATE")
+            store.pump(db, self.card)
+            rows = db.execute("SELECT info FROM assets WHERE card=?", (self.card,)).fetchall()
+            self.assertEqual(len(rows), 2)
+            self.assertTrue(all(json.loads(row["info"])["driveVideo"]["downloadVerified"] for row in rows))
+        self.assertEqual(len(store.jobs_for(db, self.card)), 0)
+
+    def test_reject_outside_empty_and_oversized_folder(self):
+        self.drive.rows["takes"] = dict(id="takes", name="Дубли", parents=["elsewhere"], trashed=False,
+                                         mimeType="application/vnd.google-apps.folder")
+        with self.assertRaisesRegex(Failure, "разрешённой"):
+            self.drive.list_source_folder("takes")
+        self.drive.rows["takes"]["parents"] = ["originals"]
+        with self.assertRaisesRegex(Failure, "нет поддерживаемых"):
+            self.drive.list_source_folder("takes")
+        for i in range(33):
+            self.drive.add(str(i), str(i) + ".mp4", b"media", "takes")
+        with self.assertRaisesRegex(Failure, "32 видео"):
+            self.drive.list_source_folder("takes")
 
     def test_failed_upload_reuses_same_render_then_review_rehydrates(self):
         self.job.update(type="reel_render", assetIds=[], context={})

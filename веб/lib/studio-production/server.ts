@@ -28,19 +28,25 @@ const upload = z.object({
   name: fileLabel, size: z.number().int().min(1).max(8 * 1024 ** 3), mime: z.enum(supported),
   role: z.enum(["reference", "footage", "voice", "music", "background"]), comment: note.default(""), rights: z.string().max(2000).optional(),
 }).strict();
-function sourceDriveId(raw: string) {
+function driveSource(raw: string) {
   try {
     const url = new URL(raw);
     if (url.origin !== "https://drive.google.com" || url.username || url.password) return undefined;
+    const folderId = /^\/(?:drive\/(?:u\/\d+\/)?)?folders\/([A-Za-z0-9_-]{1,160})\/?$/.exec(url.pathname)?.[1];
+    if (folderId) return {id:folderId, folder:true};
     const id = /^\/file\/d\/([A-Za-z0-9_-]+)(?:\/(?:view|preview))?\/?$/.exec(url.pathname)?.[1]
       || (url.pathname === "/open" ? url.searchParams.get("id") : null);
-    if (id && /^[A-Za-z0-9_-]{1,160}$/.test(id)) return id;
+    if (id && /^[A-Za-z0-9_-]{1,160}$/.test(id)) return {id, folder:false};
   } catch { /* A Drive file is identified by its canonical ID; arbitrary URLs never reach the worker. */ }
 }
 const driveInput = z.object({
   requestId: z.string().uuid(), role: z.enum(["reference","footage"]), url: z.string().max(2000), comment: note.default(""),
 }).strict();
-const job = z.object({ type: z.string().regex(slug), notes: note.default(""), requestId: z.string().uuid() }).strict();
+const job = z.object({ type: z.string().regex(slug), notes: note.default(""), requestId: z.string().uuid(),
+  baseJobId: z.string().uuid().optional() }).strict().refine(input => !input.baseJobId || input.type === "reel_revision");
+const shot = z.object({id:z.string().uuid(), text:z.string().max(1000), scene:z.string().max(300), timing:z.string().max(100), done:z.boolean()}).strict();
+const shootPlan = z.object({revision:z.number().int().nonnegative(),script:note,shots:z.array(shot).max(100)}).strict()
+  .refine(value => new Set(value.shots.map(item => item.id)).size === value.shots.length);
 const command = z.object({
   action: z.enum(["cancel", "retry", "approveScript", "approveFinal"]), requestId: z.string().uuid(), notes: note.default(""),
 }).strict();
@@ -66,8 +72,8 @@ function authRequest(request: Request) {
 }
 function fail(code: string, status: number): never { throw new WorkspaceError(code, status); }
 function json(data: unknown, extra: HeadersInit = {}) { return Response.json(data, { headers: { ...noStore, ...extra } }); }
-async function body<T>(request: Request, schema: z.ZodType<T>) {
-  const result = schema.safeParse(await readWorkspaceJson(request));
+async function body<T>(request: Request, schema: z.ZodType<T>, maxBytes?: number) {
+  const result = schema.safeParse(await readWorkspaceJson(request, maxBytes));
   if (!result.success) fail("invalid_parameters", 422);
   return result.data;
 }
@@ -76,13 +82,14 @@ const messages: Record<string, string> = {
   invalid_prototype_url: "Вставьте ссылку на ролик Instagram или на видеофайл Google Диска.",
   authentication_required: "Войдите как владелец Студии.", invalid_credentials: "Ключ владельца не принят.",
   workspace_auth_not_configured: "Не настроен вход владельца на сервере.", csrf_forbidden: "Обновите сессию владельца.",
+  plan_conflict: "План уже изменился. Обновите его перед сохранением.", dictation_busy: "Дождитесь распознавания предыдущей записи.",
   chat_busy: "Дождитесь ответа на предыдущее сообщение.",
   chat_limit: "Эта беседа достигла лимита сохранённых сообщений.",
   invalid_parameters: "Проверьте поля карточки или файла.", limit_reached: "Недостаточно свободного места или достигнут лимит Студии.",
   offset_conflict: "Позиция загрузки изменилась. Продолжите с подтверждённого байта.", invalid_media: "Файл не распознан как поддерживаемое видео или аудио.",
   probe_unavailable: "ffprobe на сервере недоступен.", job_not_ready: "Сначала завершите предыдущий этап и согласование.",
   music_rights_required: "Укажите разрешение на использование музыки.",
-  invalid_drive_source: "Вставьте ссылку на видеофайл Google Диска. Папки не поддерживаются.",
+  invalid_drive_source: "Вставьте ссылку Google Диска на видео или папку с исходниками.",
   drive_import_pending: "Дождитесь проверки видео с Google Диска.",
   engine_unavailable: "Для этого этапа монтажный движок ещё не подключён.", job_already_active: "У карточки уже есть активное задание.",
   master_not_approved: "Скачивание мастера откроется после утверждения проверенной версии.",
@@ -127,6 +134,11 @@ async function session(request: Request) {
 }
 
 const root = () => path.resolve(process.env.STUDIO_PRODUCTION_ROOT || "/var/lib/vernatun-content");
+export async function listProductionPlanDrafts() {
+  const result = await store("planCards");
+  return z.array(z.object({ id: z.string(), title: z.string(), format: z.string(), tags: z.array(z.string()) })).parse(result.cards);
+}
+
 async function store(op: string, params: Record<string, unknown> = {}) {
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     // Explicit child environment excludes app credentials. Only this trusted script can be launched.
@@ -148,16 +160,16 @@ async function store(op: string, params: Record<string, unknown> = {}) {
       try {
         if (status !== 0) throw new Error("storage");
         const result = JSON.parse(Buffer.concat(chunks).toString());
-        if (result.error) throw new WorkspaceError(result.error, result.status);
+        if (result.error && typeof result.status === "number") throw new WorkspaceError(result.error, result.status);
         resolve(result);
       } catch (error) { reject(error); }
     });
     child.stdin.end(JSON.stringify({ op, ...params }));
   });
 }
-async function chunkBody(req: Request) {
+async function chunkBody(req: Request, limit = CHUNK) {
   const size = Number(req.headers.get("Content-Length"));
-  if (size > CHUNK) fail("body_too_large", 413);
+  if (size > limit) fail("body_too_large", 413);
   const reader = req.body?.getReader();
   if (!reader) fail("invalid_parameters", 422);
   let total = 0;
@@ -166,7 +178,7 @@ async function chunkBody(req: Request) {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > CHUNK) { await reader.cancel(); fail("body_too_large", 413); }
+    if (total > limit) { await reader.cancel(); fail("body_too_large", 413); }
     chunks.push(value);
   }
   if (!total) fail("invalid_parameters", 422);
@@ -197,10 +209,28 @@ async function dispatch(req: Request, p: string[]) {
   const cardId = p[1];
   if (p.length === 2) {
     if (method === "GET") return json(await store("card", { cardId }));
-    if (method === "PATCH") return json(await store("update", { cardId, fields: await body(req, cardFields.partial()) }));
+    if (method === "PATCH") return json(await store("update", { cardId, fields: await body(req, cardFields.partial().extend({tags: z.array(z.string().trim().min(1).max(40)).max(16).optional()})) }));
+  }
+  if (p[2] === "shoot-plan" && p.length === 3) {
+    if (method === "GET") return json(await store("readShootPlan", {cardId, generated:new URL(req.url).searchParams.get("generated") === "1"}));
+    if (method === "PUT") return json(await store("saveShootPlan", {cardId,...await body(req, shootPlan, 768*1024)}));
+    if (method === "PATCH") return json(await store("checkShot", {cardId,...await body(req,
+      z.object({shotId:z.string().uuid(),done:z.boolean()}).strict())}));
+  }
+  if (p[2] === "dictation" && p.length === 4 && uuid.test(p[3])) {
+    if (method === "GET") return json(await store("readDictation",{cardId,id:p[3]}));
+    if (method === "POST") {
+      const mime = req.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+      if (!mime || !["audio/webm","audio/mp4","audio/ogg","audio/wav","audio/x-wav"].includes(mime)) fail("invalid_media",415);
+      return json(await store("sendDictation",{cardId,id:p[3],mime,bytes:await chunkBody(req,3*1024**2)}));
+    }
   }
   if (p[2] === "edit-chat" && p.length === 3) {
-    if (method === "GET") return json(await store("readEditChat", { cardId }));
+    if (method === "GET") {
+      const before = new URL(req.url).searchParams.get("before");
+      if (before && !uuid.test(before)) fail("invalid_parameters",422);
+      return json(await store("readEditChat", {cardId,before}));
+    }
     if (method === "POST") {
       const turn = await body(req, z.object({
         requestId: z.string().uuid(), message: z.string().trim().min(1).max(4000),
@@ -213,9 +243,9 @@ async function dispatch(req: Request, p: string[]) {
   if (p[2] === "uploads" && p.length === 3 && method === "POST") return json(await store("upload", { cardId, ...await body(req, upload) }));
   if (p[2] === "drive-assets" && p.length === 3 && method === "POST") {
     const {url, ...input} = await body(req, driveInput);
-    const sourceId = sourceDriveId(url);
-    if (!sourceId) fail("invalid_drive_source",422);
-    return json(await store("importDrive",{cardId,...input,sourceDriveId:sourceId}));
+    const source = driveSource(url);
+    if (!source) fail("invalid_drive_source",422);
+    return json(await store(source.folder ? "importDriveFolder" : "importDrive",{cardId,...input,sourceDriveId:source.id}));
   }
   const id = p[3];
   if (p[2] === "uploads" && p.length === 4 && uuid.test(id)) {

@@ -224,12 +224,66 @@ class Drive:
             raise Failure("drive_unavailable")
         return receipt
 
+    def _approved_source_parent(self, parents):
+        # Walk the single-parent tree, bounded even for a malformed provider response.
+        seen = set()
+        for _ in range(12):
+            if not isinstance(parents, list) or len(parents) != 1:
+                return False
+            folder = parents[0]
+            if not isinstance(folder, str) or not ID.fullmatch(folder) or folder in seen or folder == self.folder:
+                return False
+            if folder in self.source_folders:
+                return True
+            seen.add(folder)
+            try:
+                meta = self._meta(folder)
+            except MissingRemoteFile:
+                return False
+            if meta.get("trashed") is not False or meta.get("mimeType") != "application/vnd.google-apps.folder":
+                return False
+            parents = meta.get("parents")
+        return False
+
+    def list_source_folder(self, fid):
+        try:
+            folder = self._meta(fid)
+        except MissingRemoteFile:
+            raise Failure("drive_source_invalid") from None
+        if (folder.get("mimeType") != "application/vnd.google-apps.folder" or folder.get("trashed") is not False
+                or not self._approved_source_parent([fid])):
+            raise Failure("drive_source_invalid")
+        mime_filter = " or ".join(f"mimeType = '{mime}'" for mime in EXTENSIONS)
+        files = {}
+        token = None
+        for _ in range(16):
+            params = {"pageToken": token} if token else {}
+            data = self._json("", q=f"'{fid}' in parents and trashed = false and ({mime_filter})",
+                              fields="nextPageToken,incompleteSearch,files(id,name,mimeType,parents,trashed)",
+                              orderBy="name", pageSize="33", includeItemsFromAllDrives="true", **params)
+            if data.get("incompleteSearch"):
+                raise Failure("drive_unavailable")
+            for item in data.get("files", []):
+                child = item.get("id")
+                if (item.get("parents") != [fid] or item.get("trashed") is not False
+                        or item.get("mimeType") not in EXTENSIONS or not isinstance(child,str) or not ID.fullmatch(child)):
+                    raise Failure("drive_source_invalid")
+                files[child] = {"id":child, "name":str(item.get("name") or "Видео")[:200]}
+            if len(files) > 32:
+                raise Failure("drive_folder_limit")
+            token = data.get("nextPageToken")
+            if not token:
+                if not files:
+                    raise Failure("drive_folder_empty")
+                return list(files.values())
+        raise Failure("drive_folder_limit")
+
     def import_source(self, fid, dest):
         try:
             meta = self._meta(fid)
         except MissingRemoteFile:
             raise Failure("drive_source_invalid") from None
-        if (meta.get("trashed") is not False or not self.source_folders.intersection(meta.get("parents", []))
+        if (meta.get("trashed") is not False or not self._approved_source_parent(meta.get("parents"))
                 or meta.get("mimeType") not in EXTENSIONS):
             raise Failure("drive_source_invalid")
         try:

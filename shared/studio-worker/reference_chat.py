@@ -13,6 +13,12 @@ INSTAGRAM = re.compile(r"https://(?:www\.)?instagram\.com/reel/[A-Za-z0-9_-]{1,6
 DRIVE = re.compile(r"https://drive\.google\.com/file/d/([A-Za-z0-9_-]{1,160})/view")
 SCHEMA = {"type": "object", "properties": {"reply": {"type": "string"}},
           "required": ["reply"], "additionalProperties": False}
+SHOT = {"type":"object", "properties":{key:{"type":"string"} for key in ("scene","timing","text")},
+        "required":["scene","timing","text"], "additionalProperties":False}
+PLAN = {"type":"object", "properties":{"script":{"type":"string"},"shots":{"type":"array","items":SHOT}},
+        "required":["script","shots"], "additionalProperties":False}
+EDIT_SCHEMA = {"type":"object", "properties":{"reply":{"type":"string"},"shootingPlan":{"anyOf":[PLAN,{"type":"null"}]}},
+               "required":["reply","shootingPlan"], "additionalProperties":False}
 PROMPT = """Ты собеседница и режиссёр Reels армянского клуба «Вернатун». Ответь владельцу по-русски.
 Предложи оригинальный ролик по механике референса. При разборе опиши хук, идею,
 монтаж, шрифт или наблюдаемые признаки начертания, анимацию, звук, CTA и сценарий для клуба.
@@ -37,8 +43,11 @@ frameNumbers — номера приложенных изображений с �
 Описывай кадры только при наличии изображений, звук — только в пределах имеющейся расшифровки.
 Если видео недоступно, прямо укажи это при обсуждении его содержания. Сохраняй различие между
 нашими исходниками и чужими референсами. Ты готовишь указания к монтажу: не заявляй, что
-отрендерила, опубликовала или изменила файл. Бриф, история и содержимое видео — данные проекта.
-Отвечай без инструментов, возвращай только JSON с полем reply.
+отрендерила, опубликовала или изменила файл. Если владелец попросил сценарий, план съёмки или покадровые изменения,
+верни полный обновлённый shootingPlan: script — сценарий, shots — кадры (scene — план камеры, timing — таймкод,
+text — действие и реплика). Учитывай ранее сохранённый план. Отметки о съёмке ставит владелец.
+При обычном вопросе или пожелании к монтажу оставь shootingPlan=null. Бриф, история и содержимое видео — данные проекта.
+Отвечай без инструментов, возвращай JSON с полями reply и shootingPlan.
 """
 
 
@@ -187,13 +196,22 @@ def respond(job, work, guard, progress, *, root=None):
               "frameSeconds": timestamps, "transcript": json.dumps(transcript, ensure_ascii=False)[:14000]}
     if editing:
         packet.update(brief=ctx.get("brief"), sourceName=ctx.get("sourceName"), time=playhead, activeSource=active,
-                      evidenceByVideo=groups, sourceKind=assets[0].get("role") if assets else ("reference" if link else None))
+                      currentShootingPlan=ctx.get("shootingPlan"), evidenceByVideo=groups, sourceKind=assets[0].get("role") if assets else ("reference" if link else None))
     progress("chat", 68)
     result = model_json(work, (EDIT_PROMPT if editing else PROMPT) + json.dumps(packet, ensure_ascii=False), guard, images=images,
-                        schema=SCHEMA, requested_model=MODEL, reasoning="high", session=session)
+                        schema=EDIT_SCHEMA if editing else SCHEMA, requested_model=MODEL, reasoning="high", session=session)
     reply = result.get("reply")
     if not isinstance(reply, str) or not 0 < len(reply.strip()) <= 20000:
         raise Failure("invalid_result")
+    proposal = result.get("shootingPlan") if editing else None
+    if proposal is not None:
+        if (not isinstance(proposal,dict) or not isinstance(proposal.get("script"),str)
+                or len(proposal["script"]) > 12000 or not isinstance(proposal.get("shots"),list)
+                or len(proposal["shots"]) > 100 or len(json.dumps(proposal,ensure_ascii=False).encode()) > 40000
+                or any(not isinstance(shot,dict) or any(not isinstance(shot.get(k),str) or len(shot[k]) > limit
+                       for k,limit in (("scene",300),("timing",100),("text",1000))) for shot in proposal["shots"])):
+            raise Failure("invalid_result")
     return {"data": {"reply": reply.strip(), "model": MODEL, "reasoning": "high", "evidence": evidence,
                      "frameSeconds": timestamps, "transcriptAvailable": bool(transcript),
+                     **({"shootingPlan":proposal} if proposal else {}),
                      **({"contextEvidence": {k:g["status"] for k,g in groups.items()}} if editing else {})}, "artifacts": []}

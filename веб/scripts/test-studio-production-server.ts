@@ -106,6 +106,26 @@ async function test() {
     wav.write("RIFF"); wav.writeUInt32LE(wav.length-8,4); wav.write("WAVEfmt ",8);
     wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(24000,24);
     wav.writeUInt32LE(48000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write("data",36);wav.writeUInt32LE(wav.length-44,40);
+    const shot = {id:randomUUID(),scene:"Вход",timing:"00:00–00:03",text:"Снять крупным планом",done:false};
+    const planUrl = base+"/shoot-plan", plan = {revision:0,script:"Сценарий встречи",shots:[shot]};
+    assert.deepEqual(await ok("GET",planUrl),{revision:0,script:"",shots:[]});
+    assert.equal((await ok("PUT",planUrl,plan)).revision,1);
+    assert.equal((await ok("PUT",planUrl,plan)).revision,1);
+    assert.equal((await req("PUT",planUrl,{...plan,script:"Конфликт"})).status,409);
+    assert.equal((await ok("PATCH",planUrl,{shotId:shot.id,done:true})).revision,2);
+    assert.equal((await ok("GET",planUrl)).shots[0].done,true);
+
+    const dictationId = randomUUID(), dictationUrl = base+"/dictation/"+dictationId;
+    assert.equal((await req("POST",dictationUrl,wav)).status,415);
+    for (let replay=0; replay<2; replay++) {
+      assert.equal((await req("POST",dictationUrl,wav,{"Content-Type":"audio/wav"})).status,200);
+    }
+    assert.equal((await ok("GET",dictationUrl)).id,dictationId);
+    assert(!(await detail()).jobs.some(j=>j.id===dictationId));
+    await mkdir(path.join(root,"results"),{recursive:true});
+    await writeFile(path.join(root,"results",dictationId+".json"), JSON.stringify({jobId:dictationId,cardId:"test-reel",
+      type:"reel_dictation",status:"succeeded",result:{data:{text:"Сократи паузу"}},artifacts:[]}));
+    assert.equal((await ok("GET",dictationUrl)).text,"Сократи паузу");
     const meta = {name:"voice.wav",size:wav.length,mime:"audio/wav",role:"voice"};
     assert.equal((await req("POST",base+"/uploads",{...meta,role:"music"})).status,422);
     const upload = await ok("POST",base+"/uploads",meta);
@@ -155,7 +175,7 @@ async function test() {
         render = current;
         await mkdir(path.join(root,"jobs",current.id,"output"),{recursive:true});
         await writeFile(path.join(root,"jobs",current.id,"output","master.mp4"),"preview");
-        await terminal(current,{masterSha256:sha},[{name:"master.mp4",mimeType:"video/mp4"}]);
+        await terminal(current,{masterSha256:sha,edit:{clips:[]}},[{name:"master.mp4",mimeType:"video/mp4"}]);
       } else if (kind==="reel_art_review") {
         const review = {masterSha256:sha,renderJobId:render!.id,requiresPlayback:true,modelArtVerdict:"ACCEPT",modelEditorVerdict:"ACCEPT",artVerdict:"BLOCKED",editorVerdict:"BLOCKED",findings:[]};
         await terminal(current,review);
@@ -169,6 +189,13 @@ async function test() {
         assert.equal((await req("GET",fileUrl+"?download=1")).status,403);
         await mutate(current,"approveFinal");
         assert.match((await req("HEAD",fileUrl+"?download=1")).headers.get("Content-Disposition")! ,/^attachment/);
+      } else if (kind==="reel_script") await terminal(current,{script:"Реплика сценариста"});
+      else if (kind==="reel_storyboard") {
+        await terminal(current,{storyboard:[{shot:"Крупный план",time:"0–3",action:"Показать дверь",dialogue:"Открыто!"}]});
+        const generated = await ok("GET",planUrl+"?generated=1");
+        assert.equal(generated.script,"Реплика сценариста");
+        assert.deepEqual(generated.shots[0],{id:generated.shots[0].id,scene:"Крупный план",timing:"0–3",text:"Показать дверь\nОткрыто!",done:false});
+        assert.deepEqual(await ok("GET",planUrl),{revision:2,script:plan.script,shots:[{...shot,done:true}]});
       } else await terminal(current);
       if (["reel_script","reel_storyboard"].includes(kind)) {
         assert.equal((await detail()).jobs.find(j=>j.type==="full")?.status,"waiting_approval");
@@ -183,6 +210,13 @@ async function test() {
     assert.equal(snapshot.context.approvedRenderJobId,render!.id);
     await terminal(delivery);
     assert.equal((await detail()).jobs.find(j=>j.type==="full")!.status,"succeeded");
+    assert.equal((await req("POST",base+"/jobs",{type:"reel_revision",baseJobId:randomUUID(),requestId:randomUUID()})).status,409);
+    const revision = await ok("POST",base+"/jobs",{type:"reel_revision",baseJobId:render!.id,notes:"Сократи паузу",requestId:randomUUID()});
+    const revisionInput = JSON.parse(await readFile(path.join(root,"queue",revision.id+".json"),"utf8"));
+    assert.equal(revisionInput.context.revisionBase,render!.id);
+    assert.equal(revisionInput.context.notes,"Сократи паузу");
+    assert.equal(revisionInput.context.shootingPlan.shots[0].done,true);
+    await terminal((await detail()).jobs.find(j=>j.id===revision.id)!);
     const another = await ok("POST",base+"/jobs",{type:"reel_reference_analysis",requestId:randomUUID()});
     const attempt = (await detail()).jobs.find(j=>j.id===another.id)!;
     await mutate(attempt,"cancel");

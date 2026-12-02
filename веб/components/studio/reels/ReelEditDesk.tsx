@@ -5,12 +5,13 @@ import { Paperclip } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { AssetUpload } from "../production/AssetUpload";
 import { driveUrl, errorText, privateMediaUrl, productionRequest, type Card } from "../production/client";
+import { ShootPlanEditor, type PlanProposal } from "./ShootPlanEditor";
 import { ReferenceChat } from "./ReferenceChat";
 import { embedUrl } from "./embed";
 import { SourceMonitor, type MonitorSource } from "./SourceMonitor";
 import styles from "./edit-desk.module.css";
 
-type Props = {card: Card; csrf: string; onExpired: () => void; refresh: () => Promise<void>; useReply: (text: string) => void};
+type Props = {card: Card; csrf: string; onExpired: () => void; refresh: () => Promise<void>; onBuild: (notes: string, baseJobId?:string) => Promise<boolean>; building:boolean; hasMaster:boolean};
 type PrototypeChoice = {id: string; title: string; url: string};
 type WorkingFile = {file: File; url: string; assetId?: string};
 const outputLabels: Record<string,string> = {
@@ -18,7 +19,7 @@ const outputLabels: Record<string,string> = {
 };
 const outputDate = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
 
-export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) {
+export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building, hasMaster}: Props) {
   const [references, setReferences] = useState<PrototypeChoice[]>([]);
   const [listError, setListError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -27,6 +28,10 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) 
   const [sourceKey, setSourceKey] = useState("");
   const [resultKey, setResultKey] = useState("");
   const [preferred, setPreferred] = useState<"source" | "result" | null>(openedForAnalysis ? "source" : null);
+  const [scriptOpen, setScriptOpen] = useState(false);
+  const [proposal, setProposal] = useState<PlanProposal | null>(null);
+  const [buildNotes, setBuildNotes] = useState("");
+  const notesInput = useRef<HTMLTextAreaElement>(null);
   const watchingSource = useRef(openedForAnalysis);
   const [uploadRole, setUploadRole] = useState<"footage" | "reference">("footage");
   const [local, setLocal] = useState<WorkingFile | null>(null);
@@ -57,6 +62,7 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) 
     const video = file && (file.type.startsWith("video/") || /\.(mov|mp4|m4v|mkv|webm)$/i.test(file.name));
     setLocal(video ? {file, url:URL.createObjectURL(file)} : null);
     if (video) {
+      setScriptOpen(false);
       setSourceKey("local");
       setPreferred("source");
       watchingSource.current = false;
@@ -96,10 +102,12 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) 
   const originating = refs.find(r => r.referenceId === card.prototype?.id || card.id === "prototype-" + r.referenceId);
   const source = [...own, ...refs].find(s => s.key === sourceKey) || originating || own[0];
   const result = results.find(s => s.key === resultKey) || results[0];
+  const selectedMaster = card.jobs.find(j => j.id === result?.jobId && ["reel_render","reel_revision"].includes(j.type));
   const mode = preferred || (result ? "result" : "source");
   const selected = mode === "source" ? source : result;
 
   function switchMonitor(value: "source" | "result") {
+    setScriptOpen(false);
     watchingSource.current = value === "source";
     setPreferred(value);
   }
@@ -113,7 +121,7 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) 
   const position = () => nativeUrl ? positions.current.get(nativeUrl) || 0 : undefined;
 
   const attachments = <details className={styles.attach}>
-    <summary data-testid="reel-edit-uploads"><Paperclip size={16}/> Материалы</summary>
+    <summary data-testid="reel-edit-uploads"><Paperclip size={16}/> Добавить исходники</summary>
     <div className={styles.sources}>
       <label>Видео в мониторе
         <select aria-label="Видео в мониторе" value={selected?.key || ""} onChange={e => chooseMaterial(e.currentTarget.value)}>
@@ -146,18 +154,31 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) 
         <ReferenceChat cardId={card.id} csrfToken={csrf} pendingSource={source?.key === "local" && !local?.assetId} suggestAnalysis={!!originating}
           sourceContext={() => ({assetId:source?.assetId, referenceId:source?.referenceId, jobId:result?.jobId, activeSource:mode,
             time:position()})}
-          onUseReply={useReply} attachments={attachments}/>
+          onUseReply={text => {setBuildNotes(text); switchMonitor("result"); setView("video"); requestAnimationFrame(() => notesInput.current?.focus());}}
+          onPlan={plan => {setProposal(plan); setScriptOpen(true); setView("video");}}/>
       </div>
       <div className={styles.right}>
         <div className={styles.modeSwitch} role="group" aria-label="Режим монитора">
-          <button type="button" aria-pressed={mode === "source"} onClick={() => switchMonitor("source")}>Исходник</button>
-          <button type="button" aria-pressed={mode === "result"} onClick={() => switchMonitor("result")}>Результат</button>
+          <button type="button" aria-pressed={scriptOpen} onClick={() => setScriptOpen(true)}>Сценарий</button>
+          <button type="button" aria-pressed={!scriptOpen && mode === "source"} onClick={() => switchMonitor("source")}>Исходник</button>
+          <button type="button" aria-pressed={!scriptOpen && mode === "result"} onClick={() => switchMonitor("result")}>Результат</button>
         </div>
+        {attachments}
+        <div hidden={!scriptOpen}><ShootPlanEditor cardId={card.id} csrf={csrf} visible={scriptOpen} hasGenerated={card.jobs.some(j => ["reel_storyboard","reel_script"].includes(j.type) && j.status === "succeeded")} proposal={proposal} onApplied={() => setProposal(null)}/></div>
+        <div className={styles.mediaPane} hidden={scriptOpen}>
         <SourceMonitor key={mode + "-" + (selected?.native || selected?.embed || selected?.key || "empty")}
           source={selected} emptyLabel={mode === "result" ? "Готовой версии пока нет" : "Добавьте исходник или выберите референс в материалах"}
           initialTime={position() || 0}
           onTime={t => { if (nativeUrl) positions.current.set(nativeUrl, Math.round(t * 100) / 100); }}/>
         {selected && <small className={styles.currentVersion}>{selected.title}</small>}
+        {mode === "result" && <form className={styles.build} onSubmit={async e => {
+          e.preventDefault(); if (!building && (!hasMaster || buildNotes.trim()) && await onBuild(buildNotes,selectedMaster?.id)) setBuildNotes("");
+        }}>
+          <label>Замечания к монтажу<textarea ref={notesInput} rows={3} value={buildNotes} maxLength={12000} onChange={e => setBuildNotes(e.target.value)} placeholder="Укажите таймкод и что изменить"/></label>
+          <button type="submit" disabled={building || (hasMaster && !buildNotes.trim())}>{building ? "Задание в работе" : hasMaster ? "Пересобрать по замечаниям" : "Собрать рилс"}</button>
+        </form>}
+        </div>
+        {card.driveFolders?.map(folder => <small key={folder.id} role="status">{folder.message || ("Импорт папки · " + folder.status)}{typeof folder.count === "number" && (" · Видео: " + folder.count)}</small>)}
       </div>
     </div>
   </section>;

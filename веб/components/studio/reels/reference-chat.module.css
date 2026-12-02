@@ -21,3 +21,9 @@
 .montage .actions {justify-content:flex-end;}
 .montage .user {margin-inline-start:clamp(0px,2vw,20px);}
 .srLabel {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;}
+.montage .history {grid-auto-rows:max-content;overflow-y:auto;overflow-x:hidden;}
+.montage .history li {align-content:start;}
+.montage textarea {max-height:min(24dvh,160px);}
+.montage form {position:relative;background:var(--bg-card,#171814);padding:6px 2px 2px;}
+.montage .actions {flex-wrap:wrap;gap:4px;}
+.montage .actions button {padding-inline:8px;}

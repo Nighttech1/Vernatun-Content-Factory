@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+
+// Exercise the same store and application endpoints as a signed-in studio.
+// All drafts live in the temporary acceptance database for this run.
+export async function acceptLivePlanning({page,origin,cardId,title}) {
+  const api = origin + "/api/studio-production";
+  const session = await (await page.request.get(api + "/session")).json();
+  assert(session.authenticated && session.csrfToken);
+  const catalog = await (await page.request.get(api + "/catalog")).json();
+  const otherDrafts = [];
+  for (const format of catalog.formats.filter(f => f.id !== "custom-reels")) {
+    const response = await page.request.post(api + "/cards", {
+      headers:{Origin:origin,"X-Growth-CSRF":session.csrfToken},
+      data:{title:"QA контент-плана · " + format.label,format:format.id},
+    });
+    assert(response.ok(),format.id + " создание карточки");
+    otherDrafts.push(await response.json());
+  }
+  assert(otherDrafts.length);
+  await page.goto(origin + "/plan");
+  const board = page.getByTestId("growth-kanban");
+  for (const draft of otherDrafts) await board.getByTestId("growth-open-" + draft.id).waitFor();
+  await board.getByTestId("growth-open-" + cardId).waitFor();
+
+  const releases = page.getByTestId("release-list");
+  await releases.getByRole("heading",{name:"План выпуска",exact:true}).waitFor();
+  const calendar = page.getByTestId("schedule-calendar");
+  await page.getByTestId("plan-add-release").click();
+  const drafts = page.getByTestId("plan-unscheduled-draft");
+  await drafts.selectOption(cardId);
+  const days = calendar.getByTestId("schedule-day-cell");
+  const first = await days.nth(10).getAttribute("data-day");
+  const later = await days.nth(12).getAttribute("data-day");
+  const changed = () => page.waitForResponse(r => {
+    if (r.url() !== origin + "/api/growth-workspace" || r.request().method() !== "POST") return false;
+    const command = r.request().postDataJSON();
+    return command.type === "update_card" && command.cardId === cardId;
+  });
+  const booking = changed();
+  await days.nth(10).click();
+  assert((await booking).ok());
+  await releases.getByTestId("release-card-" + cardId).click();
+  const dialog = page.getByTestId("growth-card-dialog");
+  await dialog.getByRole("heading",{name:title,exact:true}).waitFor();
+  await dialog.getByTestId("growth-card-edit").click();
+  const date = dialog.getByTestId("growth-edit-planned-date");
+  assert.equal(await date.inputValue(),first);
+  await date.fill(later);
+  const reschedule = changed();
+  await dialog.getByTestId("growth-card-save").click();
+  assert((await reschedule).ok());
+  await page.reload();
+  await board.getByTestId("growth-open-" + cardId).click();
+  await dialog.getByTestId("growth-card-edit").click();
+  assert.equal(await date.inputValue(),later);
+  await dialog.getByRole("button",{name:"Закрыть окно"}).click();
+}

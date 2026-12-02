@@ -109,7 +109,9 @@ class Queue:
                                           "progress": percent, "updatedAt": now()})
 
         try:
-            job = read_json(request)
+            job = read_json(request, limit=4_300_000)  # a 3 MiB microphone recording expands to 4 MiB as JSON
+            if job.get("type") != "reel_dictation" and request.stat().st_size > 2_000_000:
+                raise Failure("invalid_job")
             validate(job, uid)
             base.update(cardId=job["cardId"], type=job["type"])
             guard()

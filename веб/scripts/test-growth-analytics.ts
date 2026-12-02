@@ -57,6 +57,16 @@ async function test() {
     assert.equal(attributed.impact.explicit.desire, 1);
     assert(!attributed.impact.late && !attributed.impact["referral-only"]);
     assert.equal((await analyticsReport("2026-10", directory)).counts.desire, null);
+    await recordAnalyticsEvents("site", [{ ...registered, id: "site2", kind: "visit", contentId: "second-reel" }], directory, clock);
+    await recordAnalyticsEvents("bot", [{ ...registered, id: "joined", kind: "attendance", contentId: undefined, at: "2026-11-01T19:00:00Z" }], directory, clock);
+    const formats = { "V-202611-REL-03": "custom-reels", "second-reel": "custom-reels", explicit: "site-articles" };
+    const reels = await analyticsReport("2026-11", directory, "custom-reels", formats);
+    assert.deepEqual(reels.counts, {awareness: 1, desire: 1, registration: 1, attendance: 1, return: null, membership: null});
+    assert.equal(reels.reach.instagram, null);
+    assert.equal(reels.weeks[0].counts.attendance, 1);
+    assert.equal(reels.comparison?.["site-articles"].desire, 1);
+    assert.equal(reels.comparison?.["custom-reels"].awareness, 1);
+    assert(!reels.impact.explicit);
     console.log("Growth analytics: retries, concurrent writes, atomic conflicts, Moscow periods, lifetime backfill, reach snapshots, attribution, auth and unknowns passed");
   } finally { await rm(directory, {recursive:true, force:true}); }
 }

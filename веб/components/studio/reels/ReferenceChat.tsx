@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, productionRequest, statusLabel } from "@/components/studio/production/client";
+import type { PlanProposal } from "./ShootPlanEditor";
+import { ReelDictation } from "./ReelDictation";
 import { timecode } from "./timecode";
 import styles from "./reference-chat.module.css";
 
@@ -10,11 +12,12 @@ type SourceContext = {assetId?: string; referenceId?: string; jobId?: string; ac
 type Turn = {
   id: string; createdAt: string; message: string; reply: string | null; status: string;
   sourceName?: string | null; resultName?: string | null; time?: number | null; assetId?: string; referenceId?: string; jobId?: string; activeSource?: Mode;
-  error?: string; errorCode?: string; evidence?: string;
+  shootingPlan?: PlanProposal; error?: string; errorCode?: string; evidence?: string;
   contextEvidence?: Partial<Record<Mode, "frames" | "unavailable" | "missing">>;
 };
+type Page = {turns:Turn[]; hasOlder?:boolean};
 type Props = {cardId: string; csrfToken: string; onUseReply: (reply: string) => void;
-  sourceContext: () => SourceContext; pendingSource: boolean; suggestAnalysis: boolean; attachments: ReactNode};
+  sourceContext: () => SourceContext; pendingSource: boolean; suggestAnalysis: boolean; onPlan: (plan:PlanProposal) => void};
 const initialPrompt = "Разбери хук, идею, типографику, анимацию, монтаж и звук. Предложи сценарий похожего Reels для Вернатуна.";
 const enrollment = "https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/shared/studio-worker/RUNBOOK.md#подключение-подписки-chatgpt";
 const active = (turn: Turn) => ["queued", "running", "retrying"].includes(turn.status);
@@ -31,10 +34,14 @@ export function ReferenceChat(props: Props) {
 
 const evidenceState = {frames:"кадры доступны", unavailable:"видео недоступно", missing:"нет видео"};
 
-function Conversation({ cardId, csrfToken, onUseReply, sourceContext, pendingSource, suggestAnalysis, attachments }: Props) {
+function Conversation({ cardId, csrfToken, onUseReply, sourceContext, pendingSource, suggestAnalysis, onPlan }: Props) {
   const base = "/cards/" + encodeURIComponent(cardId) + "/edit-chat";
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [hasOlder,setHasOlder] = useState(false);
+  const [readingOlder,setReadingOlder] = useState(false);
+  const expanded = useRef(false);
   const [draft, setDraft] = useState("");
+  const [dictating,setDictating] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -49,17 +56,39 @@ function Conversation({ cardId, csrfToken, onUseReply, sourceContext, pendingSou
     if (list && followLatest.current) list.scrollTop = list.scrollHeight;
   }, [last?.id, last?.status, last?.reply]);
   const busy = turns.some(active);
+  const applyLatest = useCallback((page:Page) => {
+    if (!expanded.current) {
+      setTurns(page.turns); setHasOlder(!!page.hasOlder);
+      return;
+    }
+    setTurns(old => {
+      const ids = new Set(page.turns.map(t=>t.id));
+      return [...old.filter(t=>!ids.has(t.id)),...page.turns];
+    });
+  },[]);
+  async function readOlder() {
+    if (!hasOlder || readingOlder || !turns.length) return;
+    setReadingOlder(true); followLatest.current=false;
+    const first=turns[0].id;
+    try {
+      const page=await productionRequest<Page>(base+"?before="+encodeURIComponent(first));
+      expanded.current=true;
+      setTurns(old=>[...page.turns.filter(t=>!old.some(turn=>turn.id===t.id)),...old]);
+      setHasOlder(!!page.hasOlder);
+    } catch(e) {setError(errorText(e));}
+    finally {setReadingOlder(false);}
+  }
   const refresh = useCallback(async () => {
     const version = ++sequence.current;
     try {
-      const result = await productionRequest<{turns: Turn[]}>(base);
-      if (version === sequence.current) { setTurns(result.turns); setError(""); }
+      const result = await productionRequest<Page>(base);
+      if (version === sequence.current) { applyLatest(result); setError(""); }
     } catch (e) {
       if (version === sequence.current) setError(errorText(e));
     } finally {
       if (version === sequence.current) setLoading(false);
     }
-  }, [base]);
+  }, [base,applyLatest]);
 
   useEffect(() => {
     void refresh();
@@ -72,7 +101,7 @@ function Conversation({ cardId, csrfToken, onUseReply, sourceContext, pendingSou
   }, [busy, sending, refresh]);
 
   async function send(message: string, previous?: Turn) {
-    if (!csrfToken || posting.current || busy || pendingSource || !message.trim()) return;
+    if (!csrfToken || posting.current || dictating || busy || pendingSource || !message.trim() || message.trim().length > 4000) return;
     posting.current = true; followLatest.current = true; setSending(true); setError(""); ++sequence.current;
     const text = message.trim();
     const context = previous
@@ -81,16 +110,16 @@ function Conversation({ cardId, csrfToken, onUseReply, sourceContext, pendingSou
     const key = JSON.stringify([text, context.assetId, context.referenceId, context.jobId, context.activeSource]);
     if (request.current?.key !== key) request.current = {key, id: crypto.randomUUID(), context};
     try {
-      const result = await productionRequest<{turns: Turn[]}>(base, { method: "POST",
+      const result = await productionRequest<Page>(base, { method: "POST",
         body: JSON.stringify({ message: text, ...request.current.context, requestId: request.current.id }) }, csrfToken);
-      ++sequence.current; setTurns(result.turns); setDraft(""); request.current = null;
+      ++sequence.current; applyLatest(result); setDraft(""); request.current = null;
     } catch (e) {
       setError(errorText(e));
     } finally {
       posting.current = false; setSending(false);
     }
   }
-  const disabled = loading || busy || sending || !csrfToken || !!pendingSource;
+  const disabled = loading || busy || sending || !csrfToken || !!pendingSource || dictating;
   return <section className={styles.chat + " " + styles.montage} aria-label="Монтажный чат">
     <header><h3>Руководитель Reels</h3></header>
     {loading && <p role="status">Открываем историю…</p>}
@@ -99,6 +128,7 @@ function Conversation({ cardId, csrfToken, onUseReply, sourceContext, pendingSou
       const list = e.currentTarget;
       followLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
     }}>
+      {hasOlder && <li><button type="button" disabled={readingOlder} onClick={readOlder}>Предыдущие сообщения</button></li>}
       {turns.map(turn => <li key={turn.id}>
         <p className={styles.user}><strong>Вы</strong>
           {turn.sourceName && <small>Исходник · {turn.sourceName}{turn.activeSource !== "result" && typeof turn.time === "number" && " · " + timecode(turn.time)}</small>}
@@ -111,6 +141,7 @@ function Conversation({ cardId, csrfToken, onUseReply, sourceContext, pendingSou
             turn.contextEvidence.result && "Результат · " + evidenceState[turn.contextEvidence.result],
           ].filter(Boolean).join(" / ")}</small> : turn.evidence && <small>{evidenceLabels[turn.evidence]}</small>}
           <p>{turn.reply}</p>
+          {turn.shootingPlan && <button type="button" onClick={() => onPlan(turn.shootingPlan!)}>В сценарий съёмки</button>}
           <button type="button" onClick={() => onUseReply(turn.reply!)}>В задание на монтаж</button>
         </div> : <div className={styles.status}>
           {turn.error || statusLabel[turn.status] || turn.status}
@@ -120,15 +151,17 @@ function Conversation({ cardId, csrfToken, onUseReply, sourceContext, pendingSou
         </div>}
       </li>)}
     </ol>
-    {attachments}
     <form onSubmit={e => { e.preventDefault(); void send(draft); }}>
       <label className={styles.srLabel} htmlFor={"ref-message-" + cardId}>Сообщение</label>
       <textarea id={"ref-message-" + cardId} rows={2} value={draft} maxLength={4000}
         onChange={e => setDraft(e.target.value)} placeholder="Где укоротить паузу или добавить титр?" />
+      {draft.length > 4000 && <small role="status">Сократите сообщение до 4000 знаков перед отправкой.</small>}
       {pendingSource && <small role="status">Чтобы ИИ получил этот файл, нажмите «Загрузить оригинал».</small>}
       <div className={styles.actions}>
         {suggestAnalysis && !turns.length && <button type="button" disabled={disabled} onClick={() => void send(initialPrompt)}>Разобрать рилс</button>}
-        <button type="submit" disabled={disabled || !draft.trim()}>Отправить</button>
+        <ReelDictation cardId={cardId} csrf={csrfToken} disabled={loading || sending || !csrfToken} onBusy={setDictating}
+          onTranscript={text => setDraft(old => old ? old.trimEnd() + " " + text : text)}/>
+        <button type="submit" disabled={disabled || !draft.trim() || draft.length > 4000}>Отправить</button>
       </div>
     </form>
   </section>;

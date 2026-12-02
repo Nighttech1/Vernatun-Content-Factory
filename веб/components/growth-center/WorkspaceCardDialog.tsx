@@ -43,8 +43,9 @@ export function WorkspaceCardDialog({ card, plan, prepared, editorial, view, bus
   const [editing, setEditing] = useState(false);
   const [revision, setRevision] = useState(view.revision);
   const [draft, setDraft] = useState(card);
+  const [plannedDate, setPlannedDate] = useState(plan?.plannedDate || "");
   const [validation, setValidation] = useState<string | null>(null);
-  const beginEdit = () => { setDraft(structuredClone(card)); setRevision(view.revision); setValidation(null); setEditing(true); };
+  const beginEdit = () => { setDraft(structuredClone(card)); setPlannedDate(plan?.plannedDate || ""); setRevision(view.revision); setValidation(null); setEditing(true); };
 
   return <WorkspaceDialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }} title={card.title} description={`${card.id} · ${card.format} · ${card.channels.join(" / ")}`} testId="growth-card-dialog">
     <p className={styles.muted} data-testid="growth-dialog-plan-meta">План: {plan?.plannedDate ? plan.plannedDate.split("-").reverse().join(".") : "дата не указана"} · Продукт: {plan?.product || "не указан"}</p>
@@ -54,10 +55,11 @@ export function WorkspaceCardDialog({ card, plan, prepared, editorial, view, bus
       const publication = draft.publication;
       if (publication && (!publication.url.trim() || !publication.publishedAt)) { setValidation("Для факта публикации нужны и ссылка, и дата."); return; }
       setValidation(null);
-      const next = await run({ type: "update_card", cardId: card.id, expectedRevision: revision, patch: { title: draft.title.trim(), script: draft.script?.trim() || null, shots: draft.shots, publication } });
+      const next = await run({ type: "update_card", cardId: card.id, expectedRevision: revision, patch: { ...(plannedDate !== (plan?.plannedDate || "") ? {plannedDate: plannedDate || null} : {}), title: draft.title.trim(), script: draft.script?.trim() || null, shots: draft.shots, publication } });
       if (next) setEditing(false);
     }}>
       <label className={styles.field}>Тема<input data-testid="growth-edit-title" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} required maxLength={4000} disabled={busy} /></label>
+      <label className={styles.field}>Дата выпуска<input type="date" data-testid="growth-edit-planned-date" value={plannedDate} onChange={event => setPlannedDate(event.target.value)} disabled={busy} /></label>
       <label className={styles.field}>Сценарий<textarea data-testid="growth-edit-script" value={draft.script || ""} onChange={(event) => setDraft({ ...draft, script: event.target.value })} maxLength={30000} rows={7} disabled={busy} placeholder="Внеси подготовленный сценарий" /></label>
       <fieldset className={styles.editSection}><legend>План съёмки / разработки</legend>
         {draft.shots.map((shot, index) => <div className={styles.shotEditor} key={index}>

@@ -19,7 +19,7 @@ import sys
 import tempfile
 import time
 from urllib.parse import quote
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 ROOT = Path(os.environ.get("STUDIO_PRODUCTION_ROOT", "/var/lib/vernatun-content")).resolve()
 REPO = Path(os.environ.get("STUDIO_REPO_ROOT", Path.cwd().parent))
@@ -75,7 +75,10 @@ def db_open():
     CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, card TEXT NOT NULL, info TEXT NOT NULL, size INTEGER NOT NULL, uploaded INTEGER NOT NULL DEFAULT 0, digest TEXT, metadata TEXT, touched REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS drive_transfers(asset TEXT PRIMARY KEY, receipt TEXT, cleaned INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS upload_chunks(asset TEXT, offset INTEGER, size INTEGER, sha TEXT NOT NULL, PRIMARY KEY(asset,offset));
+    CREATE TABLE IF NOT EXISTS reel_card_tags(card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,tags TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reel_draft_sources(card TEXT PRIMARY KEY,ref TEXT NOT NULL,title TEXT NOT NULL,url TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS reel_shoot_plans(card TEXT PRIMARY KEY, revision INTEGER NOT NULL, script TEXT NOT NULL, shots TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS reel_draft_chat_archive(card TEXT NOT NULL,id TEXT NOT NULL,turn TEXT NOT NULL,PRIMARY KEY(card,id));
     CREATE INDEX IF NOT EXISTS assets_card ON assets(card);
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,card TEXT NOT NULL,type TEXT NOT NULL, notes TEXT NOT NULL, created TEXT NOT NULL, payload TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0, parent TEXT, state TEXT);
     CREATE INDEX IF NOT EXISTS jobs_card ON jobs(card,created);
@@ -394,7 +397,7 @@ def status(job):
 
 
 def jobs_for(db, card):
-    return db.execute("SELECT * FROM jobs WHERE card=? AND type NOT IN ('drive_asset_archive','drive_asset_import','reel_edit_chat') ORDER BY created,id", (card,)).fetchall()
+    return db.execute("SELECT * FROM jobs WHERE card=? AND type NOT IN ('drive_asset_archive','drive_asset_import','drive_folder_scan','reel_edit_chat','reel_dictation') ORDER BY created,id", (card,)).fetchall()
 
 
 def stage_spec(c, type):
@@ -437,7 +440,7 @@ def complete_stage(c, kind, jobs):
     return previous
 
 
-def create_job(db, c, kind, notes, parent=None, snapshot=None):
+def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None):
     spec = stage_spec(c, kind)
     require(spec.get("availability") != "planning-only", "engine_unavailable", 409)
     old = jobs_for(db, c["id"])
@@ -467,6 +470,14 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None):
                "notes": notes, "assets": [{k:v for k,v in a.items() if k != "url"} for a in assets],
                "previousJobIds": [j["id"] for j in all_jobs if j["type"] != "full" and j["status"] == "succeeded"],
                "approvedJobIds": [j["id"] for j in all_jobs if j["approved"]]}
+        if kind == "reel_revision":
+            versions = [v for v in all_jobs if v["type"] in {"reel_render","reel_revision"} and v["status"] == "succeeded"
+                        and (v.get("playbackUrl") or v.get("driveVideo")) and HASH.fullmatch(str(review_data(v).get("masterSha256")))
+                        and (not base_job or v["id"] == base_job)]
+            require(versions, "job_not_ready",409)
+            ctx["revisionBase"] = versions[-1]["id"]
+        if c["format"] == "custom-reels" and kind.startswith("reel_"):
+            ctx["shootingPlan"] = get_shoot_plan(db,c["id"])
         payload = {"assetIds": [a["id"] for a in assets], "context": ctx}
     if kind == "reel_delivery":
         if review["playbackConfirmed"]:
@@ -542,15 +553,84 @@ def enqueue_transfer(db, row):
 def import_video(db, card_id, p):
     id = p["requestId"]
     existing = db.execute("SELECT * FROM assets WHERE id=?", (id,)).fetchone()
-    info = {"sourceDriveId":p["sourceDriveId"], "role":p["role"], "comment":p["comment"], "name":"Видео с Google Диска", "mime":"video/mp4"}
+    info = {"sourceDriveId":p["sourceDriveId"], "role":p["role"], "comment":p["comment"], "name":p.get("name") or "Видео с Google Диска", "mime":"video/mp4"}
     if existing:
         old = json.loads(existing["info"])
         require(existing["card"] == card_id and all(old.get(k) == info[k] for k in ("sourceDriveId","role","comment")), "id_conflict",409)
         return id
+    match = db.execute("""SELECT id FROM assets WHERE card=? AND json_extract(info,'$.sourceDriveId')=?
+        AND json_extract(info,'$.role')=? AND COALESCE(json_extract(info,'$.driveStatus'),'queued')
+        NOT IN ('failed','cancelled','verification_failed') LIMIT 1""",(card_id,p["sourceDriveId"],p["role"])).fetchone()
+    if match:
+        return match["id"]
+    require(not db.execute("SELECT 1 FROM jobs WHERE id=?",(id,)).fetchone(), "id_conflict",409)
     require(db.execute("SELECT COUNT(*) FROM assets WHERE card=?", (card_id,)).fetchone()[0] < 256, "limit_reached",409)
     db.execute("INSERT INTO assets(id,card,info,size,touched) VALUES(?,?,?,0,?)", (id,card_id,encoded(info),time.time()))
     enqueue_transfer(db,row_by_id(db,"assets",card_id,id))
     return id
+
+
+def import_folder(db, card, p):
+    uid = p["requestId"]
+    context = {"folderId":p["sourceDriveId"], "role":p["role"], "comment":p["comment"]}
+    existing = db.execute("SELECT * FROM jobs WHERE id=?", (uid,)).fetchone()
+    if existing:
+        require(existing["card"] == card and existing["type"] == "drive_folder_scan"
+                and json.loads(existing["payload"]).get("context") == context, "id_conflict",409)
+        return uid
+    require(not db.execute("SELECT 1 FROM assets WHERE id=?",(uid,)).fetchone(), "id_conflict",409)
+    require(db.execute("SELECT count(*) FROM jobs WHERE card=? AND type='drive_folder_scan'", (card,)).fetchone()[0] < 256,
+            "limit_reached",409)
+    at = stamp()
+    payload = {"jobId":uid,"cardId":card,"type":"drive_folder_scan","createdAt":at,"assetIds":[],"context":context}
+    db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,'',?,?)",
+               (uid,card,"drive_folder_scan",at,encoded(payload)))
+    return uid
+
+
+def sync_drive_folders(db, card):
+    sql = """SELECT * FROM jobs WHERE type='drive_folder_scan' AND json_extract(state,'$.folder') IS NULL"""
+    rows = db.execute(sql + (" AND card=?" if card else ""), (card,) if card else ()).fetchall()
+    for row in rows:
+        view = status(row)
+        if view["status"] not in TERMINAL:
+            continue
+        summary = {"status":view["status"], "message":view.get("message") or "Не удалось импортировать папку."}
+        if view["status"] == "succeeded":
+            files = review_data(view).get("files")
+            valid = isinstance(files,list) and 0 < len(files) <= 32 and all(
+                isinstance(f,dict) and isinstance(f.get("id"),str) and DRIVE_ID.fullmatch(f["id"])
+                and isinstance(f.get("name"),str) and len(f["name"]) <= 200 for f in files)
+            summary = {"status":"failed", "message":"Не удалось проверить список файлов."}
+            if valid:
+                context = json.loads(row["payload"])["context"]
+                db.execute("SAVEPOINT folder_files")
+                try:
+                    imported = set()
+                    for f in files:
+                        request = str(uuid5(NAMESPACE_URL,row["id"] + "/" + f["id"]))
+                        imported.add(import_video(db,row["card"],{"requestId":request,"sourceDriveId":f["id"],
+                            "role":context["role"],"comment":context["comment"],"name":f["name"]}))
+                    summary = {"status":"succeeded","message":"Файлы папки добавлены в очередь импорта.","count":len(imported)}
+                except Problem as exc:
+                    db.execute("ROLLBACK TO folder_files")
+                    if exc.code == "limit_reached":
+                        summary["message"] = "Достигнут предел в 256 исходников на один рилс."
+                finally:
+                    db.execute("RELEASE folder_files")
+        db.execute("UPDATE jobs SET state=? WHERE id=?", (encoded({"folder":summary}),row["id"]))
+
+
+def folder_views(db, card):
+    rows = db.execute("SELECT * FROM jobs WHERE type='drive_folder_scan' AND card=? ORDER BY created DESC LIMIT 8",(card,))
+    views = []
+    for row in rows:
+        summary = json.loads(row["state"] or "{}").get("folder")
+        if not summary:
+            view = status(row)
+            summary = {"status":view["status"], "message":view.get("message") or "Ищем видео в папке Google Диска…"}
+        views.append({"id":row["id"], **summary})
+    return views
 
 
 def sync_video_transfers(db, card_id):
@@ -636,6 +716,7 @@ def clear_verified_staging(db, card_id):
 
 
 def pump(db, card_id=None):
+    sync_drive_folders(db,card_id)
     sync_video_transfers(db,card_id)
     # Reconcile after process restart: committed job payload is the outbox. Never recreate an acknowledged job.
     query = "SELECT * FROM jobs WHERE type='full' AND json_extract(state,'$.status') IN ('running','waiting_approval')"
@@ -648,7 +729,8 @@ def pump(db, card_id=None):
         name = row["id"] + ".json"
         if not any((ROOT / d / name).exists() for d in ("queue","running","results","failed")):
             atomic_json(ROOT / "queue" / name, json.loads(row["payload"]))
-        db.execute("UPDATE jobs SET state='{}' WHERE id=?", (row["id"],))
+        db.execute("""UPDATE jobs SET state='{}',payload=CASE WHEN type='reel_dictation' THEN json_remove(payload,'$.context.audio')
+                      ELSE payload END WHERE id=?""", (row["id"],))
         db.commit()
 
 
@@ -687,10 +769,10 @@ def command(db, c, p):
                 current = full["steps"][full["cursor"]]
                 allowed = p["type"] == current or (current == "reel_art_review" and p["type"] == "reel_revision")
                 require(full["status"] == "waiting_approval" and allowed, "job_already_active", 409)
-            id = create_job(db,c,p["type"],p["notes"],active["id"] if active else None)
+            id = create_job(db,c,p["type"],p["notes"],active["id"] if active else None,base_job=p.get("baseJobId"))
     else:
         row = row_by_id(db, "jobs", c["id"],p["id"])
-        require(row["type"] not in {"drive_asset_import","drive_asset_archive","reel_edit_chat"}, "not_found",404)
+        require(row["type"] not in {"drive_asset_import","drive_asset_archive","drive_folder_scan","reel_edit_chat","reel_dictation"}, "not_found",404)
         view = with_signoff(db,status(row))
         action, id = p["action"], row["id"]
         if action == "cancel":
@@ -796,8 +878,9 @@ def card_view(db,c):
                 approved_final = last_review["id"]
         else:
             approved_final = last_review["id"]
-    return {"id":c["id"],"title":c["title"],"format":c["format"],"brief":c["brief"],"links":json.loads(c["links"]),
-            "prototype":linked_prototype(db,c),
+    tags = db.execute("SELECT tags FROM reel_card_tags WHERE card=?", (c["id"],)).fetchone()
+    return {"id":c["id"],"title":c["title"],"tags":json.loads(tags[0]) if tags else [],"format":c["format"],"brief":c["brief"],"links":json.loads(c["links"]),
+            "prototype":linked_prototype(db,c), "driveFolders":folder_views(db,c["id"]),
             "approvedScriptJobId":next((j["id"] for j in reversed(jobs) if j["approved"] and j["type"].endswith("_script")),None),
             "approvedFinalJobId":approved_final, "jobs":jobs,
             "uploads":[upload_view(row) for row in uploads if not row["digest"]],"assets":[asset_view(row) for row in uploads if row["digest"]]}
@@ -818,6 +901,7 @@ def chat_turns(rows):
             if ctx.get("jobId") and "resultName" not in ctx:
                 result[-1].update(resultName=ctx.get("sourceName"), sourceName=None, activeSource="result")
             result[-1]["contextEvidence"] = answer.get("contextEvidence")
+            result[-1]["shootingPlan"] = answer.get("shootingPlan")
     return result
 
 
@@ -841,16 +925,122 @@ def chat_history(history):
     return context
 
 
+def dictation(db, c, p):
+    require(c["format"] == "custom-reels","not_found",404)
+    jid, card = p["id"], c["id"]
+    previous = db.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+    if p["op"] == "sendDictation":
+        audio = base64.b64decode(p["bytes"],validate=True)
+        require(0 < len(audio) <= 3 * 1024**2,"invalid_media",422)
+        digest = hashlib.sha256(audio).hexdigest()
+        if previous:
+            require(previous["card"] == card and previous["type"] == "reel_dictation"
+                    and json.loads(previous["payload"])["context"]["sha256"] == digest,"id_conflict",409)
+        else:
+            rows = db.execute("SELECT * FROM jobs WHERE card=? AND type='reel_dictation' ORDER BY rowid DESC LIMIT 1",(card,)).fetchone()
+            require(not rows or status(rows)["status"] in TERMINAL, "dictation_busy",409)
+            require(shutil.disk_usage(ROOT).free >= RESERVE + 3*len(audio),"limit_reached",507)
+            payload = {"jobId":jid,"cardId":card,"type":"reel_dictation","assetIds":[],
+                       "context":{"audio":p["bytes"], "mime":p["mime"],"sha256":digest}}
+            db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,?,?,?)",
+                       (jid,card,payload["type"],"",stamp(),encoded(payload)))
+        pump(db,card)
+    target = row_by_id(db,"jobs",card,jid)
+    require(target["type"] == "reel_dictation","not_found",404)
+    current = status(target)
+    return {"id":jid,"status":current["status"], "text":review_data(current).get("text"),"error":current.get("message")}
+
+
+def generated_shoot_plan(db, card_id):
+    script_job = None
+    script = ""
+    shots = []
+    for kind in ("reel_script", "reel_storyboard"):
+        rows = db.execute("SELECT * FROM jobs WHERE card=? AND type=? ORDER BY created DESC,rowid DESC", (card_id,kind))
+        for row in rows:
+            view = status(row)
+            if view["status"] != "succeeded":
+                continue
+            data = review_data(view)
+            if kind == "reel_script":
+                script = str(data.get("script", ""))[:12000]
+                script_job = row["id"]
+            else:
+                ancestors = json.loads(row["payload"]).get("context", {}).get("previousJobIds")
+                if script_job and ancestors is not None and script_job not in ancestors:
+                    continue
+                for i, scene in enumerate(data.get("storyboard",[])[:100]):
+                    if not isinstance(scene,dict):
+                        continue
+                    text = "\n".join(str(scene[k]) for k in ("action","dialogue") if scene.get(k))
+                    shots.append({"id":str(uuid5(NAMESPACE_URL,f"vernatun:{row['id']}:{i}")),
+                                 "scene":str(scene.get("shot",""))[:300],"timing":str(scene.get("time",""))[:100],
+                                 "text":text[:1000],"done":False})
+            break
+    return {"revision":0,"script":script,"shots":shots}
+
+
+def get_shoot_plan(db, card_id, generated=False):
+    saved = db.execute("SELECT revision,script,shots FROM reel_shoot_plans WHERE card=?",(card_id,)).fetchone()
+    if generated or not saved:
+        plan = generated_shoot_plan(db,card_id)
+        if saved:
+            plan["revision"] = saved["revision"]
+        return plan
+    return {"revision":saved["revision"],"script":saved["script"],"shots":json.loads(saved["shots"])}
+
+
+def shoot_plan(db, c, p):
+    require(c["format"] == "custom-reels","not_found",404)
+    current = get_shoot_plan(db,c["id"],p.get("generated",False))
+    if p["op"] == "readShootPlan":
+        return current
+    if p["op"] == "saveShootPlan":
+        # Retrying a lost acknowledgement must not create a second version.
+        if current["revision"] and current["script"] == p["script"] and current["shots"] == p["shots"]:
+            return current
+        require(p["revision"] == current["revision"], "plan_conflict", 409)
+        current.update(script=p["script"], shots=p["shots"])
+    else:
+        shot = next((s for s in current["shots"] if s["id"] == p["shotId"]),None)
+        require(shot, "plan_conflict",409)
+        if shot["done"] == p["done"]:
+            return current
+        shot["done"] = p["done"]
+    current["revision"] += 1
+    db.execute("""INSERT INTO reel_shoot_plans(card,revision,script,shots) VALUES(?,?,?,?)
+                  ON CONFLICT(card) DO UPDATE SET revision=excluded.revision,script=excluded.script,shots=excluded.shots""",
+               (c["id"],current["revision"],current["script"],encoded(current["shots"])))
+    db.commit()
+    return current
+
+
 def edit_chat(db, c, p):
     require(c["format"] == "custom-reels", "not_found", 404)
     linked = linked_prototype(db, c)
     def turns():
         ref_card = "ref-" + linked["id"] if linked and c["id"] == "prototype-" + linked["id"] else None
-        return chat_turns(db.execute("""SELECT * FROM jobs WHERE (card=? AND type='reel_edit_chat')
+        live = chat_turns(db.execute("""SELECT * FROM jobs WHERE (card=? AND type='reel_edit_chat')
                           OR (card=? AND type='reel_prototype_chat') ORDER BY created,rowid""", (c["id"],ref_card)))
+        archived = [json.loads(row[0]) for row in db.execute("SELECT turn FROM reel_draft_chat_archive WHERE card=?",(c["id"],))]
+        return sorted(live + archived, key=lambda t: (t["createdAt"],t["id"]))
+    def page(history):
+        end = len(history)
+        if p.get("before"):
+            end = next((index for index,t in enumerate(history) if t["id"] == p["before"]),None)
+            require(end is not None,"not_found",404)
+        start, size = end, 0
+        while start > 0:
+            next_size = len(encoded(history[start-1]).encode())
+            if size + next_size > 1_000_000 and start < end:
+                break
+            size += next_size
+            start -= 1
+        return {"turns":history[start:end],"hasOlder":start > 0}
+
     history = turns()
     if p["op"] == "readEditChat":
-        return {"turns":history}
+        return page(history)
 
     signature = hashlib.sha256(encoded({k:v for k,v in sorted(p.items()) if k != "requestId"}).encode()).hexdigest()
     replay = db.execute("SELECT signature FROM requests WHERE card=? AND id=?", (c["id"], p["requestId"])).fetchone()
@@ -909,20 +1099,28 @@ def edit_chat(db, c, p):
                "message":p["message"], "history":chat_history(history), "assets":assets, "links":links,
                "time":p.get("time"), "activeSource":p.get("activeSource") or ("result" if p.get("jobId") else "source"),
                "assetId":source_id, "referenceId":ref_id, "jobId":output_id, "previousJobIds":[output_id] if output_id else []}
+        ctx["shootingPlan"] = get_shoot_plan(db,c["id"])
         payload = {"jobId":jid, "type":"reel_edit_chat", "cardId":c["id"],
                    "assetIds":[a["id"] for a in assets], "context":ctx}
         db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,?,?,?)",
                    (jid,c["id"],payload["type"],p["message"],stamp(),encoded(payload)))
         db.execute("INSERT INTO requests VALUES(?,?,?,?)", (c["id"],p["requestId"],signature,jid))
     pump(db, c["id"])
-    return {"turns":turns()}
+    return page(turns())
 
 
 def cancel_reference_chat(db, ref_id):
     # Deleting the parent removes its turn rows and outbox. Stop any already-published work.
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reel_chat_turns'").fetchone():
         return
+    draft = "prototype-" + ref_id
+    preserve = db.execute("SELECT 1 FROM cards WHERE id=? AND format='custom-reels'",(draft,)).fetchone()
     for job in db.execute("SELECT j.* FROM jobs j JOIN reel_chat_turns t ON t.job=j.id WHERE t.ref=?", (ref_id,)):
+        if preserve:
+            turn, = chat_turns([job])
+            if turn["status"] not in TERMINAL:
+                turn.update(status="cancelled",error="Референс удалён во время разбора.")
+            db.execute("INSERT OR IGNORE INTO reel_draft_chat_archive VALUES(?,?,?)",(draft,job["id"],encoded(turn)))
         if job["state"] is not None and status(job)["status"] not in TERMINAL:
             atomic_json(ROOT / "cancel" / (job["id"]+".json"), {"jobId":job["id"], "cardId":job["card"], "at":stamp()})
 
@@ -998,7 +1196,7 @@ def run(p):
         if op.startswith("prototype"):
             from studio_prototypes import run as run_prototypes
             result = run_prototypes(db, p, require, cancel_chat=cancel_reference_chat)
-            if op in {"prototypeSettings", "prototypeCreateTag", "prototypeOpenDraft"}:
+            if op in {"prototypeSettings", "prototypeTags", "prototypeCreateTag", "prototypeOpenDraft"}:
                 return result
             # Serialize the projection of committed data with other exports. The worker reads
             # only public Instagram shortcodes and has no access to the Studio database.
@@ -1030,16 +1228,20 @@ def run(p):
             return {"cards": cards, "assets": assets, "stages": [
                 {"id": stage["id"], "label": stage["label"], "count": stages.get(stage["id"], 0)}
                 for stage in spec["stages"]]}
+        if op == "planCards":
+            rows = db.execute("""SELECT c.id, c.title, c.format, t.tags FROM cards c
+                                 LEFT JOIN reel_card_tags t ON t.card=c.id ORDER BY c.rowid""")
+            return {"cards": [{**dict(row), "tags": json.loads(row["tags"] or "[]")} for row in rows]}
         if op == "cards":
             f = format_spec(p["format"])["id"] if p.get("format") else None
-            return {"cards": [dict(row) for row in db.execute("""
-                SELECT c.id, c.title, c.format, substr(c.brief, 1, 600) AS brief,
+            return {"cards": [{**dict(row), "tags": json.loads(row["tags"] or "[]")} for row in db.execute("""
+                SELECT c.id, c.title, c.format, t.tags, substr(c.brief, 1, 600) AS brief,
                   (SELECT json_extract(a.info, '$.coverUrl') FROM assets a
                    WHERE a.card = c.id AND a.digest IS NOT NULL
                      AND json_extract(a.info, '$.role') = 'footage'
                      AND json_extract(a.info, '$.coverUrl') IS NOT NULL
                    ORDER BY a.touched DESC LIMIT 1) AS coverUrl
-                FROM cards c WHERE (? IS NULL OR c.format = ?) ORDER BY c.rowid DESC
+                FROM cards c LEFT JOIN reel_card_tags t ON t.card=c.id WHERE (? IS NULL OR c.format = ?) ORDER BY c.rowid DESC
             """, (f, f))]}
         if op == "create":
             id = p.get("id") or str(uuid4())
@@ -1074,16 +1276,27 @@ def run(p):
                         "master_not_approved",403)
             return {"relative":str(Path("jobs")/id/"output"/art["name"]), "name":art["name"],"mime":art["mimeType"]}
         db.execute("BEGIN IMMEDIATE")
+        if op in {"readShootPlan","saveShootPlan","checkShot"}:
+            return shoot_plan(db,c,p)
+        if op in {"readDictation","sendDictation"}:
+            return dictation(db,c,p)
         if op in {"readEditChat","sendEditChat"}:
             return edit_chat(db, card_row(db, p["cardId"]), p)
         if op == "update":
             c = card_row(db, p["cardId"])  # Read untouched fields under the write lock, including appended chat answers.
             fields = p["fields"]
+            if "tags" in fields:
+                from studio_prototypes import clean_tags, ensure_tag_catalog, catalog_tags
+                tags = clean_tags(fields["tags"])
+                require(c["format"] == "custom-reels" and tags is not None, "invalid_parameters", 422)
+                ensure_tag_catalog(db)
+                db.execute("INSERT OR REPLACE INTO reel_card_tags(card,tags) VALUES(?,?)",
+                           (c["id"], encoded(catalog_tags(db,tags))))
             db.execute("UPDATE cards SET title=?,brief=?,links=? WHERE id=?", (
                 fields.get("title",c["title"]), fields.get("brief",c["brief"]), encoded(fields.get("links",json.loads(c["links"]))),c["id"]))
             c = card_row(db,c["id"])
-        elif op == "importDrive":
-            id = import_video(db,c["id"],p)
+        elif op in {"importDrive","importDriveFolder"}:
+            id = import_folder(db,c["id"],p) if op == "importDriveFolder" else import_video(db,c["id"],p)
             pump(db,c["id"])
             return {"id":id}
         elif op == "upload":

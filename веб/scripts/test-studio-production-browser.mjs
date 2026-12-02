@@ -75,7 +75,7 @@ try {
   Object.assign(process.env, auth, { QA_WORKSPACE_ORIGIN: origin, QA_WORKSPACE_UPSTREAM: upstream });
   delete process.env.GROWTH_GITHUB_TOKEN;
   tls = await startWorkspaceFixture();
-  browser = await chromium.launch({ headless: true, executablePath: process.env.STUDIO_QA_CHROMIUM || undefined });
+  browser = await chromium.launch({ headless: true, args: ["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"], executablePath: process.env.STUDIO_QA_CHROMIUM || undefined });
   const original = path.join(root, "контрольный-оригинал.mp4");
   execFileSync("ffmpeg", ["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=240x426:rate=24",
     "-f", "lavfi", "-i", "sine=frequency=400:sample_rate=48000", "-t", "1", "-threads", "1",
@@ -98,8 +98,9 @@ try {
   tls = null;
   const publicStorage = path.join(root, "public-production");
   const publicPort = await freePort();
+  const eventSecret = randomBytes(40).toString("hex");
   const publicUpstream = await startServer(runtime, {
-    ...env, PORT: String(publicPort), STUDIO_PRODUCTION_ROOT: publicStorage,
+    ...env, PORT: String(publicPort), STUDIO_PRODUCTION_ROOT: publicStorage, GROWTH_SITE_EVENT_SECRET:eventSecret,
     GROWTH_WORKSPACE_DATA_DIR: path.join(root, "public-auth"), VERNATUN_PUBLIC_DEVELOPMENT: "1",
   });
   process.env.QA_WORKSPACE_UPSTREAM = publicUpstream;
@@ -111,7 +112,7 @@ try {
   const preview = path.join(root, "монтажный-исходник.webm");
   execFileSync("ffmpeg", ["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=160x284:rate=20",
     "-t", "2", "-threads", "1", "-c:v", "libvpx-vp9", preview], {timeout: 30_000});
-  Object.assign(report.checks, await acceptMobileStudio({browser, origin, original: preview, storage:publicStorage}));
+  Object.assign(report.checks, await acceptMobileStudio({browser, origin, original: preview, storage:publicStorage, eventSecret}));
   assert(Object.values(report.checks).every(Boolean));
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 } finally {

@@ -25,12 +25,12 @@ async function main() {
     const first = state.cards.find(c => c.id === "V-202611-REL-03")!;
     let current = await store.mutate({ type: "move_card", cardId: first.id, column: "shooting", beforeCardId: null, expectedRevision: state.revision, requestId: "move-1" });
     let s = await store.read();
-    await store.mutate({ type: "update_card", cardId: first.id, patch: { title: "Правка владельца" }, expectedRevision: s.revision, requestId: "edit-1" });
+    await store.mutate({ type: "update_card", cardId: first.id, patch: { title: "Правка владельца", plannedDate:"2026-12-18" }, expectedRevision: s.revision, requestId: "edit-1" });
     s = await store.read();
     await store.mutate({ type: "save_counts", counts: { awareness: 500, desire: 12, registration: 5, attendance: 3, return: null, membership: null }, source: "owner test", expectedRevision: s.revision, requestId: "counts-1" });
     s = await store.read(); const facts = structuredClone(s.facts), beforeCount = s.cards.length;
     const update = structuredClone(plan); update.sequence++; update.revision = "test-revision-5"; update.units[0].title = "Новая тема из Git"; update.units[1].title = "Вторая тема из Git"; remote = update; now = new Date(now.getTime() + 61000);
-    s = await store.read(); assert.equal(s.cards.length, beforeCount); assert.equal(s.cards.find(c => c.id === first.id)!.title, "Правка владельца"); assert.equal(s.cards.find(c => c.id === first.id)!.column, "shooting"); assert.deepEqual(s.facts, facts);
+    s = await store.read(); assert.equal(s.cards.length, beforeCount); assert.equal(s.cards.find(c => c.id === first.id)!.title, "Правка владельца"); assert.equal(s.cards.find(c => c.id === first.id)!.column, "shooting"); assert.equal(s.cards.find(c => c.id === first.id)!.plannedDate,"2026-12-18"); assert.deepEqual(s.facts, facts);
     assert(workspaceView(s, caps, now).editorial!.conflicts.includes(first.id));
     const second = update.units.find(u => u.id !== first.id && u.title === "Вторая тема из Git")!;
     assert.equal(s.cards.find(c => c.id === second.id)!.title, "Вторая тема из Git");

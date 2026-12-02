@@ -66,6 +66,22 @@ class Prototypes(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.api("CreateTag",name="   #  ")
 
+    def test_opening_reference_inherits_tags_once(self):
+        self.db.executescript("""
+            CREATE TABLE cards(id TEXT PRIMARY KEY,format TEXT,title TEXT,brief TEXT,links TEXT);
+            CREATE TABLE reel_draft_sources(card TEXT PRIMARY KEY,ref TEXT,title TEXT,url TEXT);
+        """)
+        ref = self.api("Create",url=self.scout()["url"],tags=["Хук","Юмор"])["item"]
+        draft = self.api("OpenDraft",id=ref["id"])
+        def draft_tags():
+            return json.loads(self.db.execute("SELECT tags FROM reel_card_tags WHERE card=?", (draft["id"],)).fetchone()[0])
+        self.assertEqual(draft_tags(), ["Хук","Юмор"])
+        self.assertEqual(self.api("Tags")["tags"], ["Хук","Юмор"])
+        self.db.execute("UPDATE reel_card_tags SET tags='[]' WHERE card=?", (draft["id"],))
+        self.db.commit()
+        self.api("OpenDraft",id=ref["id"])
+        self.assertEqual(draft_tags(), [])
+
     def test_drive_file_manual_only(self):
         first = self.api("Create", url="https://drive.google.com/open?id=example_1")["item"]
         self.assertEqual(first["url"], "https://drive.google.com/file/d/example_1/view")

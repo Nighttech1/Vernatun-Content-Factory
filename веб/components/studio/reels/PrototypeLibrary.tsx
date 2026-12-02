@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { FeedPost } from "@/lib/studio/feed-types";
-import { ArrowUpRight, Bookmark, Film, Plus, Tag, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Bookmark, Film, RefreshCw, Plus, Tag, Trash2, X } from "lucide-react";
 import { errorText, ProductionError, productionRequest, type CardSummary } from "../production/client";
 import { embedUrl } from "./embed";
+import { ReelFilters, matchesReel, reelTags, uniqueTags, type ReelSort } from "./ReelFilters";
 import { ReelGalleryCard } from "./ReelGalleryCard";
 import { ProductionVideoPicker } from "./ProductionVideoPicker";
 import styles from "./prototypes.module.css";
@@ -24,22 +25,14 @@ type ScoutStatus = {
 type Library = {items: Prototype[]; retentionDays: number; tags: string[]; scout?: ScoutStatus};
 type Props = {csrf: string | null | undefined; onCard: (card: CardSummary) => void; feed: FeedPost[]};
 const date = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", timeZone: "Europe/Moscow"});
-const moscowTime = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow"});
+const moscowTime = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", year:"numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow"});
 const metricKeys = Object.keys(metrics) as Metric[];
 const count = new Intl.NumberFormat("ru-RU");
 function splitTags(text: string) {
   const values = text.split(",").map(t => t.trim().replace(/^#+/, "").trim()).filter(Boolean);
   return values.filter((tag, index) => values.findIndex(t => t.toLocaleLowerCase() === tag.toLocaleLowerCase()) === index);
 }
-const sortOptions = {recent: "Сначала новые", views: "По просмотрам", likes: "По лайкам", tags: "По тегам", title: "По названию"};
 const sourceFilters = {all: "Все", manual: "Мои", scout: "Подборка", pinned: "Закреплённые"};
-const scoutLabels: Record<ScoutStatus["status"], string> = {
-  waiting: "Подборка ожидает первого поиска", running: "Идёт поиск рилсов", ready: "Подборка обновлена",
-  partial: "Подборка пополняется", empty: "Новых подходящих рилсов пока нет", auth_required: "Для автоматического поиска нужен вход в ChatGPT на сервере",
-  quota: "Поиск приостановлен до восстановления лимита подписки", unavailable: "Последний поиск не завершился",
-};
-
-
 export function PrototypeLibrary({csrf, onCard, feed}: Props) {
   return <section aria-label="Рилсы-прототипы" className={styles.panel} tabIndex={0} data-testid="reel-prototypes">
     {!csrf && <header className={styles.heading}><Film size={21} aria-hidden/><h2>Референсы</h2></header>}
@@ -58,9 +51,9 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
   const [addingTag, setAddingTag] = useState(false);
   const [newTag, setNewTag] = useState("");
   const [addedTag, setAddedTag] = useState("");
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const [source, setSource] = useState<keyof typeof sourceFilters>("all");
-  const [sort, setSort] = useState<keyof typeof sortOptions>("recent");
+  const [sort, setSort] = useState<ReelSort>("recent");
   const [tag, setTag] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const requestSeq = useRef(0);
@@ -128,13 +121,23 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
     });
   }
   const all = data?.items || [];
-  const tags = [...new Set([...(data?.tags || []), ...all.flatMap(row => row.tags)])].sort((a,b) => a.localeCompare(b,"ru"));
+  const feedByUrl = new Map(feed.flatMap(post => {
+    const url = post.permalink && embedUrl(post.permalink);
+    return url ? [[url, post] as const] : [];
+  }));
+  const enriched = all.map(row => {
+    const sourceUrl = embedUrl(row.url);
+    const post = sourceUrl ? feedByUrl.get(sourceUrl) : undefined;
+    const caption = row.caption || post?.description;
+    return {...row, sourceUrl, caption, coverUrl: row.coverUrl || post?.thumbUrl, tags: reelTags(row.tags, row.title, caption)};
+  });
+  const tags = uniqueTags([...(data?.tags || []), ...enriched.flatMap(row => row.tags)]);
   const activeTag = tags.includes(tag) ? tag : "";
-  const rows = all.filter(row => (source === "all" || (source === "pinned" ? row.pinned : row.source === source)) && (!activeTag || row.tags.includes(activeTag))).sort((a,b) => {
+  const rows = enriched.filter(row => (source === "all" || (source === "pinned" ? row.pinned : row.source === source)) && matchesReel(query, activeTag, row.tags, row.title, row.caption, row.author)).sort((a,b) => {
     if (sort === "title") return a.title.localeCompare(b.title,"ru");
     if (sort === "views" || sort === "likes") return (b[sort] ?? -1) - (a[sort] ?? -1) || b.createdAt.localeCompare(a.createdAt);
     if (sort === "tags") return Number(!a.tags.length) - Number(!b.tags.length) || (a.tags[0] || "").localeCompare(b.tags[0] || "","ru") || b.createdAt.localeCompare(a.createdAt);
-    return b.createdAt.localeCompare(a.createdAt);
+    return sort === "oldest" ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt);
   });
   const detail = all.find(row => row.id === selected);
   return <>
@@ -143,9 +146,13 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
       <div className={styles.headingActions}>
         <button className={styles.primary} type="button" disabled={!data || busy} aria-expanded={add} aria-label="Добавить рилс" title="Добавить рилс"
           onClick={() => {setAdd(v => !v); setAddingTag(false);}}><Plus size={17} aria-hidden/></button>
+        <button type="button" disabled={busy} aria-label="Обновить подборку" title="Обновить подборку" onClick={() => void change(() => refresh())}><RefreshCw size={16} aria-hidden/></button>
         <button type="button" disabled={!data || busy} aria-expanded={addingTag} aria-label="Создать тег" title="Создать тег"
           onClick={() => {setAddingTag(v => !v); setAdd(false); setAddedTag("");}}><Tag size={16} aria-hidden/></button>
       </div>
+      <small className={styles.syncTime} title="Последнее успешное обновление подборки">
+        {data?.scout?.lastSuccessAt ? <time dateTime={data.scout.lastSuccessAt}>{moscowTime.format(new Date(data.scout.lastSuccessAt))} МСК</time> : data ? "Ещё не обновлялась" : "Загрузка…"}
+      </small>
     </header>
     {addingTag && <form className={styles.form} onSubmit={createTag}>
       <label>Новый тег<input value={newTag} maxLength={40} required pattern="[^,]+" placeholder="Армянская кухня" onChange={e => setNewTag(e.target.value)}/></label>
@@ -153,24 +160,15 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
         <button type="button" onClick={() => setAddingTag(false)}>Отмена</button></div></form>}
     {addedTag && <small role="status">Тег «{addedTag}» доступен для рилсов.</small>}
     {add && <PrototypeForm catalog={tags} busy={busy} onSave={fields => save(null, fields)} onCancel={() => setAdd(false)}/>}
-    <button className={styles.filterToggle} type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(v => !v)}>Фильтры{source !== "all" || activeTag || sort !== "recent" ? " •" : ""}</button>
-    <div className={styles.filters} data-expanded={filtersOpen}><div aria-label="Источник прототипов" className={styles.segments}>{Object.entries(sourceFilters).map(([value,label]) =>
-      <button type="button" aria-pressed={source === value} key={value} onClick={() => setSource(value as keyof typeof sourceFilters)}>{label}</button>)}</div>
-      <div className={styles.selects}><label>Тег<select aria-label="Тег" value={activeTag} onChange={e => setTag(e.target.value)}><option value="">Все теги</option>{tags.map(t => <option key={t}>{t}</option>)}</select></label>
-      <label>Сортировка<select aria-label="Сортировка" value={sort} onChange={e => setSort(e.target.value as keyof typeof sortOptions)}>{Object.entries(sortOptions).map(([v,t]) => <option key={v} value={v}>{t}</option>)}</select></label></div></div>
-    {data?.scout && (source === "all" || source === "scout") && <div className={styles.status} data-expanded={filtersOpen}>
-      <p>Подборка по четвергам и субботам в 10:00 МСК · 3 рилса</p>
-      <p>{scoutLabels[data.scout.status]}
-        {data.scout.slotAt && data.scout.deliveredCount != null && ` · Выпуск ${date.format(new Date(data.scout.slotAt))}: ${data.scout.deliveredCount} из 3`}
-        {data.scout.nextRunAt && ` · Следующая проверка ${moscowTime.format(new Date(data.scout.nextRunAt))} МСК`}</p>
-    </div>}
+    <ReelFilters query={query} setQuery={setQuery} tag={activeTag} setTag={setTag} tags={tags} sort={sort} setSort={setSort} active={source !== "all"}>
+      <div aria-label="Источник прототипов" className={styles.segments}>{Object.entries(sourceFilters).map(([value,label]) =>
+        <button type="button" aria-pressed={source === value} key={value} onClick={() => setSource(value as keyof typeof sourceFilters)}>{label}</button>)}</div>
+    </ReelFilters>
     {error && !detail && <div role="alert" className={styles.error}>{error} <button type="button" onClick={() => void refresh()}>Обновить</button></div>}
     <div className={styles.rows}>{rows.map(row => {
-      const sourceUrl = embedUrl(row.url);
-      const feedPost = feed.find(post => post.permalink && embedUrl(post.permalink) === sourceUrl && sourceUrl);
-      const driveId = sourceUrl?.match(/^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/preview$/)?.[1];
-      const cover = row.coverUrl || feedPost?.thumbUrl || (driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w480` : undefined);
-      return <ReelGalleryCard key={row.id} title={row.title} description={row.caption || feedPost?.description} cover={cover}
+      const driveId = row.sourceUrl?.match(/^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/preview$/)?.[1];
+      const cover = row.coverUrl || (driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w480` : undefined);
+      return <ReelGalleryCard key={row.id} title={row.title} description={row.caption} cover={cover}
         pinned={row.pinned} tags={row.tags} byline={row.author ? "@" + row.author.replace(/^@/, "") : undefined}
         counts={driveId ? undefined : {likes: row.likes, views: row.views, sends: row.sends}}
         onOpen={() => {setError(""); setSelected(row.id);}}/>;

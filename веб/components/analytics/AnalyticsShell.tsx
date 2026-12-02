@@ -1,20 +1,14 @@
 "use client";
 
 import { ReelPublicationMetrics } from "./ReelPublicationMetrics";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { openProductionSession, productionRequest } from "@/components/studio/production/client";
-import { findStudioModule } from "@/components/studio/modules";
-import { useStudioStore } from "@/lib/studio-store";
 
 type Snapshot = {cards: number; assets: number; stages: {id: string; label: string; count: number}[]};
 
 export function AnalyticsShell({moduleId, formatId, label}: {moduleId: string; formatId?: string; label?: string}) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [message, setMessage] = useState("");
-  const customModules = useStudioStore(s => s.customModules);
-  const hydrate = useStudioStore(s => s.hydrateCustomModules);
-  useEffect(() => { void hydrate(); }, [hydrate]);
   useEffect(() => {
     if (!formatId) return;
     const controller = new AbortController();
@@ -32,11 +26,11 @@ export function AnalyticsShell({moduleId, formatId, label}: {moduleId: string; f
     void load();
     return () => controller.abort();
   }, [formatId]);
-  const title = label || findStudioModule(moduleId, customModules)?.label || moduleId;
+  const title = label || moduleId;
   return <section data-testid="analytics-shell" className="mx-auto grid w-full max-w-5xl gap-6 pb-12">
     <header>
-      <Link className="text-sm text-[var(--text-muted)] hover:underline" href={"/studio/" + encodeURIComponent(moduleId)}>← В модуль</Link>
-      <h1 className="mt-3 text-3xl font-semibold">Аналитика · {title}</h1>
+      <h2 className="text-2xl font-semibold">Производство · {title}</h2>
+      <p className="text-sm text-[var(--text-muted)]">Состояние карточек и материалов за всё время</p>
     </header>
     <div data-testid="analytics-dashboard" data-module-id={moduleId}>
       {snapshot ? <>
@@ -46,7 +40,7 @@ export function AnalyticsShell({moduleId, formatId, label}: {moduleId: string; f
               <dt className="text-sm text-[var(--text-muted)]">{name}</dt><dd className="mt-1 text-3xl font-semibold">{value}</dd>
             </div>)}
         </dl>
-        <h2 className="mb-3 mt-6 text-xl font-semibold">Запуск этапов</h2>
+        <h3 className="mb-3 mt-6 text-xl font-semibold">Запуск этапов</h3>
         <table className="w-full text-left text-sm"><thead><tr><th scope="col">Этап производства</th><th scope="col" className="text-right">Карточек</th></tr></thead>
           <tbody>{snapshot.stages.map(stage => <tr key={stage.id} className="border-b border-[var(--border-glass)]">
             <td className="py-2">{stage.label}</td><td className="text-right tabular-nums">{stage.count}</td>

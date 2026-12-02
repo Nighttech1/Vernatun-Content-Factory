@@ -31,6 +31,16 @@ export function ContentPlan({ content, initialStage }: { content: ContentEntry[]
     ...Object.fromEntries(Object.entries(view?.preparedDetails ?? {}).map(([id, { brief }]) => [id, { product: brief.product, plannedDate: brief.plannedDate }])),
     ...Object.fromEntries(units.map(unit => [unit.id, { product: unit.product, plannedDate: unit.date, shootingDate: unit.shooting_date }])),
   };
+  for (const card of view?.cards ?? []) {
+    if (card.plannedDate !== undefined || card.studioDraft?.slotDate) {
+      planById[card.id] = {...planById[card.id], product:planById[card.id]?.product ?? "", plannedDate: card.plannedDate !== undefined ? card.plannedDate : card.studioDraft?.slotDate ?? null};
+    }
+  }
+  async function assignDate(cardId: string, plannedDate: string) {
+    const saved = await workspace.run({type:"update_card", cardId, patch:{plannedDate}});
+    if (saved) setNotice("Дата выпуска сохранена.");
+    return Boolean(saved);
+  }
   const selectedCard = view?.cards.find(card => card.id === selectedCardId);
 
   async function move(cardId: string, column: BoardColumn, beforeCardId: string | null) {
@@ -45,8 +55,9 @@ export function ContentPlan({ content, initialStage }: { content: ContentEntry[]
       onClick={() => { void workspace.refresh().then(workspace.clearError).catch(() => {}); }}>Повторить загрузку</button>}</div>}
     {notice && <p className={styles.notice} role="status">{notice}</p>}
     {loading && !view && <p role="status" className={styles.loading}>Загружаем контент-план…</p>}
+    {view?.studioDraftsIncomplete && <p role="status" className={styles.notice}>Не удалось обновить все черновики студии. Показываем последние сохранённые карточки.</p>}
     {view && <EditorialPlan cards={view.cards.filter(card => activeIds.has(card.id))} plans={planById}
-      editorial={view.editorial} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }} />}
+      editorial={view.editorial} onAssign={assignDate} canWrite={view.capabilities.writeEnabled && !busy} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }} />}
     <section className={styles.boardSection}>
       <div className={styles.sectionHeading}>
         <h2>Канбан разработки</h2>

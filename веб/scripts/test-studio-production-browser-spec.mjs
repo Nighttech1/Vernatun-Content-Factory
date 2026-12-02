@@ -218,7 +218,7 @@ async function importDriveSource({page, base, cardId, storage, original}) {
 
 // This private fixture simulates worker terminal reports. All job submissions, owner actions,
 // gate decisions, file reads and browser downloads go through the real website and server.
-async function checkQueueAndMaster({ page, headers, base, cardId, source, storage, visitor }) {
+async function checkQueueAndMaster({ page, headers, base, cardId, source, storage, visitor, assetId }) {
   const jobsUrl = base + "/jobs";
   const form = async (endpoint, data) => page.request.post(endpoint, { headers, data });
   const action = (id, name, fields = {}) => form(jobsUrl + "/" + id, { action: name, notes: "", requestId: randomUUID(), ...fields });
@@ -272,6 +272,7 @@ async function checkQueueAndMaster({ page, headers, base, cardId, source, storag
   for (const kind of ["reel_rough_cut", "reel_motion"]) await end(await start(kind), kind);
   async function master(kind, bytes) {
     const id = await start(kind), digest = sha256(bytes);
+    const edit = {clips:[{assetId,start:0,end:1}],width:240,height:426,fps:24};
     const directory = path.join(storage, "jobs", id, "output");
     await mkdir(directory, { recursive: true });
     if (kind === "reel_render") {
@@ -287,7 +288,7 @@ async function checkQueueAndMaster({ page, headers, base, cardId, source, storag
     const driveId = "fixture_master_" + id;
     const url = "https://drive.google.com/file/d/" + driveId + "/view";
     const receipt = { storage:"google-drive", driveId, driveUrl:url, fileName:`render-${id}-${digest}.mp4`, bytes:bytes.length, sha256:digest, downloadVerified:true };
-    await end(id, kind, {data:{masterSha256:digest, qa:{verdict:"ACCEPT"}}, artifacts:[
+    await end(id, kind, {data:{masterSha256:digest, edit, qa:{verdict:"ACCEPT"}}, artifacts:[
       {name:"master.mp4",mimeType:"video/mp4",driveVideo:receipt,coverName}, {name:coverName,mimeType:"image/jpeg"},
     ]});
     return { id, digest, url, receipt };
@@ -455,7 +456,7 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     assert.equal(otherCard.jobs.length, 0);
     checks.originalUploadResumeAndIsolation = true;
     checks.privateDriveArchiveCoverClickAndRefresh = true;
-    await checkQueueAndMaster({ page: owner, headers, base: cardBase, cardId: first.id, source: original, storage, visitor });
+    await checkQueueAndMaster({ page: owner, headers, base: cardBase, cardId: first.id, source: original, storage, visitor, assetId:asset.id });
     checks.workerContractLegacyGatesAndDeliveredDriveMaster = true;
     await owner.getByTestId("production-upload-music").setInputFiles(music);
     assert(await owner.getByTestId("production-send-music").isDisabled());

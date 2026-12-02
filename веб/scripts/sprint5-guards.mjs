@@ -54,8 +54,8 @@ const pkg = read("package.json");
 
 // --- C-13: Analytics shell + KPI + mock ---
 assert(
-  page.includes("AnalyticsShell") || shell.length > 0,
-  "C-13: /analytics must mount AnalyticsShell (page or shell present)",
+  page.includes('redirect("/growth")') && read("components/growth-center/GrowthCenter.tsx").includes("<AnalyticsShell"),
+  "C-13: /analytics opens the situation centre with per-format production statistics",
 );
 assert(
   shell.includes("KpiCard") ||
@@ -136,8 +136,8 @@ async function optionalHttpCheck() {
     const res = await fetch(url, { signal: ctrl.signal, redirect: "manual" });
     clearTimeout(timer);
     assert(
-      res.status === 200,
-      `C-13 HTTP: GET ${url} expected 200, got ${res.status}`,
+      [307,308].includes(res.status) && new URL(res.headers.get("location") || "/",url).pathname === "/growth",
+      `C-13 HTTP: GET ${url} must redirect to /growth, got ${res.status}`,
     );
     console.log(`HTTP optional: GET ${url} → ${res.status}`);
   } catch (err) {
