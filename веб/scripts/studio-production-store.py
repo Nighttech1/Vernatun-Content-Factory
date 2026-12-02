@@ -393,7 +393,7 @@ def status(job):
 
 
 def jobs_for(db, card):
-    return db.execute("SELECT * FROM jobs WHERE card=? AND type NOT IN ('drive_asset_archive','drive_asset_import') ORDER BY created,id", (card,)).fetchall()
+    return db.execute("SELECT * FROM jobs WHERE card=? AND type NOT IN ('drive_asset_archive','drive_asset_import','reel_edit_chat') ORDER BY created,id", (card,)).fetchall()
 
 
 def stage_spec(c, type):
@@ -689,7 +689,7 @@ def command(db, c, p):
             id = create_job(db,c,p["type"],p["notes"],active["id"] if active else None)
     else:
         row = row_by_id(db, "jobs", c["id"],p["id"])
-        require(row["type"] not in {"drive_asset_import","drive_asset_archive"}, "not_found",404)
+        require(row["type"] not in {"drive_asset_import","drive_asset_archive","reel_edit_chat"}, "not_found",404)
         view = with_signoff(db,status(row))
         action, id = p["action"], row["id"]
         if action == "cancel":
@@ -779,6 +779,80 @@ def card_view(db,c):
             "uploads":[upload_view(row) for row in uploads if not row["digest"]],"assets":[asset_view(row) for row in uploads if row["digest"]]}
 
 
+def chat_turns(rows):
+    result = []
+    for row in rows:
+        view = status(row)
+        answer = review_data(view)
+        result.append({"id":row["id"], "message":row["notes"], "createdAt":row["created"],
+                       "status":view["status"], "error":view.get("message"), "errorCode":view.get("errorCode"),
+                       "reply":answer.get("reply"), "evidence":answer.get("evidence"),
+                       "model":answer.get("model"), "reasoning":answer.get("reasoning")})
+        if row["type"] == "reel_edit_chat":
+            ctx = json.loads(row["payload"])["context"]
+            result[-1].update({key:ctx.get(key) for key in ("assetId","referenceId","sourceName","time")})
+    return result
+
+
+def chat_history(history):
+    context = []
+    budget = 48_000
+    for t in reversed(history):
+        if t["status"] != "succeeded" or not isinstance(t["reply"], str):
+            continue
+        message = {"role":"user","text":t["message"]}
+        if t.get("sourceName") is not None:
+            message.update(source=t["sourceName"], time=t.get("time"))
+        exchange = [message, {"role":"assistant","text":t["reply"]}]
+        size = sum(len(entry["text"]) for entry in exchange)
+        if size > budget or len(context) >= 40:
+            break
+        context[0:0] = exchange
+        budget -= size
+    return context
+
+
+def edit_chat(db, c, p):
+    require(c["format"] == "custom-reels", "not_found", 404)
+    def turns():
+        return chat_turns(db.execute("SELECT * FROM jobs WHERE card=? AND type='reel_edit_chat' ORDER BY rowid", (c["id"],)))
+    history = turns()
+    if p["op"] == "readEditChat":
+        return {"turns":history}
+
+    signature = hashlib.sha256(encoded({k:v for k,v in sorted(p.items()) if k != "requestId"}).encode()).hexdigest()
+    replay = db.execute("SELECT signature FROM requests WHERE card=? AND id=?", (c["id"], p["requestId"])).fetchone()
+    if replay:
+        require(replay["signature"] == signature, "id_conflict", 409)
+    else:
+        require(all(t["status"] in TERMINAL for t in history), "chat_busy", 409)
+        require(len(history) < 180, "chat_limit", 409)
+        links, assets, source_name = [], [], None
+        if p.get("assetId"):
+            asset = row_by_id(db, "assets", c["id"], p["assetId"])
+            require(asset["digest"], "waiting_material", 409)
+            source = asset_view(asset)
+            require(source["mime"].startswith("video/"), "invalid_media", 422)
+            assets = [{k:v for k,v in source.items() if k != "url"}]
+            source_name = source["name"]
+        elif p.get("referenceId"):
+            require(db.execute("SELECT 1 FROM sqlite_master WHERE name='reel_prototypes' AND type='table'").fetchone(), "not_found", 404)
+            ref = db.execute("SELECT title,url FROM reel_prototypes WHERE id=?", (p["referenceId"],)).fetchone()
+            require(ref, "not_found", 404)
+            links, source_name = [{"url":ref["url"]}], ref["title"]
+        jid = str(uuid4())
+        ctx = {"title":c["title"], "brief":c["brief"], "sourceName":source_name,
+               "message":p["message"], "history":chat_history(history), "assets":assets,
+               "links":links, "time":p.get("time"), "assetId":p.get("assetId"), "referenceId":p.get("referenceId")}
+        payload = {"jobId":jid, "type":"reel_edit_chat", "cardId":c["id"],
+                   "assetIds":[a["id"] for a in assets], "context":ctx}
+        db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,?,?,?)",
+                   (jid,c["id"],payload["type"],p["message"],stamp(),encoded(payload)))
+        db.execute("INSERT INTO requests VALUES(?,?,?,?)", (c["id"],p["requestId"],signature,jid))
+    pump(db, c["id"])
+    return {"turns":turns()}
+
+
 def cancel_reference_chat(db, ref_id):
     # Deleting the parent removes its turn rows and outbox. Stop any already-published work.
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reel_chat_turns'").fetchone():
@@ -807,15 +881,7 @@ def reference_chat(db, p):
     def turns():
         rows = db.execute("""SELECT j.* FROM jobs j JOIN reel_chat_turns t ON j.id=t.job
                              WHERE t.ref=? ORDER BY j.created, j.rowid""", (ref_id,))
-        result = []
-        for row in rows:
-            view = status(row)
-            answer = review_data(view)
-            result.append({"id":row["id"], "message":row["notes"], "createdAt":row["created"],
-                           "status":view["status"], "error":view.get("message"), "errorCode":view.get("errorCode"),
-                           "reply":answer.get("reply"), "evidence":answer.get("evidence"),
-                           "model":answer.get("model"), "reasoning":answer.get("reasoning")})
-        return result
+        return chat_turns(rows)
     history = turns()
     if p["op"] == "sendReferenceChat":
         msg = p["message"]
@@ -826,17 +892,7 @@ def reference_chat(db, p):
         else:
             require(all(t["status"] in TERMINAL for t in history), "chat_busy", 409)
             require(len(history) < 180, "chat_limit", 409)
-            context = []
-            budget = 48_000
-            for t in reversed(history):
-                if t["status"] != "succeeded" or not isinstance(t["reply"], str):
-                    continue
-                exchange = [{"role":"user","text":t["message"]}, {"role":"assistant","text":t["reply"]}]
-                size = sum(len(entry["text"]) for entry in exchange)
-                if size > budget or len(context) >= 40:
-                    break
-                context[0:0] = exchange
-                budget -= size
+            context = chat_history(history)
             jid = str(uuid4())
             at = stamp()
             payload = {"jobId":jid, "type":"reel_prototype_chat", "cardId":ref_card, "assetIds":[],
@@ -930,6 +986,8 @@ def run(p):
                         "master_not_approved",403)
             return {"relative":str(Path("jobs")/id/"output"/art["name"]), "name":art["name"],"mime":art["mimeType"]}
         db.execute("BEGIN IMMEDIATE")
+        if op in {"readEditChat","sendEditChat"}:
+            return edit_chat(db, card_row(db, p["cardId"]), p)
         if op == "update":
             c = card_row(db, p["cardId"])  # Read untouched fields under the write lock, including appended chat answers.
             fields = p["fields"]

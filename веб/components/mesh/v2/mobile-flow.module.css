@@ -1,0 +1,15 @@
+.switcher { display: none; }
+@media (max-width: 767px) {
+  .shell { height: clamp(420px, calc(100dvh - 98px), 900px); }
+  .shell header { padding: 12px 14px; }
+  .switcher { display: inline-flex; align-self: start; gap: 4px; margin: 8px 14px; }
+  .switcher button { min-height: 44px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--border-glass); font-size: 13px; }
+  .switcher button[aria-pressed="true"] { color: var(--accent-gold); background: color-mix(in srgb, var(--accent-gold) 10%, var(--bg-card)); }
+  .shell[data-mobile-view="list"] :global(#flowchart-container) { padding: 12px 14px; cursor: auto; }
+  .shell[data-mobile-view="list"] .canvas { min-width: 0; width: 100%; }
+  .shell[data-mobile-view="list"] :global(#connections-svg),
+  .shell[data-mobile-view="list"] .port { display: none; }
+  .shell[data-mobile-view="list"] .lanes { gap: 16px; padding: 0; }
+  .shell[data-mobile-view="list"] .lanes > div { flex-direction: column; align-items: stretch; gap: 9px; margin-left: 0; }
+  .shell[data-mobile-view="list"] .lanes > div > * { width: 100%; box-shadow: none; }
+}

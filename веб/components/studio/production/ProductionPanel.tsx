@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clapperboard, LockKeyhole } from "lucide-react";
+import { EmptyEditDesk } from "../reels/ReelEditDesk";
 import { ProductionCard } from "./ProductionCard";
 import { productionRequest, errorText, ProductionError, type CardSummary, type Format } from "./client";
 import styles from "./production.module.css";
@@ -9,7 +10,7 @@ import styles from "./production.module.css";
 type Session = {configured: boolean; authenticated: boolean; publicDevelopment?: boolean; csrfToken?: string | null};
 const emptySession: Session = {configured: true, authenticated: false};
 
-export function ProductionPanel({format, onOwnerAccess, requestedCard}: {format: Format; onOwnerAccess?: (csrf: string | null | undefined) => void; requestedCard?: CardSummary | null}) {
+export function ProductionPanel({format, onOwnerAccess, requestedCard, onCards}: {format: Format; onOwnerAccess?: (csrf: string | null | undefined) => void; requestedCard?: CardSummary | null; onCards?: (cards: CardSummary[]) => void}) {
   const [session, setSession] = useState<Session | null>(null);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
@@ -77,12 +78,13 @@ export function ProductionPanel({format, onOwnerAccess, requestedCard}: {format:
       <LockKeyhole size={18} aria-hidden="true" /><label>Пароль владельца<input autoComplete="current-password" type="password" id="production-create-entry" value={secret} data-testid="production-secret" onChange={e => setSecret(e.target.value)} required /></label>
       <button className={styles.primary} type="submit" data-testid="production-signin" disabled={busy || !secret}>{busy ? "Входим…" : "Войти в производство"}</button>
     </form>}
-    {session?.authenticated && session.csrfToken && <CardLibrary key={format.id} format={format} csrf={session.csrfToken} onExpired={expired} requestedCard={requestedCard}/>}
+    {session?.authenticated && session.csrfToken && <CardLibrary key={format.id} format={format} csrf={session.csrfToken} onExpired={expired} requestedCard={requestedCard} onCards={onCards}/>}
   </section>;
 }
 
-function CardLibrary({format, csrf, onExpired, requestedCard}: {format: Format; csrf: string; onExpired: () => void; requestedCard?: CardSummary | null}) {
+function CardLibrary({format, csrf, onExpired, requestedCard, onCards}: {format: Format; csrf: string; onExpired: () => void; requestedCard?: CardSummary | null; onCards?: (cards: CardSummary[]) => void}) {
   const [cards, setCards] = useState<CardSummary[]>([]);
+  useEffect(() => {onCards?.(cards);}, [cards, onCards]);
   const [id, setId] = useState("");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -151,6 +153,7 @@ function CardLibrary({format, csrf, onExpired, requestedCard}: {format: Format; 
       </form>
     </div>
     {error && <div role="alert" className={styles.error}>{error} <button onClick={() => setAttempt(n => n + 1)}>Обновить список</button></div>}
+    {format.id === "custom-reels" && !id && !loading && !error && <EmptyEditDesk/>}
     {id && <ProductionCard key={id} id={id} format={format} csrf={csrf} onExpired={onExpired}/>}
   </>;
 }

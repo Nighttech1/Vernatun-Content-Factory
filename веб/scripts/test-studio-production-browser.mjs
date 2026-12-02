@@ -14,6 +14,7 @@ import { startWorkspaceFixture } from "../../scripts/growth-workspace-qa-fixture
 import { acceptStudioProduction } from "./test-studio-production-browser-spec.mjs";
 
 import { acceptReelLibrary } from "./test-reel-library-browser.mjs";
+import { acceptMobileStudio } from "./test-studio-mobile-browser.mjs";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
 const bundle = path.resolve(process.env.STUDIO_QA_BUNDLE || path.join(web, ".next", "standalone"));
@@ -105,6 +106,7 @@ try {
   tls = await startWorkspaceFixture();
   await acceptReelLibrary({browser, origin, storage:publicStorage, publicDevelopment:true});
   report.checks.passwordlessStudioEditing = true;
+  Object.assign(report.checks, await acceptMobileStudio({browser, origin, original}));
   assert(Object.values(report.checks).every(Boolean));
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 } finally {

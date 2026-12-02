@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { AssetUpload } from "./AssetUpload";
+import { ReelEditDesk } from "../reels/ReelEditDesk";
+import { AssetList, AssetUpload } from "./AssetUpload";
 import { DriveVideoCover } from "./DriveVideoCover";
 import { CardBrief } from "./CardBrief";
 import { MasterInspection } from "./MasterInspection";
@@ -192,16 +193,20 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
     </div>;
   }
   const show = (id: string) => {const stage = stages.get(id); return stage && stageView(stage);};
-  const targets = isReel ? [["references","Референсы"],["analysis","Анализ"],["script","Сценарий"],["sources","Исходники"],["edit","Монтаж"],["final","Готовый ролик"]] : [["references","Задание"],...(!isArticle ? [["sources","Материалы"]] : []),["stages","Этапы"]];
+  const targets = isReel ? [["edit","Монтажная"],["references","Референсы"],["analysis","Анализ"],["script","Сценарий"],["sources","Исходники"],["assembly","Сборка"],["final","Готовый ролик"]] : [["references","Задание"],...(!isArticle ? [["sources","Материалы"]] : []),["stages","Этапы"]];
   return <motion.article className={styles.card} initial={reduceMotion ? false : {y: 4}} animate={{y: 0}} transition={{duration: reduceMotion ? 0 : .18}}>
     <h2 className={styles.cardTitle}>{card.title}</h2>
     <nav className={styles.navigation} aria-label="Разделы карточки">{targets.map(([anchor,label]) => <a href={`#${anchor}`} key={anchor}>{label}</a>)}<a href="#history">История</a></nav>
     {readError && <p className={styles.error} role="alert">{readError} {retryRead}</p>}
     {actionError && <p className={styles.error} role="alert">{actionError}</p>}
     <span role="status" className={styles.notice}>{notice}</span>
+    {isReel && <ReelEditDesk key={card.id} card={card} csrf={csrf} refresh={refresh} onExpired={onExpired} useReply={text => {
+      if (text.length > 12000) {setActionError("Ответ длиннее 12 000 знаков. Попросите ИИ сократить задание."); return;}
+      setNotes(text); document.getElementById("reel-assembly-notes")?.focus();
+    }}/>}
     <Section id="references" name={isReel ? "Референсы" : "Творческое задание"}>
       <CardBrief brief={card.brief} links={card.links} busy={busy} onSave={patch => write("",patch,"PATCH")} />
-      {uploads("reference")}
+      {isReel ? <AssetList role="reference" assets={card.assets}/> : uploads("reference")}
       {showImports("reference")}
       {isReel && stages.has("reel_reference_analysis") && stageView(stages.get("reel_reference_analysis")!, false)}
     </Section>
@@ -224,10 +229,10 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
       {showImports("footage")}
       {partialUploads.length > 0 && <details><summary>Незавершённые загрузки</summary><ul>{partialUploads.map(u => <li key={u.id}>{u.name} · {Math.floor(100*u.offset/u.size)}%</li>)}</ul></details>}
       {isGraphics ? <><p>{format.id === "carousel-engine" ? "Загрузите семь принятых PNG-фонов по порядку слайдов. Перед следующим файлом дождитесь сохранения предыдущего." : "Загрузите подготовленный PNG с утверждённым текстом для фирменной сборки."}</p>{uploads("background")}</> :
-        <div className={styles.sourceGrid}>{uploads("footage")}{uploads("voice")}{uploads("music")}</div>}
+        <div className={styles.sourceGrid}>{isReel ? <AssetList role="footage" assets={card.assets}/> : uploads("footage")}{uploads("voice")}{uploads("music")}</div>}
     </Section>}
-    <Section id={isReel ? "edit" : "stages"} name={isReel ? "Монтаж" : "Этапы производства"}>
-      <label>Пожелания и замечания владельца<textarea rows={3} value={notes} maxLength={12000} onChange={e => setNotes(e.target.value)} placeholder="Что изменить? Для правки укажите таймкод и желаемый результат."/></label>
+    <Section id={isReel ? "assembly" : "stages"} name={isReel ? "Монтаж" : "Этапы производства"}>
+      <label>Пожелания и замечания владельца<textarea id={isReel ? "reel-assembly-notes" : undefined} rows={3} value={notes} maxLength={12000} onChange={e => setNotes(e.target.value)} placeholder="Что изменить? Для правки укажите таймкод и желаемый результат."/></label>
       {format.fullMode && <div className={styles.actions}><button className={styles.primary} data-testid="production-job-full" disabled={busy || hasFull || anyActive} onClick={() => start("full")}>Полное производство</button>
         {latest("full") && <JobState job={latest("full")!}/>}
         {hasFull && <button disabled={busy} onClick={() => act(latest("full")!, "cancel")}>Остановить производство</button>}

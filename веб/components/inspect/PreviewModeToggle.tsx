@@ -45,8 +45,9 @@ export function PreviewModeToggle() {
               type="button"
               onClick={() => setPreviewMode(mode.id)}
               aria-pressed={active}
+              aria-label={mode.label}
               className={cn(
-                "relative inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium",
+                "relative inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium",
                 active
                   ? "font-semibold text-[var(--text-primary)]"
                   : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",

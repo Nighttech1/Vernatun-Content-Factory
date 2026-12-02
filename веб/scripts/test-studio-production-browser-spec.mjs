@@ -427,7 +427,7 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     await visitor.getByTestId("production-secret").fill(secret);
     await visitor.getByTestId("production-signin").tap();
     await visitor.getByTestId("production-card-select").selectOption(first.id);
-    await visitor.getByText(path.basename(original), { exact: true }).waitFor();
+    await visitor.locator("strong").and(visitor.getByText(path.basename(original), { exact: true })).waitFor();
     assert(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await verifyDriveCover(visitor, receipt.driveUrl, {touch: true});
     checks.mobileDriveCoverAndOwner = true;

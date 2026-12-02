@@ -3,14 +3,16 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { GlassCard } from "@/components/ui/GlassCard";
+import { ArrowUpRight, Clapperboard, FileText, Film, Image as ImageIcon, Layers, LayoutGrid, Send, Video } from "lucide-react";
+import styles from "./studio-catalog.module.css";
 import {
   type StudioModule,
   mergeStudioModules,
   studioModuleHref,
 } from "@/components/studio/modules";
-import { cn } from "@/lib/cn";
 import { useStudioStore } from "@/lib/studio-store";
+
+const formatIcons = { Clapperboard, FileText, Image: ImageIcon, Layers, Send, Video };
 
 const STAGGER = 0.08;
 const SPRING = { type: "spring" as const, damping: 28, stiffness: 280 };
@@ -65,7 +67,7 @@ export function ModuleSelectorGrid({productionModules = []}: {productionModules?
       </div>
 
       <motion.div
-        className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5"
+        className={styles.grid}
         variants={gridVariants}
         initial="hidden"
         animate="show"
@@ -73,6 +75,8 @@ export function ModuleSelectorGrid({productionModules = []}: {productionModules?
         {tiles.map((mod) => {
           const selected = selectedModuleId === mod.id;
           const href = studioModuleHref(mod.id);
+
+          const Icon = mod.id === "custom-reels" ? Film : formatIcons[mod.icon as keyof typeof formatIcons] ?? LayoutGrid;
 
           return (
             <motion.div key={mod.id} variants={cardVariants} className="h-full">
@@ -82,38 +86,14 @@ export function ModuleSelectorGrid({productionModules = []}: {productionModules?
                 data-module-id={mod.id}
                 aria-current={selected ? "page" : undefined}
                 onClick={() => setSelectedModuleId(mod.id)}
-                className="group block h-full w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-blue-bright)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)]"
+                className={styles.tile}
               >
-                <div className="h-full">
-                  <GlassCard
-                    disableHoverMotion
-                    className={cn(
-                      "flex h-full min-h-[252px] flex-col justify-between gap-4 transition-[border-color] duration-200",
-                      selected
-                        ? "border-[color-mix(in_srgb,var(--accent-blue-bright)_55%,var(--border-glass))]"
-                        : "group-hover:border-[color-mix(in_srgb,var(--accent-gold)_40%,var(--border-glass))]",
-                    )}
-                  >
-                    <div className="flex flex-col gap-1">
-                      <span className="text-[15px] font-semibold leading-snug text-[var(--text-primary)]">
-                        {mod.id === "custom-reels" ? "Рилсы" : mod.label}
-                      </span>
-                      <p className="text-pretty text-xs leading-snug text-[var(--text-muted)]">
-                        {mod.description}
-                      </p>
-                    </div>
-                    <span
-                      className={cn(
-                        "font-[family-name:var(--font-mono-jb)] text-[11px]",
-                        selected
-                          ? "text-[var(--accent-blue-bright)]"
-                          : "text-[var(--text-mono)]",
-                      )}
-                    >
-                      {selected ? "● Открыть" : "Открыть →"}
-                    </span>
-                  </GlassCard>
-                </div>
+                <span className={styles.icon}><Icon aria-hidden size={23} strokeWidth={1.6} /></span>
+                <span className={styles.copy}>
+                  <strong>{mod.id === "custom-reels" ? "Рилсы" : mod.label}</strong>
+                  <span>{mod.description}</span>
+                </span>
+                <ArrowUpRight className={styles.arrow} aria-hidden size={18} />
               </Link>
             </motion.div>
           );

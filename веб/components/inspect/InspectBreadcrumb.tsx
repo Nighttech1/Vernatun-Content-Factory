@@ -26,7 +26,7 @@ export function InspectBreadcrumb() {
           </span>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
         <NeonBadge tone="gold">{jobLabel}</NeonBadge>
         <NeonBadge tone={status === "awaiting_signoff" ? "terracotta" : "blue"}>
           {status.replaceAll("_", " ")}

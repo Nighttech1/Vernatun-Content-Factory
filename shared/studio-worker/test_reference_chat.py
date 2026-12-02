@@ -1,8 +1,10 @@
 """Durable chat/queue integration without credentials or subscription usage."""
+import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -73,6 +75,47 @@ class ReferenceChatTests(unittest.TestCase):
         self.assertTrue((self.root / "cancel" / (second["id"]+".json")).exists())
         with self.assertRaises(store.Problem):
             store.run(self.query)
+
+    def test_edit_chat_binds_current_frame_and_project(self):
+        card, uid = "editor-1", str(uuid4())
+        original = self.root / "cards" / card / "assets" / uid / "original"
+        original.parent.mkdir(parents=True)
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=s=32x48:r=2:d=6",
+                        "-c:v","mpeg4","-f","mp4",str(original)], check=True)
+        data = original.read_bytes()
+        with store.db_open() as db:
+            for key in (card, "other"):
+                db.execute("INSERT INTO cards VALUES(?,?,?,?,?)",(key,"custom-reels","Пилот","Летний клуб","[]"))
+            db.execute("INSERT INTO assets VALUES(?,?,?,?,?,?,?,?)",
+                       (uid,card,json.dumps({"name":"лето.mp4","role":"footage","mime":"video/mp4"}),len(data),
+                        len(data),hashlib.sha256(data).hexdigest(),"{}",0))
+        send = {"op":"sendEditChat","cardId":card,"requestId":str(uuid4()),"message":"Где сменить план?", "assetId":uid,"time":3.0}
+        with self.assertRaises(store.Problem):
+            store.run({**send,"cardId":"other"})
+        first, = store.run(send)["turns"]
+        self.assertEqual(first["time"],3)
+        self.assertEqual(store.run(send)["turns"][0]["id"],first["id"])
+        for conflict in ({**send,"time":2}, {**send,"requestId":str(uuid4())}):
+            with self.assertRaises(store.Problem):
+                store.run(conflict)
+        with (patch("reference_chat.subscription_session",return_value=object()),
+              patch("reference_chat.sandbox",return_value=[]),
+              patch("reference_chat.model_json",return_value={"reply":"Смена плана на отметке 3 с."}) as model):
+            self.queue.attempt(self.root / "queue" / (first["id"]+".json"))
+            packet = json.loads(model.call_args.args[1].split("JSON с полем reply.\n",1)[1])
+            self.assertEqual(packet["sourceKind"],"footage")
+            self.assertEqual(packet["time"],3)
+            self.assertEqual(packet["frameSeconds"],[0,2,3,4])
+            self.assertEqual(len(model.call_args.kwargs["images"]),4)
+        reply, = store.run({"op":"readEditChat","cardId":card})["turns"]
+        self.assertEqual((reply["status"],reply["evidence"]),("succeeded","frames"))
+        second = store.run({"op":"sendEditChat","cardId":card,"requestId":str(uuid4()),
+                            "message":"Сравни с референсом","referenceId":self.ref})["turns"][1]
+        job = read_json(self.root / "queue" / (second["id"]+".json"))
+        self.assertEqual(job["context"]["links"][0]["url"],"https://www.instagram.com/reel/abc/")
+        self.assertEqual(job["context"]["history"][0]["source"],"лето.mp4")
+        with store.db_open() as db:
+            self.assertFalse(store.jobs_for(db,card))
 
     def test_login_blocks_before_download(self):
         first = store.run(self.send)["turns"][0]

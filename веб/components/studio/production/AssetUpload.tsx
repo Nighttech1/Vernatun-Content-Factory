@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { fileSize, privateMediaUrl, productionRequest, ProductionError, errorText, type Role, type Asset } from "./client";
 import { DriveVideoCover } from "./DriveVideoCover";
@@ -8,7 +9,7 @@ import styles from "./production.module.css";
 
 const roleLabels: Record<Role, string> = { background: "Подготовленный PNG-фон", reference: "Референс", footage: "Оригинальная съёмка", music: "Музыка", voice: "Голосовая дорожка" };
 type Upload = {id: string; offset: number; chunkSize: number; complete?: boolean};
-type Props = {cardId: string; role: Role; csrf: string; assets: Asset[]; onComplete: () => Promise<void>; onExpired: () => void};
+type Props = {cardId: string; role: Role; csrf: string; assets: Asset[]; onComplete: () => Promise<void>; onExpired: () => void; hideAssets?: boolean; onSelectFile?: (file: File | null) => void; onUploaded?: (file: File, id: string) => void};
 
 async function resumeKey(cardId: string, role: Role, file: File) {
   // Sample both ends to distinguish re-exports which retain the original filename and size.
@@ -24,7 +25,7 @@ function remember(key: string, id?: string) {
   } catch { /* Upload still works in memory when storage is disabled. */ }
 }
 
-export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired }: Props) {
+export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired, hideAssets, onSelectFile, onUploaded }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [comment, setComment] = useState("");
   const [driveLink, setDriveLink] = useState("");
@@ -85,6 +86,7 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired 
       await onComplete();
       if (!mounted.current) return;
       remember(key);
+      onUploaded?.(file, id);
       session.current = null;
       setFile(null); setComment(""); setRights(""); setProgress(null);
       setMessage(file.type.startsWith("video/") ? "Видео получено. Проверяем копию на Google Диске." : "Файл сохранён");
@@ -125,9 +127,11 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired 
   }
 
   return <div className={styles.upload}>
-    <label>{roleLabels[role]}<input type="file" ref={input} data-testid={`production-upload-${role}`} disabled={working}
+    <label className={onSelectFile ? styles.deskFile : undefined}>
+      {onSelectFile ? <><Upload size={16} aria-hidden/><span>{file?.name || (role === "reference" ? "Выбрать файл референса" : "Выбрать исходник")}</span></> : roleLabels[role]}
+      <input type="file" ref={input} data-testid={`production-upload-${role}`} disabled={working}
       accept={role === "background" ? "image/png,.png" : role === "voice" || role === "music" ? "audio/*,.wav,.m4a,.flac" : "video/*,audio/*,.mov,.mkv,.m4v,.wav"}
-      onChange={e => { setFile(e.target.files?.[0] || null); setMessage(""); setProgress(null); }} /></label>
+      onChange={e => { const next = e.target.files?.[0] || null; setFile(next); onSelectFile?.(next); setMessage(""); setProgress(null); }} /></label>
     {(role === "footage" || role === "reference") && <div className={styles.actions}>
       <label>Ссылка на видео с Google Диска<input type="url" data-testid={`production-drive-url-${role}`} disabled={working}
         value={driveLink} onChange={e => setDriveLink(e.target.value)} placeholder="https://drive.google.com/file/d/…" /></label>
@@ -144,7 +148,12 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired 
       {!file.size && <p role="alert">Файл пуст.</p>}
     </>}
     <span role="status">{message}</span>
-    {assets.filter(asset => asset.role === role).map(asset => {
+    {!hideAssets && <AssetList assets={assets} role={role}/>}
+  </div>;
+}
+
+export function AssetList({assets, role}: {assets: Asset[]; role: Role}) {
+  return <>{assets.filter(asset => asset.role === role).map(asset => {
       const url = privateMediaUrl(asset.url);
       const meta = asset.metadata;
       return <div className={styles.asset} key={asset.id}><strong>{asset.name}</strong>
@@ -162,5 +171,5 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired 
         <details><summary>Контрольная сумма SHA-256</summary><code>{asset.sha256}</code></details>
       </div>;
     })}
-  </div>;
+  </>;
 }

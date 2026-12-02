@@ -169,18 +169,24 @@ export function AnalyticsHeader({
           data-testid="analytics-filters"
           className="flex shrink-0 flex-col gap-2"
         >
-          <MultiButton
-            items={contentItems}
-            variant="outline"
-            size="sm"
-            highlightColor="var(--accent-blue-bright)"
-          />
-          <MultiButton
-            items={platformItems}
-            variant="outline"
-            size="sm"
-            highlightColor="var(--accent-gold)"
-          />
+          <div className="grid grid-cols-2 gap-2 sm:hidden">
+            <label className="grid min-w-0 gap-1 text-xs text-[var(--text-muted)]">
+              Формат
+              <select className="h-11 w-full rounded-lg border border-[var(--border-glass)] bg-[var(--bg-card)] px-2 text-base text-[var(--text-primary)]" aria-label="Формат" value={contentTypeId} onChange={event => onContentTypeChange(event.target.value)}>
+                {contentItems.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </select>
+            </label>
+            <label className="grid min-w-0 gap-1 text-xs text-[var(--text-muted)]">
+              Площадка
+              <select className="h-11 w-full rounded-lg border border-[var(--border-glass)] bg-[var(--bg-card)] px-2 text-base text-[var(--text-primary)]" aria-label="Площадка" value={platformId} onChange={event => onPlatformChange(event.target.value)}>
+                {platformItems.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="hidden flex-col gap-2 sm:flex">
+            <MultiButton items={contentItems} variant="outline" size="sm" highlightColor="var(--accent-blue-bright)" />
+            <MultiButton items={platformItems} variant="outline" size="sm" highlightColor="var(--accent-gold)" />
+          </div>
         </div>
       </div>
 

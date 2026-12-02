@@ -27,6 +27,8 @@ import {
   readReelsPageSizeFromStorage,
 } from "@/lib/settings/reels-display";
 import { GlowButton } from "@/components/ui/glow-button";
+import { ClubReels } from "./reels/ClubReels";
+import gallery from "./reels/gallery.module.css";
 import { ReelsFrameworkPanel } from "@/components/studio/reels/ReelsFrameworkPanel";
 import type { CarouselDraft } from "@/lib/studio/carousel-draft-types";
 import {
@@ -98,6 +100,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
   const reduceMotion = useReducedMotion();
   const router = useRouter();
   const [ownerCsrf, setOwnerCsrf] = useState<string | null>();
+  const [reelDrafts, setReelDrafts] = useState<CardSummary[]>([]);
   const [requestedCard, setRequestedCard] = useState<CardSummary | null>(null);
   const role = useSessionStore((s) => s.role);
   const customModules = useStudioStore((s) => s.customModules);
@@ -429,6 +432,8 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     />
   );
 
+  const productionPanel = format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} onCards={isCustomReels ? setReelDrafts : undefined} requestedCard={moduleId === "custom-reels" ? requestedCard : null}/>;
+
   return (
     <>
       <motion.div
@@ -473,6 +478,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                 >
                   Аналитика
                 </Link>
+                {isCustomReels && format && <a className={gallery.deskLink} href="#reels-production">Монтажная</a>}
                 {isCarouselEngine ? (
                   <GlowButton
                     data-testid="create-carousel-btn"
@@ -506,11 +512,10 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
         </header>
 
         {catalogUnavailable && <p role="status">Производственная карточка недоступна. Серверу нужен каталог форматов из STUDIO_REPO_ROOT.</p>}
-        {format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} requestedCard={moduleId === "custom-reels" ? requestedCard : null}/>}
+        {!isCustomReels && productionPanel}
 
         {!unknown && !productionOnly ? (
           <>
-            {isCustomReels ? <details className="rounded-xl border border-[var(--border-glass)] px-4 py-3"><summary className="cursor-pointer text-sm text-[var(--text-muted)]">Прежние проекты Reels</summary><ReelsFrameworkPanel /></details> : null}
 
             {showDraft && committedTopic ? (
               <DraftEmptyBlock
@@ -534,9 +539,9 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
               {/* S50 CRITICAL: push dual-feed near window bottom — no thick black dead band */}
               <div
                 data-testid="workspace-dual-carousels"
-                className="grid min-h-[28rem] grid-cols-1 gap-3 lg:grid-cols-2 lg:h-[calc(100dvh-11rem)] lg:min-h-0 lg:items-stretch"
+                className={isCustomReels || isReels ? gallery.lanes : "grid min-h-[28rem] grid-cols-1 gap-3 lg:grid-cols-2 lg:h-[calc(100dvh-11rem)] lg:min-h-0 lg:items-stretch"}
               >
-                <VerticalPostCarousel
+                {isCustomReels ? <ClubReels posts={oursView} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading} onCard={card => setRequestedCard({...card})}/> : <VerticalPostCarousel
                   title="Наши"
                   tone="ours"
                   moduleId={moduleId}
@@ -553,12 +558,14 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                   showDraftsButton={true}
                   openDraftsNonce={openDraftsNonce}
                   onSelectDraft={openDraftPreview}
-                />
-                {isCustomReels ? <PrototypeLibrary csrf={ownerCsrf} onCard={setRequestedCard} legacy={competitorFeed}/> : competitorFeed}
+                />}
+                {isCustomReels ? <PrototypeLibrary csrf={ownerCsrf} onCard={setRequestedCard} legacy={competitorFeed} feed={competitors}/> : competitorFeed}
               </div>
             </div>
           </>
         ) : null}
+        {isCustomReels && productionPanel && <div id="reels-production" tabIndex={-1} className={gallery.productionAnchor}>{productionPanel}</div>}
+        {isCustomReels && <details className="rounded-xl border border-[var(--border-glass)] px-4 py-3"><summary className="cursor-pointer text-sm text-[var(--text-muted)]">Прежние проекты Reels</summary><ReelsFrameworkPanel /></details>}
       </motion.div>
       <GenerationDrawer />
       {razborPost ? (

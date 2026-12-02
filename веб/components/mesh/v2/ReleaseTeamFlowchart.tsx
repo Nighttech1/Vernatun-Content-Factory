@@ -13,6 +13,7 @@ import { FileText, UserRound } from "lucide-react";
 import { CanvasTopBar } from "@/components/mesh/CanvasTopBar";
 import { AgentInspectorDrawer } from "@/components/mesh/v2/AgentInspectorDrawer";
 import { AgentProfessionAvatar } from "@/components/mesh/nodes/AgentProfessionAvatar";
+import mobile from "./mobile-flow.module.css";
 import { cn } from "@/lib/cn";
 import { expandAgentErrorFlags } from "@/lib/mesh/agent-log-aliases";
 import {
@@ -61,7 +62,7 @@ function Port({
   return (
     <div
       className={cn(
-        "rounded-full border-2 bg-[var(--bg-elevated)]",
+        mobile.port, "rounded-full border-2 bg-[var(--bg-elevated)]",
         cls,
         border,
       )}
@@ -215,6 +216,7 @@ export function ReleaseTeamFlowchart({ moduleId }: ReleaseTeamFlowchartProps) {
     dragged: false,
   });
   const suppressClickRef = useRef(false);
+  const [mobileDiagram, setMobileDiagram] = useState(false);
   const [paths, setPaths] = useState<ConnectionPath[]>([]);
   const [errorFlags, setErrorFlags] = useState<Record<string, boolean>>({});
   const [adReview, setAdReview] = useState<ArtDirectorReviewUi | null>(null);
@@ -375,7 +377,7 @@ export function ReleaseTeamFlowchart({ moduleId }: ReleaseTeamFlowchartProps) {
   }, [selectAgent]);
 
   const onPanPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
     const target = e.target as HTMLElement | null;
     if (
       target?.closest(
@@ -459,10 +461,15 @@ export function ReleaseTeamFlowchart({ moduleId }: ReleaseTeamFlowchartProps) {
       data-testid="release-team-flowchart"
       data-pipeline-id={pipelineId}
       data-engine="static-svg"
-      className="relative flex h-[calc(100vh-2rem)] w-full flex-col overflow-hidden rounded-xl border border-[var(--border-glass)]"
+      data-mobile-view={mobileDiagram ? "diagram" : "list"}
+      className={cn(mobile.shell, "relative flex h-[calc(100vh-2rem)] w-full flex-col overflow-hidden rounded-xl border border-[var(--border-glass)]")}
       style={{ backgroundColor: MESH_CANVAS_BG }}
     >
       <CanvasTopBar pipelineId={pipelineId} />
+      <div className={mobile.switcher} role="group" aria-label="Вид команды">
+        <button type="button" aria-pressed={!mobileDiagram} onClick={() => setMobileDiagram(false)}>Список</button>
+        <button type="button" aria-pressed={mobileDiagram} onClick={() => setMobileDiagram(true)}>Схема связей</button>
+      </div>
 
       <div className="relative flex min-h-0 flex-1">
         <div
@@ -479,7 +486,7 @@ export function ReleaseTeamFlowchart({ moduleId }: ReleaseTeamFlowchartProps) {
           <div
             ref={contentRef}
             className={cn(
-              "relative ml-0",
+              mobile.canvas, "relative ml-0",
               hasArtDirector
                 ? "min-w-[1960px] max-w-[2200px]"
                 : "min-w-[1680px] max-w-[1850px]",
@@ -580,7 +587,7 @@ export function ReleaseTeamFlowchart({ moduleId }: ReleaseTeamFlowchartProps) {
             </g>
           </svg>
 
-          <div className="relative z-10 flex flex-col gap-36 py-10">
+          <div className={cn(mobile.lanes, "relative z-10 flex flex-col gap-36 py-10")}>
             {/* Lane A */}
             <div className="flex items-start justify-between gap-28">
               {user ? (

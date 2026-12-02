@@ -20,7 +20,6 @@ const PLAY_SPRING = { type: "spring" as const, damping: 28, stiffness: 340 };
 const PLAYHEAD_SPRING = { type: "spring" as const, damping: 28, stiffness: 420 };
 const PLAYHEAD_TICK = { duration: 0.08, ease: "linear" as const };
 const INSTANT = { duration: 0 };
-const DEFAULT_DURATION_SEC = 18;
 
 function formatTimecode(sec: number): string {
   const clamped = Math.max(0, Math.floor(sec));
@@ -58,10 +57,9 @@ export function RazborReelPlayer({
   const hasVideo = showPlay && Boolean(post.mediaUrl);
   const posterUrl =
     post.thumbUrl ?? slides[0]?.imageUrl ?? undefined;
-  const durationSec = Math.max(
-    1,
-    post.durationSec ?? DEFAULT_DURATION_SEC,
-  );
+  const [durationSec, setDurationSec] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const playable = hasVideo && !failed;
 
   const [playing, setPlaying] = useState(false);
   const [currentSec, setCurrentSec] = useState(0);
@@ -70,6 +68,8 @@ export function RazborReelPlayer({
   // Reset on post change — never autoplay
   useEffect(() => {
     setPlaying(false);
+    setFailed(false);
+    setDurationSec(videoRef.current?.duration || 0);
     setCurrentSec(0);
     setDragging(false);
     draggingRef.current = false;
@@ -90,24 +90,6 @@ export function RazborReelPlayer({
       el.pause();
     }
   }, [playing, hasVideo]);
-
-  // Fake clock when no video (poster + scrubber)
-  useEffect(() => {
-    if (!playing || hasVideo) return;
-    const tickMs = reduceMotion ? 250 : 100;
-    const step = tickMs / 1000;
-    const id = window.setInterval(() => {
-      setCurrentSec((prev) => {
-        const next = prev + step;
-        if (next >= durationSec) {
-          setPlaying(false);
-          return durationSec;
-        }
-        return next;
-      });
-    }, tickMs);
-    return () => window.clearInterval(id);
-  }, [playing, hasVideo, durationSec, reduceMotion]);
 
   const seekToRatio = useCallback(
     (ratio: number) => {
@@ -191,7 +173,7 @@ export function RazborReelPlayer({
         )}
         style={{ aspectRatio: "9 / 16" }}
       >
-        {showPlay && post.mediaUrl ? (
+        {playable && post.mediaUrl ? (
           <video
             ref={videoRef}
             src={post.mediaUrl}
@@ -209,9 +191,10 @@ export function RazborReelPlayer({
               const el = videoRef.current;
               if (!el) return;
               if (Number.isFinite(el.duration) && el.duration > 0) {
-                /* keep post.durationSec as contract; video may differ */
+                setDurationSec(el.duration);
               }
             }}
+            onError={() => { setFailed(true); setPlaying(false); }}
             onEnded={() => {
               setPlaying(false);
               setCurrentSec(durationSec);
@@ -238,7 +221,7 @@ export function RazborReelPlayer({
         />
 
         {/* Round Play — FeedPostCard / 21st id=4586; C-53: no Play on IMAGE/graphics */}
-        {showPlay ? (
+        {playable ? (
         <div className="absolute inset-0 z-[5] flex items-center justify-center">
           <motion.button
             type="button"
@@ -286,10 +269,15 @@ export function RazborReelPlayer({
           </motion.button>
         </div>
         ) : null}
+        {showPlay && !playable && (
+          <div className="absolute inset-x-0 bottom-0 z-[5] bg-black/80 p-3 text-center text-sm text-white">
+            {post.permalink?.startsWith("https://") ? <a href={post.permalink} target="_blank" rel="noopener noreferrer" className="underline">Открыть оригинал</a> : "Видео для просмотра недоступно"}
+          </div>
+        )}
       </div>
 
       {/* CapCut-lite timeline — video/reels only */}
-      {showPlay ? (
+      {playable && durationSec > 0 ? (
       <div
         data-testid="razbor-reel-timeline"
         className="mt-3 shrink-0 rounded-lg border border-[var(--border-glass)] bg-[#0B0D10] px-2.5 pb-2.5 pt-2"
@@ -309,12 +297,12 @@ export function RazborReelPlayer({
         <div
           ref={scrubRef}
           role="slider"
-          aria-label="Razbor timeline scrubber"
+          aria-label="Позиция воспроизведения"
           aria-valuemin={0}
           aria-valuemax={Math.round(durationSec)}
           aria-valuenow={Math.round(currentSec)}
           tabIndex={0}
-          className="group/scrub relative h-8 cursor-pointer overflow-hidden rounded-md border border-[var(--border-glass)] bg-[#08090A]"
+          className="group/scrub relative h-11 touch-none cursor-pointer overflow-hidden rounded-md border border-[var(--border-glass)] bg-[#08090A]"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}

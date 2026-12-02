@@ -1,0 +1,52 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 12px;
+}
+.tile {
+  --tile-accent: var(--accent-gold);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "icon arrow" "copy copy";
+  align-content: space-between;
+  gap: 24px 10px;
+  height: 100%;
+  min-height: 170px;
+  padding: 19px;
+  border: 1px solid var(--border-glass);
+  border-radius: 15px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--tile-accent) 6%, var(--bg-card)), var(--bg-card) 75%);
+  color: var(--text-primary);
+  text-decoration: none;
+  transition: border-color .18s ease, background-color .18s ease;
+}
+.tile[data-module-id="custom-reels"] {
+  --tile-accent: var(--accent-terracotta);
+  border-color: color-mix(in srgb, var(--tile-accent) 55%, var(--border-glass));
+  background: linear-gradient(115deg, color-mix(in srgb, var(--tile-accent) 21%, var(--bg-card)), var(--bg-card));
+}
+.icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--tile-accent) 25%, transparent);
+  color: var(--tile-accent);
+  background: color-mix(in srgb, var(--tile-accent) 8%, transparent);
+}
+.copy { grid-area: copy; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.copy strong { font-size: 17px; line-height: 1.23; font-weight: 650; letter-spacing: -.025em; }
+.copy > span { color: var(--text-muted); font-size: 13px; line-height: 1.45; }
+.arrow { grid-area: arrow; color: var(--tile-accent); align-self: center; }
+.tile:hover, .tile:focus-visible { border-color: var(--tile-accent); }
+.tile:focus-visible { outline: 2px solid var(--tile-accent); outline-offset: 3px; }
+@media (max-width: 599px) {
+  .grid { grid-template-columns: 1fr; gap: 9px; }
+  .tile { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon copy arrow"; align-items: center; min-height: 90px; gap: 12px; padding: 15px 13px; }
+  .tile[data-module-id="custom-reels"] .copy strong { font-size: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile { transition: none; }
+}

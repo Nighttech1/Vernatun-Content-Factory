@@ -56,6 +56,7 @@ type IgChild = {
 };
 
 type IgMedia = {
+  media_product_type?: string;
   id?: string;
   caption?: string;
   media_type?: string;
@@ -100,7 +101,7 @@ function mapMediaToPost(
   if (!externalId) return null;
 
   const mediaType = media.media_type ?? undefined;
-  const thumbUrl = media.thumbnail_url || media.media_url || undefined;
+  const thumbUrl = media.thumbnail_url || (mediaType === "VIDEO" ? undefined : media.media_url);
   const slideUrls = slideUrlsFromMedia(media);
 
   return {
@@ -108,6 +109,7 @@ function mapMediaToPost(
     source,
     title: titleFromCaption(media.caption, externalId),
     thumbUrl,
+    mediaUrl: mediaType === "VIDEO" ? media.media_url : undefined,
     metrics: {
       likes: Number(media.like_count) || 0,
       views: 0,
@@ -198,13 +200,13 @@ async function graphGetJson(
   return { ok: true, body };
 }
 
-async function fetchOursMedia(config: IgFeedConfig): Promise<FeedPost[]> {
-  const cacheKey = igFeedCacheKeyOurs(config.igUserId);
+async function fetchOursMedia(config: IgFeedConfig, reelsOnly = false): Promise<FeedPost[]> {
+  const cacheKey = igFeedCacheKeyOurs(config.igUserId) + (reelsOnly ? ":reels" : "");
   const cached = getCached<FeedPost[]>(cacheKey);
   if (cached) return cached;
 
   const url = new URL(`${GRAPH_BASE}/${config.igUserId}/media`);
-  url.searchParams.set("fields", MEDIA_FIELDS);
+  url.searchParams.set("fields", reelsOnly ? MEDIA_FIELDS + ",media_product_type" : MEDIA_FIELDS);
   url.searchParams.set("limit", String(FETCH_LIMIT));
   url.searchParams.set("access_token", config.token);
 
@@ -218,7 +220,10 @@ async function fetchOursMedia(config: IgFeedConfig): Promise<FeedPost[]> {
   }
 
   const data = (result.body as { data?: IgMedia[] }).data ?? [];
-  const selected = selectPreferredMedia(data);
+  const selected = reelsOnly
+    ? data.filter(media => media.media_type === "VIDEO" &&
+        (media.media_product_type === "REELS" || /\/reels?\//.test(media.permalink || ""))).slice(0, TARGET_POST_COUNT)
+    : selectPreferredMedia(data);
   const posts = selected
     .map((m) => mapMediaToPost(m, "ours", config.oursUsername))
     .filter((p): p is FeedPost => p !== null);
@@ -552,7 +557,7 @@ export async function fetchCarouselLiveFeed(
 }
 
 /**
- * custom-reels (S52): Scout snapshot VIDEO competitors; else empty (no Apify on feed).
+ * Published club reels come from the connected account; competitors come from the saved Scout snapshot.
  */
 export async function fetchCustomReelsLiveFeed(
   topic?: string,
@@ -564,20 +569,19 @@ export async function fetchCustomReelsLiveFeed(
     isIgScraperConfigured(),
     allowFeedFixtures(),
   );
-  if (competitors.length > 0) {
-    return {
-      ours: [],
-      competitors,
-      sourceMode: aggregateFeedSourceMode([], competitors),
-    };
+  const config = readIgFeedConfig();
+  let ours: FeedPost[] = [];
+  if (config) {
+    try { ours = await fetchOursMedia(config, true); }
+    catch { console.warn("[ig-feed] club reels currently unavailable"); }
   }
-  return emptyFeed();
+  return {ours, competitors, sourceMode: aggregateFeedSourceMode(ours, competitors)};
 }
 
 /**
  * Studio feed resolver (S52):
  * - carousel-engine: Graph ours + Scout snapshot competitors (0 Apify)
- * - custom-reels: Scout snapshot or empty
+ * - custom-reels: published club reels and the saved Scout snapshot
  * - other core: fixtures; other custom-*: empty
  * Returns null when module unknown (404).
  */

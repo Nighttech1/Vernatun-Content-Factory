@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import type { FeedPost } from "@/lib/studio/feed-types";
 import { ArrowUpRight, Bookmark, ChevronLeft, Film, Play, Plus, Settings2, Trash2, X } from "lucide-react";
 import { errorText, ProductionError, productionRequest, type Card, type CardSummary } from "../production/client";
+import { embedUrl } from "./embed";
 import { ReferenceChat } from "./ReferenceChat";
 import { ProductionVideoPicker } from "./ProductionVideoPicker";
 import styles from "./prototypes.module.css";
@@ -20,7 +22,7 @@ type ScoutStatus = {
   lastSuccessAt: string | null; nextRunAt: string | null; slotAt: string | null; deliveredCount: number | null;
 };
 type Library = {items: Prototype[]; retentionDays: number; scout?: ScoutStatus};
-type Props = {csrf: string | null | undefined; onCard: (card: CardSummary) => void; legacy: ReactNode};
+type Props = {csrf: string | null | undefined; onCard: (card: CardSummary) => void; legacy: ReactNode; feed: FeedPost[]};
 const date = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", timeZone: "Europe/Moscow"});
 const moscowTime = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow"});
 const metricKeys = Object.keys(metrics) as Metric[];
@@ -34,30 +36,17 @@ const scoutLabels: Record<ScoutStatus["status"], string> = {
   quota: "Поиск приостановлен до восстановления лимита подписки", unavailable: "Последний поиск не завершился",
 };
 
-function embedUrl(value: string) {
-  try {
-    const url = new URL(value);
-    if (url.origin === "https://drive.google.com") {
-      const file = /^\/file\/d\/([A-Za-z0-9_-]+)\/view\/?$/.exec(url.pathname)?.[1];
-      return file ? `https://drive.google.com/file/d/${file}/preview` : null;
-    }
-    const code = /^\/reel\/([A-Za-z0-9_-]+)\/?$/.exec(url.pathname)?.[1];
-    if (url.protocol === "https:" && ["www.instagram.com", "instagram.com"].includes(url.host) && code)
-      return `https://www.instagram.com/reel/${code}/embed/`;
-  } catch { /* Only canonical allowlisted hosts can be embedded. */ }
-  return null;
-}
 
-export function PrototypeLibrary({csrf, onCard, legacy}: Props) {
+export function PrototypeLibrary({csrf, onCard, legacy, feed}: Props) {
   const [legacyOpen, setLegacyOpen] = useState(false);
   return <section aria-label="Рилсы-прототипы" className={styles.panel} data-testid="reel-prototypes">
     {legacyOpen ? <>
       <button type="button" className={styles.back} onClick={() => setLegacyOpen(false)}><ChevronLeft size={16}/>К прототипам</button>
       {legacy}
     </> : <>
-      <header className={styles.heading}><Film size={21} aria-hidden/><h2>Рилсы-прототипы</h2>
+      <header className={styles.heading}><Film size={21} aria-hidden/><h2>Референсы</h2>
         <button className={styles.subtle} type="button" onClick={() => setLegacyOpen(true)}>Лента и доски</button></header>
-      {csrf ? <OwnerLibrary key={csrf} csrf={csrf} onCard={onCard}/> :
+      {csrf ? <OwnerLibrary key={csrf} csrf={csrf} onCard={onCard} feed={feed}/> :
         csrf === undefined ? <p role="status">Открываем подборку…</p> :
         <div className={styles.locked}><p>Войдите в производство, чтобы открыть сохранённые рилсы и подборку.</p>
           <button type="button" onClick={() => document.getElementById("production-create-entry")?.focus()}>К входу</button></div>}
@@ -65,12 +54,13 @@ export function PrototypeLibrary({csrf, onCard, legacy}: Props) {
   </section>;
 }
 
-function OwnerLibrary({csrf, onCard}: {csrf: string; onCard: Props["onCard"]}) {
+function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard"]; feed: FeedPost[]}) {
   const [data, setData] = useState<Library | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [add, setAdd] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [source, setSource] = useState<keyof typeof sourceFilters>("all");
   const [sort, setSort] = useState<keyof typeof sortOptions>("recent");
   const [tag, setTag] = useState("");
@@ -109,6 +99,7 @@ function OwnerLibrary({csrf, onCard}: {csrf: string; onCard: Props["onCard"]}) {
       const {item} = await productionRequest<{item: Prototype}>(id ? `/prototypes/${id}` : "/prototypes",
         {method: id ? "PATCH" : "POST", body: JSON.stringify(fields)}, csrf);
       setData(prev => prev && {...prev, items:[item, ...prev.items.filter(row => row.id !== item.id)]});
+      window.dispatchEvent(new Event("studio-reel-prototypes-changed"));
       if (!id) {setAdd(false); setTag(""); setSource("all"); setSelected(item.id);}
     });
   }
@@ -116,6 +107,7 @@ function OwnerLibrary({csrf, onCard}: {csrf: string; onCard: Props["onCard"]}) {
     await change(async () => {
       await productionRequest(`/prototypes/${item.id}`, {method:"DELETE"}, csrf);
       setData(prev => prev && {...prev, items:prev.items.filter(row => row.id !== item.id)});
+      window.dispatchEvent(new Event("studio-reel-prototypes-changed"));
       setSelected(null);
     });
   }
@@ -161,25 +153,37 @@ function OwnerLibrary({csrf, onCard}: {csrf: string; onCard: Props["onCard"]}) {
     }}>{[30,60,90].map(n => <option value={n} key={n}>{n} дней</option>)}</select></label>
       <small>Срок отсчитывается с добавления в подборку. Ваши и закреплённые рилсы остаются до ручного удаления.</small></div>}
     {add && <PrototypeForm busy={busy} onSave={fields => save(null, fields)} onCancel={() => setAdd(false)}/>}
-    <div className={styles.filters}><div aria-label="Источник прототипов" className={styles.segments}>{Object.entries(sourceFilters).map(([value,label]) =>
+    <button className={styles.filterToggle} type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(v => !v)}>Фильтры{source !== "all" || activeTag || sort !== "recent" ? " •" : ""}</button>
+    <div className={styles.filters} data-expanded={filtersOpen}><div aria-label="Источник прототипов" className={styles.segments}>{Object.entries(sourceFilters).map(([value,label]) =>
       <button type="button" aria-pressed={source === value} key={value} onClick={() => setSource(value as keyof typeof sourceFilters)}>{label}</button>)}</div>
       <div className={styles.selects}><label>Тег<select aria-label="Тег" value={activeTag} onChange={e => setTag(e.target.value)}><option value="">Все теги</option>{tags.map(t => <option key={t}>{t}</option>)}</select></label>
       <label>Сортировка<select aria-label="Сортировка" value={sort} onChange={e => setSort(e.target.value as keyof typeof sortOptions)}>{Object.entries(sortOptions).map(([v,t]) => <option key={v} value={v}>{t}</option>)}</select></label></div></div>
-    {data?.scout && (source === "all" || source === "scout") && <div className={styles.status}>
+    {data?.scout && (source === "all" || source === "scout") && <div className={styles.status} data-expanded={filtersOpen}>
       <p>Подборка по четвергам и субботам в 10:00 МСК · 3 рилса</p>
       <p>{scoutLabels[data.scout.status]}
         {data.scout.slotAt && data.scout.deliveredCount != null && ` · Выпуск ${date.format(new Date(data.scout.slotAt))}: ${data.scout.deliveredCount} из 3`}
         {data.scout.nextRunAt && ` · Следующая проверка ${moscowTime.format(new Date(data.scout.nextRunAt))} МСК`}</p>
     </div>}
     {error && !detail && <div role="alert" className={styles.error}>{error} <button type="button" onClick={() => void refresh()}>Обновить</button></div>}
-    <div className={styles.rows}>{rows.map(row => <button key={row.id} type="button" className={styles.row} onClick={() => {setError(""); setSelected(row.id);}}>
-      <span className={styles.play}><Play size={17} fill="currentColor" aria-hidden/></span>
-      <span className={styles.rowText}><strong>{row.title}</strong><small>{row.source === "scout" ? "Подборка" : "Мой прототип"} · {row.author ? `@${row.author.replace(/^@/, "")} · ` : ""}{date.format(new Date(row.createdAt))}</small>
-        {metricKeys.some(key => row[key] != null) && <small>{metricKeys.filter(key => row[key] != null)
-          .map(key => `${metrics[key]} · ${count.format(row[key]!)}`).join("  /  ")}{row.metricSource && ` · ${sourceLabels[row.metricSource]}`}</small>}
-        {row.tags.length > 0 && <span className={styles.tags}>{row.tags.map(t => <span key={t}>#{t}</span>)}</span>}</span>
-      {row.pinned && <Bookmark size={16} aria-label="Закреплён" fill="currentColor"/>}
-    </button>)}
+    <div className={styles.rows}>{rows.map(row => {
+      const sourceUrl = embedUrl(row.url);
+      const feedPost = feed.find(post => post.permalink && embedUrl(post.permalink) === sourceUrl && sourceUrl);
+      const driveId = sourceUrl?.match(/^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/preview$/)?.[1];
+      const cover = feedPost?.thumbUrl || (driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w480` : undefined);
+      return <button key={row.id} type="button" className={styles.row} onClick={() => {setError(""); setSelected(row.id);}}>
+        <span className={styles.poster} data-cover={Boolean(cover)}>
+          {cover && <img src={cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e => {e.currentTarget.hidden = true;}}/>}
+          <span className={styles.play}><Play size={16} fill="currentColor" aria-hidden/></span>
+          {row.pinned && <Bookmark className={styles.pin} size={16} aria-label="Закреплён" fill="currentColor"/>}
+          <strong>{row.title}</strong>
+        </span>
+        <span className={styles.rowText}><small>{row.source === "scout" ? "Подборка" : "Мой прототип"} · {row.author ? `@${row.author.replace(/^@/, "")} · ` : ""}{date.format(new Date(row.createdAt))}</small>
+          {metricKeys.some(key => row[key] != null) && <small>{metricKeys.filter(key => row[key] != null)
+            .map(key => `${metrics[key]} · ${count.format(row[key]!)}`).join("  /  ")}{row.metricSource && ` · ${sourceLabels[row.metricSource]}`}</small>}
+          {row.tags.length > 0 && <span className={styles.tags}>{row.tags.map(t => <span key={t}>#{t}</span>)}</span>}
+        </span>
+      </button>;
+    })}
     {!rows.length && <p className={styles.empty}>{!data ? (error ? "Список недоступен" : "Загрузка прототипов…") : all.length ? "По этому фильтру рилсов пока нет." : "Добавьте ссылку на первый рилс. Здесь же появятся рекомендации для клуба."}</p>}</div>
     {detail && <PrototypeDetail key={detail.id} item={detail} csrf={csrf} refresh={refresh} busy={busy} error={error} save={fields => save(detail.id,fields)}
       remove={() => void remove(detail)} produce={reply => void produce(detail,reply)} close={() => {setSelected(null); setError("");}}/>}

@@ -1211,7 +1211,7 @@ export function RazborModal({
             aria-modal="true"
             aria-labelledby="razbor-modal-title"
             className={cn(
-              "fixed inset-3 z-[70] flex flex-col overflow-hidden overscroll-contain rounded-2xl",
+              "fixed inset-0 z-[70] flex flex-col overflow-hidden overscroll-contain md:rounded-2xl",
               "pointer-events-auto border border-[var(--border-glass)] bg-[var(--bg-elevated)]",
               "shadow-[0_24px_80px_rgba(0,0,0,0.55)]",
               "font-[family-name:var(--font-century-gothic)]",
@@ -1260,10 +1260,10 @@ export function RazborModal({
               </button>
             </header>
 
-            <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-2">
+            <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)] max-lg:auto-rows-max lg:grid-cols-2 lg:overflow-hidden lg:pb-0">
               <section
                 data-testid="razbor-agents"
-                className="flex min-h-0 flex-col border-b border-[var(--border-glass)] lg:border-b-0 lg:border-r"
+                className="flex h-[max(58dvh,24rem)] min-h-0 flex-col lg:h-auto border-b border-[var(--border-glass)] lg:border-b-0 lg:border-r"
               >
                 <div className="shrink-0 border-b border-[var(--border-glass)]">
                   {carousel && agents.length <= 1 ? (

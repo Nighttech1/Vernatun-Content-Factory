@@ -295,9 +295,9 @@ def execute(root, job, work, guard, progress):
     if job["type"] in ("drive_asset_archive", "drive_asset_import"):
         progress("drive", 25)
         return archive_asset(root, job, work, guard)
-    if job["type"] == "reel_prototype_chat":
+    if job["type"] in {"reel_prototype_chat", "reel_edit_chat"}:
         from reference_chat import respond
-        return respond(job, work, guard, progress)
+        return respond(job, work, guard, progress, root=root)
     assets = stage_assets(root, job, work, guard)
     previous = previous_jobs(root, job)
     kind = job["type"]

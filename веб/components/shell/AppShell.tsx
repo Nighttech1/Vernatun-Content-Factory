@@ -6,6 +6,7 @@ import { NavPendingOverlay } from "./NavPendingOverlay";
 import { SidebarNavigation } from "./SidebarNavigation";
 import { useSidebarWidth } from "@/lib/shell/sidebar-width";
 import { usePathname } from "next/navigation";
+import studioStyles from "../studio/mobile-studio.module.css";
 import growthStyles from "@/components/marketing/growth-dashboard.module.css";
 
 const SPRING = { type: "spring" as const, damping: 25, stiffness: 300 };
@@ -19,7 +20,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div
-      className={`min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] ${useMobileNav ? growthStyles.marketingShell : ""}`}
+      className={`${isStudio ? studioStyles.shell : ""} min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] ${useMobileNav ? growthStyles.marketingShell : ""}`}
       style={
         {
           "--cf-sidebar-width": `${widthPx}px`,

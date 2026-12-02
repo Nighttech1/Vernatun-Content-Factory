@@ -38,6 +38,7 @@ async function test() {
   }
   try {
     assert.equal((await req("GET","cards")).status,401);
+    assert.equal((await req("GET", base + "/edit-chat")).status, 401);
     assert.equal((await req("GET", "prototypes")).status, 401);
     assert.equal((await ok("GET","session")).configured,true);
     const login = await req("POST","session",{secret:process.env.STUDIO_ADMIN_SECRET});
@@ -60,6 +61,18 @@ async function test() {
     assert.equal(refs.retentionDays, 30);
     const linkedCard = "prototype-" + ref.id;
     await ok("POST", "cards", {id:linkedCard, format:"custom-reels", title:"Наша версия", brief:"Правки владельца"});
+    const editChat = "cards/" + linkedCard + "/edit-chat";
+    assert.deepEqual((await ok("GET", editChat)).turns, []);
+    const message = { message: "Как смонтировать начало?", referenceId: ref.id, requestId: randomUUID(), time: 1.25 };
+    assert.equal((await req("POST", editChat, message, {"X-Growth-CSRF":""})).status, 403);
+    assert.equal((await req("POST", editChat, {...message, assetId:randomUUID()})).status, 422);
+    const [turn] = (await ok("POST", editChat, message)).turns;
+    assert.equal(turn.status, "queued");
+    assert.equal(turn.referenceId, ref.id);
+    assert.equal(turn.time, 1.25);
+    assert.equal((await ok("POST", editChat, message)).turns.length, 1);
+    assert.equal((await req("POST", editChat, {...message,time:4})).status, 409);
+    assert.equal((await ok("GET", "cards/"+linkedCard)).jobs.length, 0);
     const append = (reply:string) => ok("POST", "prototypes/"+ref.id+"/brief", {reply});
     const [first, second] = await Promise.all([append("Хук А"), append("Хук Б")]);
     assert(first.appended && second.appended);

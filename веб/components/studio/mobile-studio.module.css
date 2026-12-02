@@ -1,0 +1,50 @@
+@media (max-width: 1023px) {
+  .shell > aside { display: none; }
+  .shell > div:has(> main) { padding-left: 0 !important; }
+  .shell main { min-width: 0; padding-inline: clamp(12px, 3vw, 28px); }
+  .shell nav[aria-label="Разделы фабрики"] {
+    display: grid;
+    grid-template-columns: repeat(5,minmax(0,1fr));
+    gap: 2px;
+    max-width: 100%;
+    margin-bottom: 20px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border-glass);
+  }
+  .shell nav[aria-label="Разделы фабрики"] a {
+    display: inline-flex;
+    justify-content: center;
+    flex-direction: column;
+    gap: 4px;
+    align-items: center;
+    min-height: 44px;
+    padding: 4px 0;
+    font-size: clamp(10px, 2.8vw, 12px);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+    color: var(--text-muted);
+    border-bottom: 2px solid transparent;
+  }
+  .shell nav[aria-label="Разделы фабрики"] a[aria-current="page"] {
+    border-color: var(--accent-gold);
+    color: var(--accent-gold);
+  }
+}
+@media (max-width: 639px) {
+  .shell :global([data-testid="module-top-nav"]) {
+    justify-content: flex-start;
+    width: 100%;
+  }
+  .shell :global([data-testid="module-top-nav"]) :is(a, button) {
+    flex: 1 1 auto;
+    white-space: normal;
+    text-align: center;
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+  .shell :global([data-testid="studio-module-page"]) > header {
+    padding-block: 4px 14px;
+    border-bottom: 1px solid var(--border-glass);
+  }
+  .shell h1 { overflow-wrap: anywhere; line-height: 1.12; }
+}

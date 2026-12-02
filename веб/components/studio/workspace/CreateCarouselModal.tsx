@@ -526,7 +526,7 @@ export function CreateCarouselModal({
           role="dialog"
           aria-modal="true"
           aria-labelledby="create-carousel-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain p-4 md:p-8"
+          className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain p-0 md:p-8"
           initial={reduceMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={reduceMotion ? undefined : { opacity: 0 }}
@@ -542,8 +542,8 @@ export function CreateCarouselModal({
           />
           <motion.div
             className={cn(
-              "relative z-10 flex h-[min(88vh,52rem)] w-full max-w-5xl flex-col overflow-hidden overscroll-contain",
-              "pointer-events-auto rounded-2xl border border-[var(--border-glass)] bg-[var(--bg-elevated)] shadow-[0_24px_80px_rgba(0,0,0,0.55)]",
+              "relative z-10 flex h-dvh md:h-[min(88dvh,52rem)] w-full max-w-5xl flex-col overflow-hidden overscroll-contain",
+              "pointer-events-auto rounded-none md:rounded-2xl border border-[var(--border-glass)] bg-[var(--bg-elevated)] shadow-[0_24px_80px_rgba(0,0,0,0.55)]",
               "font-[family-name:var(--font-century-gothic)]",
             )}
             initial={reduceMotion ? false : { opacity: 0, y: 16, scale: 0.98 }}
@@ -639,10 +639,10 @@ export function CreateCarouselModal({
               </div>
             </header>
 
-            <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-2">
+            <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)] max-md:auto-rows-max md:grid-cols-2 md:overflow-hidden md:pb-0">
               <section
                 data-testid="create-carousel-chat"
-                className="flex min-h-0 flex-col border-b border-[var(--border-glass)] md:border-b-0 md:border-r"
+                className="flex h-[max(58dvh,24rem)] min-h-0 flex-col md:h-auto border-b border-[var(--border-glass)] md:border-b-0 md:border-r"
               >
                 <div
                   data-testid="create-carousel-ad-header"
@@ -779,7 +779,7 @@ export function CreateCarouselModal({
 
               <section
                 data-testid="create-carousel-preview"
-                className="relative flex min-h-0 flex-col items-center overflow-y-auto overscroll-contain bg-[linear-gradient(160deg,#0e1116_0%,#080a0d_100%)] p-4"
+                className="relative flex min-h-72 md:min-h-0 flex-col items-center md:overflow-y-auto overscroll-contain bg-[linear-gradient(160deg,#0e1116_0%,#080a0d_100%)] p-4"
                 onWheel={stopModalWheel}
               >
                 <div

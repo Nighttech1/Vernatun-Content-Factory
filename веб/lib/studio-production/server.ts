@@ -197,6 +197,17 @@ async function dispatch(req: Request, p: string[]) {
     if (method === "GET") return json(await store("card", { cardId }));
     if (method === "PATCH") return json(await store("update", { cardId, fields: await body(req, card.partial()) }));
   }
+  if (p[2] === "edit-chat" && p.length === 3) {
+    if (method === "GET") return json(await store("readEditChat", { cardId }));
+    if (method === "POST") {
+      const turn = await body(req, z.object({
+        requestId: z.string().uuid(), message: z.string().trim().min(1).max(4000),
+        assetId: z.string().uuid().optional(), referenceId: z.string().uuid().optional(),
+        time: z.number().finite().nonnegative().optional(),
+      }).strict().refine(value => !(value.assetId && value.referenceId)));
+      return json(await store("sendEditChat", { cardId, ...turn }));
+    }
+  }
   if (p[2] === "uploads" && p.length === 3 && method === "POST") return json(await store("upload", { cardId, ...await body(req, upload) }));
   if (p[2] === "drive-assets" && p.length === 3 && method === "POST") {
     const {url, ...input} = await body(req, driveInput);

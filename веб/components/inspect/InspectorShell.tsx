@@ -32,7 +32,7 @@ export function InspectorShell({ draftId }: InspectorShellProps) {
       <InspectBreadcrumb />
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12 lg:gap-6">
-        <section className="flex flex-col gap-3 lg:col-span-7">
+        <section className="flex min-w-0 flex-col gap-3 lg:col-span-7">
           <MediaDeck />
         </section>
 
