@@ -106,7 +106,12 @@ try {
   tls = await startWorkspaceFixture();
   await acceptReelLibrary({browser, origin, storage:publicStorage, publicDevelopment:true});
   report.checks.passwordlessStudioEditing = true;
-  Object.assign(report.checks, await acceptMobileStudio({browser, origin, original}));
+  // Headless Chromium distributions vary in their H.264 decoder support.
+  // VP9 lets every runner exercise the native media controls with a real video.
+  const preview = path.join(root, "монтажный-исходник.webm");
+  execFileSync("ffmpeg", ["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=160x284:rate=20",
+    "-t", "2", "-threads", "1", "-c:v", "libvpx-vp9", preview], {timeout: 30_000});
+  Object.assign(report.checks, await acceptMobileStudio({browser, origin, original: preview}));
   assert(Object.values(report.checks).every(Boolean));
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 } finally {
