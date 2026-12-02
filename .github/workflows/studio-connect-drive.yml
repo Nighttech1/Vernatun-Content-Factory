@@ -1,5 +1,9 @@
 name: Connect Studio Google Drive
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/ops/studio-drive-enrollment.json]
 permissions:
   contents: read
   actions: read
@@ -37,7 +41,10 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          [[ -n "$ACCESS" && -n "$MEDIA" ]] || { echo 'Set STUDIO_DRIVE_AUTH and STUDIO_DRIVE_MEDIA_FOLDER_ID'; exit 1; }
+          missing=()
+          [[ -n "$ACCESS" ]] || missing+=(STUDIO_DRIVE_AUTH)
+          [[ -n "$MEDIA" ]] || missing+=(STUDIO_DRIVE_MEDIA_FOLDER_ID)
+          if (( ${#missing[@]} )); then echo "Required Actions settings missing: ${missing[*]}"; exit 1; fi
           [[ "$VPS_USER" =~ ^[A-Za-z0-9_-]+$ && "$PORT" =~ ^[0-9]+$ ]]
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
