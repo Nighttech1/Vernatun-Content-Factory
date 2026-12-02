@@ -81,6 +81,25 @@ class ReferenceChatTests(unittest.TestCase):
         with self.assertRaises(store.Problem):
             store.run(self.query)
 
+    def test_commons_search_accepts_verified_ogg_without_tracking_parameters(self):
+        import io
+        from insert_material import commons_clips, make_insert
+        video = {"url":"https://upload.wikimedia.org/wikipedia/commons/8/8b/Cat.ogv?utm_content=original",
+                 "mime":"application/ogg","size":2000,"extmetadata":{"LicenseShortName":{"value":"Public domain"}}}
+        pages = [{"pageid":1,"title":"File:Cat.ogv","imageinfo":[video]},
+                 {"pageid":2,"title":"File:Audio.oga","imageinfo":[{**video,"url":video["url"].replace(".ogv",".oga")}]},
+                 {"pageid":3,"imageinfo":[{**video,"url":video["url"].replace("upload.wikimedia.org","elsewhere.invalid")}]},
+                 {"pageid":4,"imageinfo":[{**video,"extmetadata":{}}]}]
+        with patch("insert_material.fetch",return_value=io.BytesIO(json.dumps({"query":{"pages":pages}}).encode())):
+            clip, = commons_clips("cat",lambda:None)
+        self.assertEqual((clip["url"],clip["sourceUrl"]),
+                         (video["url"].split("?")[0],"https://commons.wikimedia.org/?curid=1"))
+        with patch("insert_material.commons_clips",return_value=[]):
+            info,note = make_insert(self.work,{"mode":"find","title":"Кот","query":"cat","captions":[]},lambda:None)
+        self.assertIsNone(info)
+        self.assertIn("не удалось",note)
+        self.assertFalse((self.work/"output/insert.mp4").exists())
+
     def test_original_chat_insert_plays_stages_and_archives(self):
         from production import hydrate_asset
         from runtime import sha256
