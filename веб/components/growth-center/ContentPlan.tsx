@@ -18,12 +18,11 @@ export function ContentPlan({ content, initialStage, productionModules }: { cont
   const workspace = useGrowthWorkspace();
   const { view, loading, busy, error } = workspace;
   const [stage, setStage] = useState<StageFilter>(initialStage);
-  const [mode, setMode] = useState<"plan" | "fact">("plan");
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const activeIds = new Set(view?.activeCardIds);
   const cards = view ? getStageCards(view, stage === "all" ? undefined : stage).filter(
-    card => activeIds.has(card.id) && (mode === "plan" || card.publication !== null),
+    card => activeIds.has(card.id),
   ) : [];
   const units = view?.editorial?.plan.units ?? [];
   const editorialById = Object.fromEntries(units.map(unit => [unit.id, unit]));
@@ -69,15 +68,11 @@ export function ContentPlan({ content, initialStage, productionModules }: { cont
               {WORKSPACE_STAGE_IDS.map(id => <option key={id} value={id}>{funnelLabels[id]}</option>)}
             </select>
           </label>
-          <div className={styles.mode} role="group" aria-label="План или факт контента">
-            <button type="button" data-testid="growth-mode-plan" aria-pressed={mode === "plan"} onClick={() => setMode("plan")}>План</button>
-            <button type="button" data-testid="growth-mode-fact" aria-pressed={mode === "fact"} onClick={() => setMode("fact")}>Факт</button>
-          </div>
         </div>
       </div>
       {view && <>
-        {cards.length === 0 && <p className={styles.muted} data-testid={mode === "fact" ? "growth-fact-empty" : "growth-catalog-empty"}>
-          {mode === "fact" ? "Подтверждённых публикаций пока нет." : view.catalogStatus?.state === "conflict" ? "Каталог требует проверки." : "Утверждённых материалов пока нет."}
+        {cards.length === 0 && <p className={styles.muted} data-testid="growth-catalog-empty">
+          {view.catalogStatus?.state === "conflict" ? "Каталог требует проверки." : "Карточек для выбранных этапов пока нет."}
         </p>}
         <WorkspaceBoard cards={cards} planById={planById} stageId={stage} canWrite={view.capabilities.writeEnabled}
           busy={busy} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }} onMove={move} />

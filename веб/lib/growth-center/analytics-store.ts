@@ -14,7 +14,17 @@ const card = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/);
 const at = z.string().datetime({ offset: true }).transform(value => new Date(value).toISOString());
 const common = { id, at };
 const person = { ...common, personId: id, contentId: card.optional() };
+const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER / 2);
+const metrics = z.object({
+  views: count.optional(), likes: count.optional(), shares: count.optional(), saves: count.optional(),
+  comments: count.optional(), watchSeconds: count.optional(), watchedViews: count.optional(),
+}).strict().refine(value => Object.keys(value).length > 0 &&
+  (value.watchSeconds === undefined) === (value.watchedViews === undefined) &&
+  !(value.watchedViews === 0 && value.watchSeconds), "invalid_media_metrics");
+const periodKey = { period: z.enum(["week", "month"]), key: z.string().max(10) };
 const input = z.discriminatedUnion("kind", [
+  z.object({ ...common, ...periodKey, kind: z.literal("mediaPeriod"), contentId: card, metrics }).strict(),
+  z.object({ ...common, kind: z.literal("mediaSnapshot"), contentId: card, observedFormat: z.enum(["custom-reels","carousel-engine"]).optional(), publishedDay: z.string().regex(/^20\d{2}-\d\d-\d\d$/).optional(), metrics }).strict(),
   z.object({ ...person, kind: z.literal("visit") }).strict(),
   z.object({ ...person, kind: z.literal("inquiry") }).strict(),
   z.object({ ...person, kind: z.literal("referral"), contentId: card }).strict(),
@@ -23,10 +33,11 @@ const input = z.discriminatedUnion("kind", [
   z.object({ ...common, kind: z.literal("reach"), period: z.enum(["week", "month"]), key: z.string().max(10), value: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER / 2) }).strict(),
 ]);
 const permitted: Record<AnalyticsSource, readonly string[]> = {
-  site: ["visit", "inquiry"], bot: ["registration", "attendance"], instagram: ["inquiry", "reach", "referral"],
+  site: ["visit", "inquiry"], bot: ["registration", "attendance"], instagram: ["inquiry", "reach", "referral", "mediaPeriod", "mediaSnapshot"],
+  youtube: ["mediaPeriod","mediaSnapshot"], telegram: ["mediaPeriod","mediaSnapshot"],
 };
-const SOURCE_KEYS = { site: "GROWTH_SITE_EVENT_SECRET", instagram: "GROWTH_INSTAGRAM_EVENT_SECRET", bot: "GROWTH_BOT_EVENT_SECRET" } as const;
-export const batchEnvelope = z.object({ source: z.enum(["site", "instagram", "bot"]), events: z.array(z.unknown()).min(1).max(100) }).strict();
+const SOURCE_KEYS = { site: "GROWTH_SITE_EVENT_SECRET", instagram: "GROWTH_INSTAGRAM_EVENT_SECRET", bot: "GROWTH_BOT_EVENT_SECRET", youtube: "GROWTH_YOUTUBE_EVENT_SECRET", telegram: "GROWTH_TELEGRAM_EVENT_SECRET" } as const;
+export const batchEnvelope = z.object({ source: z.enum(["site", "instagram", "bot", "youtube", "telegram"]), events: z.array(z.unknown()).min(1).max(100) }).strict();
 
 export function authorizedEventSource(header: string | null, env: Record<string, string | undefined> = process.env): AnalyticsSource {
   const credential = header?.match(/^Bearer ([^\s]{32,1024})$/i)?.[1];
@@ -68,7 +79,14 @@ export async function recordAnalyticsEvents(source: AnalyticsSource, events: rea
     const localDay = new Date(+date + 3 * 3600000).toISOString().slice(0, 10);
     if (!isAnalyticsMonth(localDay.slice(0, 7)) || +date > +now + 300000 || !permitted[source].includes(event.kind))
       throw new AnalyticsError("invalid_source_event", 422);
-    if (event.kind === "reach") {
+    if (event.kind === "mediaSnapshot" && event.observedFormat && source !== "instagram")
+      throw new AnalyticsError("invalid_source_event", 422);
+    if (event.kind === "mediaSnapshot" && event.publishedDay) {
+      const publication = new Date(event.publishedDay + "T12:00Z");
+      if (!Number.isFinite(+publication) || publication.toISOString().slice(0,10) !== event.publishedDay || event.publishedDay > localDay)
+        throw new AnalyticsError("invalid_publication_date", 422);
+    }
+    if (event.kind === "reach" || event.kind === "mediaPeriod") {
       const start = new Date((event.period === "week" ? event.key : event.key + "-01") + "T12:00:00Z");
       const validKey = event.period === "month" ? isAnalyticsMonth(event.key)
         : /^20\d{2}-\d\d-\d\d$/.test(event.key) && Number.isFinite(+start) && start.toISOString().slice(0, 10) === event.key && start.getUTCDay() === 1;
@@ -91,9 +109,9 @@ export async function recordAnalyticsEvents(source: AnalyticsSource, events: rea
 const recentReports = new Map<string, { expires: number; response: Promise<GrowthAnalytics> }>();
 let activeReports = 0;
 
-export function analyticsReport(month: string, directory?: string, module = "all", formats: Record<string, string> = {}) {
+export function analyticsReport(month: string, directory?: string, module = "all", formats: Record<string, string> = {}, aliases: Record<string,string> = {}) {
   if (!isAnalyticsMonth(month)) throw new AnalyticsError("invalid_month");
-  const query = { op: "read", month, module, formats };
+  const query = { op: "read", month, module: module === "custom-clips-to-reels" ? "custom-reels" : module, formats, aliases };
   if (directory) return storage<GrowthAnalytics>(query, directory);
   const key = month + "/" + module;
   const now = Date.now();

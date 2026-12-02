@@ -10,7 +10,8 @@ import sys
 from pathlib import Path
 
 STAGES = ("awareness", "desire", "registration", "attendance", "return", "membership")
-SOURCES = ("site", "instagram", "bot")
+SOURCES = ("site", "instagram", "bot", "youtube", "telegram")
+METRIC_FIELDS = ("views", "likes", "shares", "saves", "comments", "watchSeconds", "watchedViews")
 
 
 def initialize(db):
@@ -22,6 +23,15 @@ def initialize(db):
         ordinal INTEGER, period TEXT, period_key TEXT, value INTEGER,
         PRIMARY KEY(source,event_id)
     )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS media_observations (
+        source TEXT NOT NULL, event_id TEXT NOT NULL, name TEXT NOT NULL, value INTEGER NOT NULL,
+        card TEXT NOT NULL, at TEXT NOT NULL, month TEXT NOT NULL, week TEXT NOT NULL,
+        grain TEXT, bucket TEXT, published_day TEXT,
+        PRIMARY KEY(source,event_id,name)
+    )""")
+    db.execute("CREATE TABLE IF NOT EXISTS observed_formats (card TEXT PRIMARY KEY, format TEXT NOT NULL)")
+    db.execute("CREATE INDEX IF NOT EXISTS media_history ON media_observations(card,source,name,at) WHERE grain IS NULL")
+    db.execute("CREATE INDEX IF NOT EXISTS media_period ON media_observations(grain,bucket)")
     db.execute("CREATE TABLE IF NOT EXISTS private_key (id INTEGER PRIMARY KEY CHECK(id=1), salt BLOB NOT NULL)")
     db.execute("INSERT OR IGNORE INTO private_key (id,salt) VALUES (1,randomblob(32))")
     db.commit()
@@ -48,6 +58,13 @@ def ingest(db, request):
         changed = db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
                              "ON CONFLICT(source,event_id) DO NOTHING", params)
         if changed.rowcount:
+            if event["kind"] in ("mediaPeriod", "mediaSnapshot"):
+                if event.get("observedFormat"):
+                    db.execute("INSERT OR IGNORE INTO observed_formats VALUES(?,?)", (event["contentId"], event["observedFormat"]))
+                db.executemany("INSERT INTO media_observations VALUES(?,?,?,?,?,?,?,?,?,?,?)", (
+                    (request["source"], params[1], name, value, event["contentId"], event["at"],
+                     event["month"], event["week"], event.get("period"), event.get("key"), event.get("publishedDay"))
+                    for name, value in event["metrics"].items()))
             inserted += 1
             continue
         digest = db.execute("SELECT digest FROM events WHERE source=? AND event_id=?", params[:2]).fetchone()[0]
@@ -159,15 +176,82 @@ def scoped_periods(db, grain, keys, module):
     return list(rows.values())
 
 
-def report(db, month, module, formats):
-    db.execute("CREATE TEMP TABLE card_formats(card TEXT PRIMARY KEY, format TEXT NOT NULL)")
-    db.executemany("INSERT INTO card_formats VALUES(?,?)", formats.items())
+def media_periods(db, grain, rows, module, impact_month=None):
+    """Native period totals supersede sampled counter changes for the same publication."""
+    column = {"month": "month", "week": "week"}[grain]
+    first, last = rows[0]["key"], rows[-1]["key"]
+    values = {}
+    # Native platform data is routed only to a matching channel. A mislabelled link,
+    # a competitor or an unmapped publication must never inflate a module's funnel.
+    eligible = """JOIN card_formats f USING(card) WHERE (? = 'all' OR f.format = ?) AND (
+       (source='youtube' AND f.format IN ('youtube','youtube-shorts'))
+       OR (source='telegram' AND f.format='tg-articles')
+       OR (source='instagram' AND f.format IN ('custom-reels','carousel-engine','aesthetic-graphics',
+           'cartoon-reels','heygen-reels','custom-info-video')))"""
+    params = (module, module)
+    # The first lifetime count establishes a baseline. If publication and measurement
+    # are in the same bucket, its starting count is known (zero). Subsequent counter
+    # differences belong to the bucket where they were first observed.
+    query = f"""WITH history AS (
+       SELECT f.owner AS card, name, {column} bucket, value, published_day,
+         LAG(value) OVER (PARTITION BY f.owner,source,name ORDER BY at,event_id) baseline
+       FROM media_observations {eligible} AND grain IS NULL AND {column}<=?
+    ) SELECT bucket,card,name,SUM(CASE WHEN baseline IS NOT NULL THEN value-baseline
+             WHEN published_day >= """ + (
+                 "bucket || '-01'" if grain == "month" else "bucket"
+             ) + """ THEN value END)
+       FROM history WHERE bucket BETWEEN ? AND ? GROUP BY bucket,card,name"""
+    for bucket, card, name, value in db.execute(query, (*params, last, first, last)):
+        if value is not None:
+            values[bucket, card, name] = max(value, 0)
+    query = f"""WITH ranked AS (
+      SELECT bucket,f.owner AS card,name,value,ROW_NUMBER() OVER (
+        PARTITION BY bucket,f.owner,name ORDER BY at DESC,event_id DESC
+      ) AS n FROM media_observations {eligible} AND grain=? AND bucket BETWEEN ? AND ?
+    ) SELECT bucket,card,name,value FROM ranked WHERE n=1"""
+    for bucket, card, name, value in db.execute(query, (*params, grain, first, last)):
+        values[bucket, card, name] = value
+
+    # A website visit carries a page-view event id. Retries have already been removed.
+    # A linked visit to an Instagram post is a referral, not a play of that post.
+    if module in ("all", "site-articles"):
+        for bucket, card, count in db.execute(f"""SELECT {column},card,COUNT(*) FROM events
+            JOIN card_formats USING(card) WHERE source='site' AND kind='visit' AND format='site-articles'
+            AND {column} BETWEEN ? AND ? GROUP BY {column},card""", (first,last)):
+            values[bucket, card, "views"] = count
+
+    def present(totals):
+        result = {field: totals.get(field) for field in METRIC_FIELDS[:5]}
+        watched = totals.get("watchedViews")
+        result["averageWatchSeconds"] = round(totals["watchSeconds"] / watched, 2) if watched else None
+        return result
+
+    totals_by_period = {}
+    impact = {}
+    for (bucket, card, name), value in values.items():
+        acc = totals_by_period.setdefault(bucket, {})
+        acc[name] = acc.get(name, 0) + value
+        if bucket == impact_month:
+            impact.setdefault(card, {})[name] = value
+    for row in rows:
+        row["metrics"] = present(totals_by_period.get(row["key"], {}))
+    return {card: present(totals) for card, totals in impact.items()}
+
+
+def report(db, month, module, formats, aliases):
+    db.execute("CREATE TEMP TABLE card_formats(card TEXT PRIMARY KEY, format TEXT NOT NULL, owner TEXT NOT NULL)")
+    db.executemany("INSERT INTO card_formats VALUES(?,?,?)", (
+        (card, "custom-reels" if fmt == "custom-clips-to-reels" else fmt, aliases.get(card, card))
+        for card, fmt in formats.items() if fmt not in ("posters", "word-cards")))
+    db.execute("INSERT OR IGNORE INTO card_formats SELECT card,format,card FROM observed_formats")
     if module == "all":
         months = periods(db, "month", months_ending_at(month))
         weeks = periods(db, "week", list(weeks_intersecting(month)))
     else:
         months = scoped_periods(db, "month", months_ending_at(month), module)
         weeks = scoped_periods(db, "week", list(weeks_intersecting(month)), module)
+    media_periods(db, "week", weeks, module)
+    impact_metrics = media_periods(db, "month", months, module, month)
     comparison = {}
     monthly = format_stages("month")
     for fmt, stage, count in db.execute(monthly + """
@@ -183,7 +267,7 @@ def report(db, month, module, formats):
     sources = dict.fromkeys(SOURCES)
     for source, received in db.execute("SELECT source,MAX(received) FROM events GROUP BY source"):
         sources[source] = received
-    return {"module": module, "comparison": comparison, "month": month, "counts": months[-1]["counts"], "reach": months[-1]["reach"],
+    return {"module": module, "metrics": months[-1]["metrics"], "impactMetrics": impact_metrics, "comparison": comparison, "month": month, "counts": months[-1]["counts"], "reach": months[-1]["reach"],
             "months": months, "weeks": weeks, "impact": impact, "sources": sources,
             "updatedAt": max((value for value in sources.values() if value), default=None)}
 
@@ -200,7 +284,7 @@ def main():
             result = ingest(db, request)
         else:
             db.execute("BEGIN")
-            result = report(db, request["month"], request.get("module", "all"), request.get("formats", {}))
+            result = report(db, request["month"], request.get("module", "all"), request.get("formats", {}), request.get("aliases", {}))
     return result
 
 

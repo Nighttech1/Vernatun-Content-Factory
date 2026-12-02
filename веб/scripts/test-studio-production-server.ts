@@ -46,6 +46,18 @@ async function test() {
     cookie = login.headers.get("Set-Cookie")!.split(";")[0];
     csrf = (await login.json()).csrfToken;
     assert(cookie.startsWith("studio_production_session="));
+    const {formats}: {formats: {id: string; stages: {id: string}[]}[]} = await ok("GET","catalog");
+    const shorts = formats.find(f => f.id === "youtube-shorts");
+    assert.ok(shorts?.stages.some(stage => stage.id === "reel_render"));
+    for (const retired of ["posters","word-cards"]) {
+      assert.ok(!formats.some(f => f.id === retired));
+      assert.equal((await req("POST","cards",{title:"Архив",format:retired})).status,422);
+    }
+    const short = await ok("POST","cards",{title:"Вертикальное видео",format:"youtube-shorts"});
+    assert.equal(short.format, "youtube-shorts");
+    assert.deepEqual((await ok("GET","cards/" + short.id + "/edit-chat")).turns, []);
+    assert.equal((await ok("GET","cards/" + short.id + "/shoot-plan")).revision, 0);
+    assert.deepEqual((await ok("GET","cards?format=youtube-shorts")).cards.map((row: {id: string}) => row.id), [short.id]);
     const linked = {url:"https://instagram.com/reel/fixture_123/?igsh=private", tags:["Хук"]};
     assert.equal((await req("POST", "prototypes", linked, {"X-Growth-CSRF":""})).status, 403);
     assert.equal((await req("POST", "prototypes", {...linked, source:"scout"})).status, 422);

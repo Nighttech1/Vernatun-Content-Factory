@@ -50,13 +50,20 @@ def encoded(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+REEL_EDITOR_FORMATS = {"custom-reels", "youtube-shorts"}
+
+
 def catalog():
     with (REPO / "shared/studio-production/catalog.json").open() as file:
-        return json.load(file)
+        data = json.load(file)
+    indexed = {entry["id"]: entry for entry in data["formats"]}
+    data["formats"] = [{**indexed[entry["workflow"]], **entry} if "workflow" in entry else entry for entry in data["formats"]]
+    return data
 
 
-def format_spec(value):
-    for entry in catalog()["formats"]:
+def format_spec(value, *, historical=False):
+    data = catalog()
+    for entry in data["formats"] + (data.get("archivedFormats", []) if historical else []):
         if value == entry["id"] or value in entry.get("moduleIds", []):
             return entry
     raise Problem("invalid_format", 422)
@@ -401,7 +408,7 @@ def jobs_for(db, card):
 
 
 def stage_spec(c, type):
-    f = format_spec(c["format"])
+    f = format_spec(c["format"], historical=True)
     entry = next((s for s in f["stages"] if s["id"] == type), None)
     require(entry, "invalid_job_type", 422)
     return entry
@@ -476,7 +483,7 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None):
                         and (not base_job or v["id"] == base_job)]
             require(versions, "job_not_ready",409)
             ctx["revisionBase"] = versions[-1]["id"]
-        if c["format"] == "custom-reels" and kind.startswith("reel_"):
+        if c["format"] in REEL_EDITOR_FORMATS and kind.startswith("reel_"):
             ctx["shootingPlan"] = get_shoot_plan(db,c["id"])
         payload = {"assetIds": [a["id"] for a in assets], "context": ctx}
     if kind == "reel_delivery":
@@ -771,13 +778,13 @@ def pump(db, card_id=None):
 
 
 def full_job(db, c, notes):
-    spec = format_spec(c["format"])
+    spec = format_spec(c["format"], historical=True)
     steps = list(spec["fullStages"])
     require(spec["fullMode"] and steps)
     rows = jobs_for(db, c["id"])
     require(len(rows) < 500, "limit_reached", 409)
     require(all(status(j)["status"] in TERMINAL for j in rows), "job_already_active", 409)
-    if c["format"] == "custom-reels":
+    if c["format"] in REEL_EDITOR_FORMATS:
         refs = db.execute("SELECT 1 FROM assets WHERE card=? AND digest IS NOT NULL AND json_extract(info,'$.role')='reference'",(c["id"],)).fetchone()
         if refs or json.loads(c["links"]):
             steps.insert(0, "reel_reference_analysis")
@@ -862,7 +869,7 @@ def command(db, c, p):
 
 
 def linked_prototype(db, c):
-    if c["format"] != "custom-reels":
+    if c["format"] not in REEL_EDITOR_FORMATS:
         return None
     saved = db.execute("SELECT ref AS id,title,url FROM reel_draft_sources WHERE card=?", (c["id"],)).fetchone()
     exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reel_prototypes'").fetchone()
@@ -896,7 +903,7 @@ def card_view(db,c):
                 j.update(driveVideo=master["driveVideo"],coverUrl=master.get("coverUrl"))
             elif master and master.get("playbackUrl"):
                 j.update(playbackUrl=master["playbackUrl"],downloadUrl=master["downloadUrl"])
-    if c["format"] == "custom-reels":
+    if c["format"] in REEL_EDITOR_FORMATS:
         approved_masters = {review_data(j).get("renderJobId") for j in jobs if j["type"] == "reel_art_review" and j["approved"]}
         for j in jobs:
             if j["type"] in {"reel_render","reel_revision","reel_art_review"} and j["id"] not in approved_masters and review_data(j).get("renderJobId") not in approved_masters:
@@ -963,7 +970,7 @@ def chat_history(history):
 
 
 def dictation(db, c, p):
-    require(c["format"] == "custom-reels","not_found",404)
+    require(c["format"] in REEL_EDITOR_FORMATS,"not_found",404)
     jid, card = p["id"], c["id"]
     previous = db.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
     if p["op"] == "sendDictation":
@@ -1094,7 +1101,7 @@ def plan_markdown(title, plan):
 
 
 def shoot_plan(db, c, p):
-    require(c["format"] == "custom-reels","not_found",404)
+    require(c["format"] in REEL_EDITOR_FORMATS,"not_found",404)
     current = get_shoot_plan(db,c["id"],p.get("generated",False))
     if p["op"] == "readShootPlanMarkdown":
         return {"markdown":plan_markdown(c["title"],current)}
@@ -1119,7 +1126,7 @@ def shoot_plan(db, c, p):
 
 
 def edit_chat(db, c, p):
-    require(c["format"] == "custom-reels", "not_found", 404)
+    require(c["format"] in REEL_EDITOR_FORMATS, "not_found", 404)
     linked = linked_prototype(db, c)
     def turns():
         ref_card = "ref-" + linked["id"] if linked and c["id"] == "prototype-" + linked["id"] else None
@@ -1377,13 +1384,13 @@ def run(p):
             job = status(row_by_id(db,"jobs",c["id"],id))
             art = next((a for a in job.get("artifacts",[]) if a["name"] == p["name"]),None)
             require(art and not art.get("driveVideo") and job["status"] == "succeeded","not_found",404)
-            if p.get("download") and c["format"] == "custom-reels" and p["name"] == "master.mp4":
+            if p.get("download") and c["format"] in REEL_EDITOR_FORMATS and p["name"] == "master.mp4":
                 reviews = [status(r) for r in jobs_for(db,c["id"]) if r["approved"] and r["type"] == "reel_art_review"]
                 require(any(review_data(r).get("renderJobId") == id and review_data(r).get("masterSha256") == review_data(job).get("masterSha256") for r in reviews),
                         "master_not_approved",403)
             return {"relative":str(Path("jobs")/id/"output"/art["name"]), "name":art["name"],"mime":art["mimeType"]}
         db.execute("BEGIN IMMEDIATE")
-        if op in {"readShootPlan","readShootPlanMarkdown","saveShootPlan","checkShot","readEditChat","sendEditChat","job","action"} and c["format"] == "custom-reels":
+        if op in {"readShootPlan","readShootPlanMarkdown","saveShootPlan","checkShot","readEditChat","sendEditChat","job","action"} and c["format"] in REEL_EDITOR_FORMATS:
             sync_chat_plans(db,c["id"])
         if op in {"readShootPlan","readShootPlanMarkdown","saveShootPlan","checkShot"}:
             result = shoot_plan(db,c,p)
@@ -1401,7 +1408,7 @@ def run(p):
             if "tags" in fields:
                 from studio_prototypes import clean_tags, ensure_tag_catalog, catalog_tags
                 tags = clean_tags(fields["tags"])
-                require(c["format"] == "custom-reels" and tags is not None, "invalid_parameters", 422)
+                require(c["format"] in REEL_EDITOR_FORMATS and tags is not None, "invalid_parameters", 422)
                 ensure_tag_catalog(db)
                 db.execute("INSERT OR REPLACE INTO reel_card_tags(card,tags) VALUES(?,?)",
                            (c["id"], encoded(catalog_tags(db,tags))))

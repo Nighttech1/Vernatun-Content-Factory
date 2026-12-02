@@ -19,6 +19,17 @@ async function main() {
   assert.deepEqual(requests, [undefined, "page2"]);
   assert.deepEqual(Object.keys(records), ["Real-ID"]);
   assert.deepEqual(records["Real-ID"], { likes: 0, views: 88, saves: 1, reposts: null, measuredAt: stamp });
+  const feed = await collectMediaResults(new Set(["Tracked"]), async cursor => cursor
+    ? {data:[{permalink:"https://instagram.com/p/Tracked/", like_count:3}]}
+    : {data:[
+        {permalink:"https://instagram.com/reel/Autofound/", media_type:"VIDEO", media_product_type:"REELS",timestamp:"2026-11-29T21:01:00Z"},
+        {permalink:"https://instagram.com/p/Album/", media_type:"CAROUSEL_ALBUM"},
+        {permalink:"https://instagram.com/p/Unclassified/", media_type:"IMAGE"}],
+        paging:{next:"present",cursors:{after:"next"}}},stamp,undefined,true);
+  assert.deepEqual(Object.keys(feed),["Autofound","Album","Tracked"]);
+  assert.equal(feed.Autofound.publishedDay,"2026-11-30");
+  assert.equal(feed.Autofound.observedFormat,"custom-reels");
+  assert.equal(feed.Album.observedFormat,"carousel-engine");
   await assert.rejects(() => collectMediaResults(new Set(["missing"]), async () => ({ data: [], paging: { next: "same", cursors: {after:"cycle"} } }), stamp));
   for (const host of ["graph.instagram.com", "graph.facebook.com"] as const) {
     const calls: string[] = [];
@@ -26,7 +37,7 @@ async function main() {
       const url = new URL(String(input));
       assert.equal(url.host, host);
       if (url.pathname.endsWith("/media")) {
-        assert.equal(url.searchParams.get("fields"), "id,permalink,like_count");
+        assert.equal(url.searchParams.get("fields"), "id,permalink,like_count,media_type,media_product_type,timestamp");
         return Response.json({ data: [{ id: "43", permalink: "https://instagram.com/p/Photo/", like_count: 12 },
           { id: "44", permalink: "https://instagram.com/p/Album/", like_count: 17 }] });
       }

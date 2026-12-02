@@ -1,11 +1,14 @@
 import type { Counts } from "./workspace-model";
 
-export type AnalyticsSource = "site" | "instagram" | "bot";
+export type AnalyticsSource = "site" | "instagram" | "bot" | "telegram" | "youtube";
 export type ReachBreakdown = { site: number | null; instagram: number | null };
-export type AnalyticsPeriod = { key: string; counts: Counts; reach: ReachBreakdown };
+export type MediaFunnelMetrics = Record<"views" | "likes" | "shares" | "saves" | "comments" | "averageWatchSeconds", number | null>;
+export type AnalyticsPeriod = { key: string; metrics?: MediaFunnelMetrics; counts: Counts; reach: ReachBreakdown };
 
 export type GrowthAnalytics = {
   module?: string;
+  metrics?: MediaFunnelMetrics;
+  impactMetrics?: Record<string, MediaFunnelMetrics>;
   comparison?: Record<string, Counts>;
   month: string;
   counts: Counts;
@@ -13,7 +16,7 @@ export type GrowthAnalytics = {
   months: AnalyticsPeriod[];
   weeks: AnalyticsPeriod[];
   impact: Record<string, Counts>;
-  sources: Record<AnalyticsSource, string | null>;
+  sources: Record<"site" | "instagram" | "bot", string | null> & Partial<Record<"telegram" | "youtube", string | null>>;
   updatedAt: string | null;
 };
 export type AnalyticsResponse = GrowthAnalytics;

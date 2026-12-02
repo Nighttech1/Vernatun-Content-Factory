@@ -68,12 +68,20 @@ export function manifestToStudioModule(
 export const STUDIO_MODULES: StudioModule[] =
   listManifests().map(manifestToStudioModule);
 
+export function isArchivedModule(id: string) {
+  return id === "posters" || id === "word-cards";
+}
+
+export function usesReelEditor(id: string) {
+  return id === "custom-reels" || id === "youtube-shorts";
+}
+
 /** Merge core + custom without duplicating ids (core wins on collision). */
 export function mergeStudioModules(
   custom: StudioModule[],
 ): StudioModule[] {
   const coreIds = new Set(STUDIO_MODULES.map((m) => m.id));
-  const extras = custom.filter((m) => !coreIds.has(m.id));
+  const extras = custom.filter((m) => !coreIds.has(m.id) && !isArchivedModule(m.id));
   return [...STUDIO_MODULES, ...extras];
 }
 

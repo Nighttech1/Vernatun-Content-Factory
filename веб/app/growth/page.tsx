@@ -1,3 +1,4 @@
+import { analyticsModuleId } from "@/components/growth-center/funnel-display";
 import { GrowthCenter } from "@/components/growth-center/GrowthCenter";
 import { getGrowthCenterData } from "@/lib/growth-center/server";
 import { currentAnalyticsMonth, isAnalyticsMonth } from "@/lib/growth-center/analytics-model";
@@ -12,5 +13,5 @@ export default async function GrowthPage({searchParams}: {searchParams:Promise<{
   const today = currentAnalyticsMonth();
   const month = typeof params.month === "string" && isAnalyticsMonth(params.month) && params.month <= today ? params.month : today;
   return <GrowthCenter dataset={getGrowthCenterData()} productionModules={catalog.map(formatTile)}
-    initialModule={selected?.id || "all"} initialMonth={month}/>;
+    initialModule={analyticsModuleId(selected?.id)} initialMonth={month}/>;
 }

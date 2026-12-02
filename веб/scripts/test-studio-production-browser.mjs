@@ -99,8 +99,10 @@ try {
   const publicStorage = path.join(root, "public-production");
   const publicPort = await freePort();
   const eventSecret = randomBytes(40).toString("hex");
+  const mediaSecret = randomBytes(40).toString("hex");
   const publicUpstream = await startServer(runtime, {
     ...env, PORT: String(publicPort), STUDIO_PRODUCTION_ROOT: publicStorage, GROWTH_SITE_EVENT_SECRET:eventSecret,
+    GROWTH_INSTAGRAM_EVENT_SECRET:mediaSecret,
     GROWTH_WORKSPACE_DATA_DIR: path.join(root, "public-auth"), VERNATUN_PUBLIC_DEVELOPMENT: "1",
   });
   process.env.QA_WORKSPACE_UPSTREAM = publicUpstream;
@@ -112,7 +114,7 @@ try {
   const preview = path.join(root, "монтажный-исходник.webm");
   execFileSync("ffmpeg", ["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=160x284:rate=20",
     "-t", "2", "-threads", "1", "-c:v", "libvpx-vp9", preview], {timeout: 30_000});
-  Object.assign(report.checks, await acceptMobileStudio({browser, origin, original: preview, storage:publicStorage, eventSecret}));
+  Object.assign(report.checks, await acceptMobileStudio({browser, origin, original: preview, storage:publicStorage, eventSecret, mediaSecret}));
   assert(Object.values(report.checks).every(Boolean));
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 } finally {

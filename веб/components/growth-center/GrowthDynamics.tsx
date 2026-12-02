@@ -4,18 +4,18 @@ import { useMemo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { GrowthAnalytics } from "@/lib/growth-center/analytics-model";
-import { WORKSPACE_STAGE_IDS, type Counts, type WorkspaceStageId, type WorkspaceView } from "@/lib/growth-center/workspace-model";
-import { displayMonth, funnelLabels, moveMonth, shortDate, stageColors } from "./funnel-display";
+import { type WorkspaceStageId, type WorkspaceView } from "@/lib/growth-center/workspace-model";
+import { displayMonth, displayValue, metricValue, moveMonth, shortDate, type FunnelMetricId, type FunnelStage } from "./funnel-display";
 import shared from "./workspace.module.css";
 import styles from "./dynamics.module.css";
 
 type Props = {
-  data: GrowthAnalytics | null; month: string; stage: WorkspaceStageId;
+  data: GrowthAnalytics | null; stages: FunnelStage[]; month: string; stage: WorkspaceStageId;
   onStage: (stage: WorkspaceStageId) => void; archiveLabels: Record<WorkspaceStageId, string>;
   view: WorkspaceView | null; allowArchive: boolean; error: boolean; retry: () => void;
 };
 
-type PlotRow = Counts & { key: string; source?: string; version?: number; corrected?: boolean };
+type PlotRow = Partial<Record<FunnelMetricId, number | null>> & { key: string; source?: string; version?: number; corrected?: boolean };
 const number = new Intl.NumberFormat("ru-RU");
 const show = (value: number | null) => value === null ? "—" : number.format(value);
 
@@ -35,16 +35,21 @@ const humanTime = (at: string) => new Date(at).toLocaleString("ru-RU", {
   day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow",
 });
 
-export function GrowthDynamics({ data, month, stage, onStage, archiveLabels, view, allowArchive, error, retry }: Props) {
+export function GrowthDynamics({ data, month, stage, stages, onStage, archiveLabels, view, allowArchive, error, retry }: Props) {
   const [unit, setUnit] = useState<"month" | "week">("month");
+  const [highlight, setHighlight] = useState<FunnelMetricId | null>(null);
   const [archive, setArchive] = useState(false);
   const archived = allowArchive && unit === "week" && archive;
   const reduce = useReducedMotion();
-  const labels = archived ? archiveLabels : funnelLabels;
+  const series = useMemo(() => stages.flatMap(group => group.series.map(item =>
+    archived ? {...item, label: archiveLabels[group.id]} : item)), [stages, archived, archiveLabels]);
   const rows = useMemo<PlotRow[]>(() => archived ? archiveRows(view, month) :
-    (unit === "month" ? data?.months : data?.weeks)?.map(row => ({ key: row.key, ...row.counts })) ?? [],
-  [archived, view, month, unit, data]);
-  const hasNumbers = rows.some(row => WORKSPACE_STAGE_IDS.some(id => row[id] !== null));
+    (unit === "month" ? data?.months : data?.weeks)?.map(row => ({
+      key: row.key, ...Object.fromEntries(series.map(item => [item.id, metricValue(row, item.id)])),
+    })) ?? [], [archived, view, month, unit, data, series]);
+  const activeMetric = series.find(item => item.slot === stage && item.id === highlight)?.id ?? series.find(item => item.slot === stage)?.id;
+  const hasNumbers = rows.some(row => series.some(item => row[item.id] != null));
+  const hasDuration = rows.some(row => row.averageWatchSeconds != null);
   const periodLabel = (key: string) => unit === "month" ? displayMonth(key) : "Неделя с " + shortDate(key);
   const axisLabel = (key: string) => unit === "month" ? new Intl.DateTimeFormat("ru-RU", { month: "short", timeZone: "UTC" }).format(new Date(key + "-01T12:00:00Z")) : shortDate(key);
 
@@ -63,54 +68,68 @@ export function GrowthDynamics({ data, month, stage, onStage, archiveLabels, vie
     {error && !archived && <p className={shared.error} role="status">{data ? "Показаны последние загруженные данные." : "Не удалось загрузить аналитику."} <button type="button" onClick={retry} className={shared.textButton}>Повторить</button></p>}
 
     <div className={styles.legend} aria-label="Выделить линию этапа">
-      {WORKSPACE_STAGE_IDS.map(id => <button type="button" key={id} aria-pressed={stage === id} onClick={() => onStage(id)}>
-        <i style={{ backgroundColor: stageColors[id] }} aria-hidden />{labels[id]}</button>)}
+      {series.map(item => <button type="button" key={item.id} aria-pressed={activeMetric === item.id} onClick={() => { setHighlight(item.id); onStage(item.slot); }}>
+        <i style={{ backgroundColor: item.color }} aria-hidden />{item.label}{item.id === "averageWatchSeconds" ? " · с" : ""}</button>)}
     </div>
     <motion.div key={unit + String(archived)} className={styles.plot}
       initial={reduce ? false : { opacity: 0.75, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16 }}>
       {hasNumbers ? <ResponsiveContainer width="100%" height="100%"><LineChart data={rows} margin={{ top: 16, left: 0, right: 14, bottom: 4 }}>
         <CartesianGrid vertical={false} stroke="var(--border-glass)" />
         <XAxis dataKey="key" tickFormatter={axisLabel} minTickGap={22} tickLine={false} axisLine={false} tick={{ fill: "var(--text-muted)", fontSize: 11 }} />
-        <YAxis allowDecimals={false} width={44} axisLine={false} tickLine={false} tick={{ fill: "var(--text-muted)", fontSize: 11 }} />
+        <YAxis yAxisId="count" allowDecimals={false} width={44} axisLine={false} tickLine={false} tick={{ fill: "var(--text-muted)", fontSize: 11 }} />
+        {hasDuration && <YAxis yAxisId="duration" orientation="right" width={42} unit=" с" axisLine={false}
+          tickLine={false} tick={{ fill: "var(--text-muted)", fontSize: 11 }} />}
         <Tooltip content={({ active, payload }) => {
           if (!active || !payload?.length) return null;
           const row = payload[0].payload as PlotRow;
           return <div className={shared.chartTooltip}><strong>{periodLabel(row.key)}</strong>
-            {WORKSPACE_STAGE_IDS.map(id => <span key={id}>{labels[id]} · {show(row[id])}</span>)}
+            {series.map(item => <span key={item.id}>{item.label} · {displayValue(item.id, row[item.id])}</span>)}
             {archived && <><span>{row.source}</span><span>{row.corrected ? "Исправленный снимок · версия " + row.version : "Недельный снимок"}</span></>}
           </div>;
         }} />
-        {WORKSPACE_STAGE_IDS.map(id => <Line key={id} type="linear" dataKey={id} name={labels[id]} stroke={stageColors[id]}
-          strokeWidth={id === stage ? 3 : 1.8} strokeOpacity={id === stage ? 1 : 0.72} dot={{ r: id === stage ? 3 : 2 }}
+        {series.filter(item => item.id !== "averageWatchSeconds" || hasDuration).map(item => <Line key={item.id} yAxisId={item.id === "averageWatchSeconds" ? "duration" : "count"} type="linear" dataKey={item.id} name={item.label} stroke={item.color}
+          strokeWidth={item.id === activeMetric ? 3 : 1.8} strokeOpacity={item.id === activeMetric ? 1 : 0.72} dot={{ r: item.id === activeMetric ? 3 : 2 }}
           connectNulls={false} isAnimationActive={false} />)}
       </LineChart></ResponsiveContainer> : <p className={styles.empty}>{!data && !error && !archived ? "Загрузка показателей…" : archived ? "За этот месяц недельных замеров нет." : "За этот период ещё нет измерений."}</p>}
     </motion.div>
     {hasNumbers && <details className={styles.details}><summary>Таблица значений</summary><div className={styles.scroll}>
-      <table><caption>{archived ? "Архив недельных замеров" : "Количество по этапам"}</caption><thead><tr><th scope="col">Период</th>{WORKSPACE_STAGE_IDS.map(id => <th key={id} scope="col">{labels[id]}</th>)}</tr></thead>
-        <tbody>{rows.map(row => <tr key={row.key}><th scope="row">{periodLabel(row.key)}</th>{WORKSPACE_STAGE_IDS.map(id => <td key={id}>{show(row[id])}</td>)}</tr>)}</tbody></table>
+      <table><caption>{archived ? "Архив недельных замеров" : "Показатели по этапам"}</caption><thead><tr><th scope="col">Период</th>{series.map(item => <th key={item.id} scope="col">{item.label}</th>)}</tr></thead>
+        <tbody>{rows.map(row => <tr key={row.key}><th scope="row">{periodLabel(row.key)}</th>{series.map(item => <td key={item.id}>{displayValue(item.id,row[item.id])}</td>)}</tr>)}</tbody></table>
     </div></details>}
     {data && !archived && <details className={styles.details}><summary>Источники данных</summary>
       {allowArchive ? <p>Узнали о клубе за месяц · Instagram {show(data.reach.instagram)} · сайт {show(data.reach.site)}. Аудитории могут пересекаться.</p> :
-        <p>Сайт · {show(data.reach.site)}. Учитываем материал, указанный в событии, или последнюю отметку материала у этого участника за предыдущие 7 дней.</p>}
+        <p>Для записей и визитов учитываем материал в событии или последнюю отметку материала у участника за предыдущие 7 дней.</p>}
       <p>Последнее поступление по московскому времени</p>
-      <dl className={styles.sources}>{(["instagram", "site", "bot"] as const).map(key => {
+      <dl className={styles.sources}>{(["instagram", "site", "bot", "telegram", "youtube"] as const).map(key => {
         const stamp = data.sources[key];
-        return <div key={key}><dt>{{ instagram: "Instagram", site: "Сайт", bot: "Бот" }[key]}</dt><dd>{stamp ? humanTime(stamp) : "Данные ещё не поступали"}</dd></div>;
+        return <div key={key}><dt>{{ instagram: "Instagram", site: "Сайт", bot: "Бот", telegram: "Telegram", youtube: "YouTube" }[key]}</dt><dd>{stamp ? humanTime(stamp) : "Данные ещё не поступали"}</dd></div>;
       })}</dl>
     </details>}
   </section>;
 }
 
-export function ContentImpact({ data, stage, view }: Pick<Props, "data" | "stage" | "view">) {
+export function ContentImpact({ data, stage, view }: Pick<Props, "data" | "view"> & { stage: FunnelStage }) {
   if (!data) return null;
   const titles = new Map(view?.cards.map(card => [card.id, card.title]));
-  const rows = Object.entries(data.impact)
-    .flatMap(([contentId, counts]) => counts[stage] === null ? [] : [{ contentId, count: counts[stage] }])
-    .sort((a, b) => b.count - a.count || a.contentId.localeCompare(b.contentId));
+  const ids = new Set([...Object.keys(data.impact), ...Object.keys(data.impactMetrics ?? {})]);
+  const rows = Array.from(ids, contentId => ({
+    contentId,
+    values: stage.series.map(metric => metricValue({
+      counts: data.impact[contentId], metrics: data.impactMetrics?.[contentId],
+    }, metric.id)),
+  })).filter(row => row.values.some(value => value !== null)).sort((a,b) => {
+    for (let i = 0; i < stage.series.length; i++) {
+      const diff = (b.values[i] ?? -1) - (a.values[i] ?? -1);
+      if (diff) return diff;
+    }
+    return a.contentId.localeCompare(b.contentId);
+  });
   return <section className={styles.impact} aria-labelledby="growth-impact-heading">
     <h3 id="growth-impact-heading">Вклад контента</h3>
-    <p>{funnelLabels[stage]} · {displayMonth(data.month)}</p>
-    {rows.length === 0 ? <p>Пока нет событий с привязкой к материалу на этом этапе.</p> :
-      <ol>{rows.map(row => <li key={row.contentId}><span>{titles.get(row.contentId) ?? row.contentId}</span><strong>{number.format(row.count)}</strong></li>)}</ol>}
+    <p>{stage.title} · {displayMonth(data.month)}</p>
+    {rows.length === 0 ? <p>Пока нет измерений с привязкой к материалу на этом этапе.</p> :
+      <ol>{rows.map(row => <li key={row.contentId}><span>{titles.get(row.contentId) ?? row.contentId}</span><strong>
+        {stage.series.map((metric, index) => displayValue(metric.id, row.values[index])).join(" / ")}
+      </strong></li>)}</ol>}
   </section>;
 }

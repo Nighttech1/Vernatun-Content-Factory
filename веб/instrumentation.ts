@@ -4,6 +4,8 @@ export async function register() {
     startProductionScheduler();
     const { startMediaResultsScheduler } = await import("./lib/growth-center/media-results-server");
     startMediaResultsScheduler();
+    const { startYouTubeScheduler } = await import("./lib/growth-center/youtube-source");
+    startYouTubeScheduler();
   }
   if (process.env.NEXT_RUNTIME === "nodejs" && process.env.NEXT_PHASE !== "phase-production-build" && process.env.GROWTH_EDITORIAL_SYNC !== "0") {
     const { startEditorialScheduler } = await import("./lib/growth-center/editorial-scheduler");

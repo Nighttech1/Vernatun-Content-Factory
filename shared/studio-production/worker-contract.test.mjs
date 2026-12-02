@@ -22,7 +22,7 @@ async function scratch(t) {
 test('covers every SDK and mesh route, new gateways, unique aliases and existing instructions', async () => {
   const src = await readFile(join(repo,'веб/lib/mesh-roles.ts'),'utf8');
   const ids = [...src.match(/MESH_PIPELINE_IDS = \[([\s\S]+?)\]/)[1].matchAll(/"([^"]+)"/g)].map(m=>m[1]);
-  assert.deepEqual([...catalog.formats.map(f=>f.id)].sort(),[...ids,'posters','word-cards','youtube'].sort());
+  assert.deepEqual([...catalog.formats.map(f=>f.id)].sort(),[...ids,'youtube','youtube-shorts'].sort());
   const aliases = catalog.formats.flatMap(f=>f.moduleIds);
   assert.equal(new Set(aliases).size,aliases.length);
   assert.ok(['carousel-4-5','heygen-avatar','infographics'].every(a=>aliases.includes(a)));
@@ -43,6 +43,10 @@ test('covers every SDK and mesh route, new gateways, unique aliases and existing
   }
   await Promise.all([...new Set(paths)].map(path => access(join(repo,path))));
   const reels = catalog.formats.find(f => f.id==='custom-reels');
+  const shorts = catalog.formats.find(f => f.id === 'youtube-shorts');
+  assert.deepEqual(shorts.stages, reels.stages);
+  assert.deepEqual(shorts.fullStages, reels.fullStages);
+  assert.deepEqual(catalog.archivedFormats.map(f => f.id).sort(), ['posters','word-cards']);
   assert.equal(reels.stages.length,11);
   assert.equal(reels.fullStages.includes('reel_revision'),false);
   assert.equal(reels.stages.find(s=>s.id==='reel_art_review').approval,true);

@@ -861,357 +861,6 @@
       "inputHint": "Загрузите один оригинальный PNG 1080×1350 с согласованным текстом и свободным местом под логотип справа сверху. Проверьте изображение перед брендированием."
     },
     {
-      "id": "posters",
-      "label": "Афиши встреч",
-      "moduleIds": [
-        "posters"
-      ],
-      "lead": "telegram-graphics-lead",
-      "department": "telegram-graphics",
-      "files": [
-        "projects/vernatun/departments/telegram-graphics/README.md",
-        "shared/pipelines/telegram-graphics/README.md",
-        "projects/vernatun/departments/telegram-graphics/templates/meeting-schedule-poster.html"
-      ],
-      "constraints": [
-        "Проверь подтверждённые дату, время, место встречи и CTA в брифе.",
-        "Используй утверждённый логотип клуба. Проверь типографику и итоговый PNG на экране телефона."
-      ],
-      "fullMode": true,
-      "fullStages": [
-        "posters_copy",
-        "posters_design",
-        "posters_bake",
-        "posters_review"
-      ],
-      "stages": [
-        {
-          "id": "posters_copy",
-          "label": "Подготовить текст и композицию",
-          "roles": [
-            "telegram-graphics-lead",
-            "telegram-graphics-scriptwriter"
-          ],
-          "skills": [
-            "shared/skills/telegram-graphics/SKILL.md"
-          ],
-          "outputs": [
-            {
-              "key": "copy",
-              "label": "Точный текст",
-              "kind": "text"
-            },
-            {
-              "key": "layout",
-              "label": "Композиция",
-              "kind": "text"
-            },
-            {
-              "key": "facts",
-              "label": "Проверенные факты и источники",
-              "kind": "rows"
-            }
-          ],
-          "requires": [],
-          "approval": true
-        },
-        {
-          "id": "posters_design",
-          "label": "Создать изображение и проверить композицию",
-          "roles": [
-            "designer",
-            "art-director"
-          ],
-          "skills": [
-            "shared/skills/telegram-graphics/SKILL.md"
-          ],
-          "outputs": [
-            {
-              "key": "background",
-              "label": "Изображение",
-              "kind": "png"
-            },
-            {
-              "key": "evidence",
-              "label": "Арт-приёмка",
-              "kind": "text"
-            },
-            {
-              "key": "artVerdict",
-              "label": "Предварительная арт-приёмка",
-              "kind": "verdict"
-            },
-            {
-              "key": "backgroundHashes",
-              "label": "Проверенные PNG по порядку",
-              "kind": "hashes",
-              "source": "worker"
-            },
-            {
-              "key": "tone",
-              "label": "Цвет букв фирменного локапа",
-              "kind": "tone"
-            }
-          ],
-          "requires": [
-            "posters_copy"
-          ],
-          "approval": true,
-          "engine": "Исходные PNG и визуальная проверка"
-        },
-        {
-          "id": "posters_bake",
-          "label": "Собрать фирменный оригинал",
-          "roles": [
-            "telegram-graphics-bake"
-          ],
-          "skills": [
-            "shared/skills/brand-kit/SKILL.md"
-          ],
-          "outputs": [
-            {
-              "key": "image",
-              "label": "Фирменный оригинал",
-              "kind": "png"
-            },
-            {
-              "key": "outputHashes",
-              "label": "SHA-256 композитов",
-              "kind": "hashes",
-              "source": "worker"
-            },
-            {
-              "key": "source",
-              "label": "Исходник композита",
-              "kind": "html",
-              "source": "worker"
-            },
-            {
-              "key": "manifest",
-              "label": "Манифест сборки",
-              "kind": "json",
-              "source": "worker"
-            }
-          ],
-          "requires": [
-            "posters_design"
-          ],
-          "approval": false,
-          "engine": "Локальный Chromium · 1080×1350"
-        },
-        {
-          "id": "posters_review",
-          "label": "Проверить итоговую карточку",
-          "roles": [
-            "art-director",
-            "editor"
-          ],
-          "skills": [
-            "shared/skills/brand-kit/SKILL.md"
-          ],
-          "outputs": [
-            {
-              "key": "artVerdict",
-              "label": "Решение арт-директора",
-              "kind": "verdict"
-            },
-            {
-              "key": "editorVerdict",
-              "label": "Решение редактора",
-              "kind": "verdict"
-            },
-            {
-              "key": "evidence",
-              "label": "Наблюдения и версия материала",
-              "kind": "text"
-            }
-          ],
-          "requires": [
-            "posters_bake"
-          ],
-          "approval": true,
-          "engine": "Просмотр фактических PNG"
-        }
-      ],
-      "acceptsBackground": true,
-      "inputHint": "Загрузите один оригинальный PNG 1080×1350 с согласованным текстом и свободным местом под логотип справа сверху. Проверьте изображение перед брендированием."
-    },
-    {
-      "id": "word-cards",
-      "label": "Карточки слов",
-      "moduleIds": [
-        "word-cards"
-      ],
-      "lead": "image-lead",
-      "department": "image",
-      "files": [
-        "projects/vernatun/departments/image/README.md",
-        "shared/pipelines/image/README.md"
-      ],
-      "constraints": [
-        "Сверь армянское написание, произношение, перевод и пример употребления с источником.",
-        "Используй утверждённый логотип клуба. Проверь типографику и итоговый PNG на экране телефона."
-      ],
-      "fullMode": true,
-      "fullStages": [
-        "word_cards_copy",
-        "word_cards_design",
-        "word_cards_bake",
-        "word_cards_review"
-      ],
-      "stages": [
-        {
-          "id": "word_cards_copy",
-          "label": "Подготовить текст и композицию",
-          "roles": [
-            "image-lead",
-            "art-director"
-          ],
-          "skills": [
-            "shared/skills/brand-kit/SKILL.md"
-          ],
-          "outputs": [
-            {
-              "key": "copy",
-              "label": "Точный текст",
-              "kind": "text"
-            },
-            {
-              "key": "layout",
-              "label": "Композиция",
-              "kind": "text"
-            },
-            {
-              "key": "facts",
-              "label": "Проверенные факты и источники",
-              "kind": "rows"
-            }
-          ],
-          "requires": [],
-          "approval": true
-        },
-        {
-          "id": "word_cards_design",
-          "label": "Создать изображение и проверить композицию",
-          "roles": [
-            "designer",
-            "art-director"
-          ],
-          "skills": [
-            "shared/skills/brand-kit/SKILL.md"
-          ],
-          "outputs": [
-            {
-              "key": "background",
-              "label": "Изображение",
-              "kind": "png"
-            },
-            {
-              "key": "evidence",
-              "label": "Арт-приёмка",
-              "kind": "text"
-            },
-            {
-              "key": "artVerdict",
-              "label": "Предварительная арт-приёмка",
-              "kind": "verdict"
-            },
-            {
-              "key": "backgroundHashes",
-              "label": "Проверенные PNG по порядку",
-              "kind": "hashes",
-              "source": "worker"
-            },
-            {
-              "key": "tone",
-              "label": "Цвет букв фирменного локапа",
-              "kind": "tone"
-            }
-          ],
-          "requires": [
-            "word_cards_copy"
-          ],
-          "approval": true,
-          "engine": "Исходные PNG и визуальная проверка"
-        },
-        {
-          "id": "word_cards_bake",
-          "label": "Собрать фирменный оригинал",
-          "roles": [
-            "finish-art-director"
-          ],
-          "skills": [
-            "shared/skills/brand-kit/SKILL.md"
-          ],
-          "outputs": [
-            {
-              "key": "image",
-              "label": "Фирменный оригинал",
-              "kind": "png"
-            },
-            {
-              "key": "outputHashes",
-              "label": "SHA-256 композитов",
-              "kind": "hashes",
-              "source": "worker"
-            },
-            {
-              "key": "source",
-              "label": "Исходник композита",
-              "kind": "html",
-              "source": "worker"
-            },
-            {
-              "key": "manifest",
-              "label": "Манифест сборки",
-              "kind": "json",
-              "source": "worker"
-            }
-          ],
-          "requires": [
-            "word_cards_design"
-          ],
-          "approval": false,
-          "engine": "Локальный Chromium · 1080×1350"
-        },
-        {
-          "id": "word_cards_review",
-          "label": "Проверить итоговую карточку",
-          "roles": [
-            "art-director",
-            "editor"
-          ],
-          "skills": [
-            "shared/skills/brand-kit/SKILL.md"
-          ],
-          "outputs": [
-            {
-              "key": "artVerdict",
-              "label": "Решение арт-директора",
-              "kind": "verdict"
-            },
-            {
-              "key": "editorVerdict",
-              "label": "Решение редактора",
-              "kind": "verdict"
-            },
-            {
-              "key": "evidence",
-              "label": "Наблюдения и версия материала",
-              "kind": "text"
-            }
-          ],
-          "requires": [
-            "word_cards_bake"
-          ],
-          "approval": true,
-          "engine": "Просмотр фактических PNG"
-        }
-      ],
-      "acceptsBackground": true,
-      "inputHint": "Загрузите один оригинальный PNG 1080×1350 с согласованным текстом и свободным местом под логотип справа сверху. Проверьте изображение перед брендированием."
-    },
-    {
       "id": "site-articles",
       "label": "SEO-статьи для сайта",
       "moduleIds": [
@@ -2121,6 +1770,367 @@
         }
       ],
       "acceptsBackground": false
+    },
+    {
+      "id": "youtube-shorts",
+      "label": "YouTube Shorts",
+      "moduleIds": [
+        "youtube-shorts"
+      ],
+      "workflow": "custom-reels"
+    }
+  ],
+  "archivedFormats": [
+    {
+      "id": "posters",
+      "label": "Афиши встреч",
+      "moduleIds": [
+        "posters"
+      ],
+      "lead": "telegram-graphics-lead",
+      "department": "telegram-graphics",
+      "files": [
+        "projects/vernatun/departments/telegram-graphics/README.md",
+        "shared/pipelines/telegram-graphics/README.md",
+        "projects/vernatun/departments/telegram-graphics/templates/meeting-schedule-poster.html"
+      ],
+      "constraints": [
+        "Проверь подтверждённые дату, время, место встречи и CTA в брифе.",
+        "Используй утверждённый логотип клуба. Проверь типографику и итоговый PNG на экране телефона."
+      ],
+      "fullMode": true,
+      "fullStages": [
+        "posters_copy",
+        "posters_design",
+        "posters_bake",
+        "posters_review"
+      ],
+      "stages": [
+        {
+          "id": "posters_copy",
+          "label": "Подготовить текст и композицию",
+          "roles": [
+            "telegram-graphics-lead",
+            "telegram-graphics-scriptwriter"
+          ],
+          "skills": [
+            "shared/skills/telegram-graphics/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "copy",
+              "label": "Точный текст",
+              "kind": "text"
+            },
+            {
+              "key": "layout",
+              "label": "Композиция",
+              "kind": "text"
+            },
+            {
+              "key": "facts",
+              "label": "Проверенные факты и источники",
+              "kind": "rows"
+            }
+          ],
+          "requires": [],
+          "approval": true
+        },
+        {
+          "id": "posters_design",
+          "label": "Создать изображение и проверить композицию",
+          "roles": [
+            "designer",
+            "art-director"
+          ],
+          "skills": [
+            "shared/skills/telegram-graphics/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "background",
+              "label": "Изображение",
+              "kind": "png"
+            },
+            {
+              "key": "evidence",
+              "label": "Арт-приёмка",
+              "kind": "text"
+            },
+            {
+              "key": "artVerdict",
+              "label": "Предварительная арт-приёмка",
+              "kind": "verdict"
+            },
+            {
+              "key": "backgroundHashes",
+              "label": "Проверенные PNG по порядку",
+              "kind": "hashes",
+              "source": "worker"
+            },
+            {
+              "key": "tone",
+              "label": "Цвет букв фирменного локапа",
+              "kind": "tone"
+            }
+          ],
+          "requires": [
+            "posters_copy"
+          ],
+          "approval": true,
+          "engine": "Исходные PNG и визуальная проверка"
+        },
+        {
+          "id": "posters_bake",
+          "label": "Собрать фирменный оригинал",
+          "roles": [
+            "telegram-graphics-bake"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "image",
+              "label": "Фирменный оригинал",
+              "kind": "png"
+            },
+            {
+              "key": "outputHashes",
+              "label": "SHA-256 композитов",
+              "kind": "hashes",
+              "source": "worker"
+            },
+            {
+              "key": "source",
+              "label": "Исходник композита",
+              "kind": "html",
+              "source": "worker"
+            },
+            {
+              "key": "manifest",
+              "label": "Манифест сборки",
+              "kind": "json",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "posters_design"
+          ],
+          "approval": false,
+          "engine": "Локальный Chromium · 1080×1350"
+        },
+        {
+          "id": "posters_review",
+          "label": "Проверить итоговую карточку",
+          "roles": [
+            "art-director",
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "artVerdict",
+              "label": "Решение арт-директора",
+              "kind": "verdict"
+            },
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Наблюдения и версия материала",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "posters_bake"
+          ],
+          "approval": true,
+          "engine": "Просмотр фактических PNG"
+        }
+      ],
+      "acceptsBackground": true,
+      "inputHint": "Загрузите один оригинальный PNG 1080×1350 с согласованным текстом и свободным местом под логотип справа сверху. Проверьте изображение перед брендированием."
+    },
+    {
+      "id": "word-cards",
+      "label": "Карточки слов",
+      "moduleIds": [
+        "word-cards"
+      ],
+      "lead": "image-lead",
+      "department": "image",
+      "files": [
+        "projects/vernatun/departments/image/README.md",
+        "shared/pipelines/image/README.md"
+      ],
+      "constraints": [
+        "Сверь армянское написание, произношение, перевод и пример употребления с источником.",
+        "Используй утверждённый логотип клуба. Проверь типографику и итоговый PNG на экране телефона."
+      ],
+      "fullMode": true,
+      "fullStages": [
+        "word_cards_copy",
+        "word_cards_design",
+        "word_cards_bake",
+        "word_cards_review"
+      ],
+      "stages": [
+        {
+          "id": "word_cards_copy",
+          "label": "Подготовить текст и композицию",
+          "roles": [
+            "image-lead",
+            "art-director"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "copy",
+              "label": "Точный текст",
+              "kind": "text"
+            },
+            {
+              "key": "layout",
+              "label": "Композиция",
+              "kind": "text"
+            },
+            {
+              "key": "facts",
+              "label": "Проверенные факты и источники",
+              "kind": "rows"
+            }
+          ],
+          "requires": [],
+          "approval": true
+        },
+        {
+          "id": "word_cards_design",
+          "label": "Создать изображение и проверить композицию",
+          "roles": [
+            "designer",
+            "art-director"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "background",
+              "label": "Изображение",
+              "kind": "png"
+            },
+            {
+              "key": "evidence",
+              "label": "Арт-приёмка",
+              "kind": "text"
+            },
+            {
+              "key": "artVerdict",
+              "label": "Предварительная арт-приёмка",
+              "kind": "verdict"
+            },
+            {
+              "key": "backgroundHashes",
+              "label": "Проверенные PNG по порядку",
+              "kind": "hashes",
+              "source": "worker"
+            },
+            {
+              "key": "tone",
+              "label": "Цвет букв фирменного локапа",
+              "kind": "tone"
+            }
+          ],
+          "requires": [
+            "word_cards_copy"
+          ],
+          "approval": true,
+          "engine": "Исходные PNG и визуальная проверка"
+        },
+        {
+          "id": "word_cards_bake",
+          "label": "Собрать фирменный оригинал",
+          "roles": [
+            "finish-art-director"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "image",
+              "label": "Фирменный оригинал",
+              "kind": "png"
+            },
+            {
+              "key": "outputHashes",
+              "label": "SHA-256 композитов",
+              "kind": "hashes",
+              "source": "worker"
+            },
+            {
+              "key": "source",
+              "label": "Исходник композита",
+              "kind": "html",
+              "source": "worker"
+            },
+            {
+              "key": "manifest",
+              "label": "Манифест сборки",
+              "kind": "json",
+              "source": "worker"
+            }
+          ],
+          "requires": [
+            "word_cards_design"
+          ],
+          "approval": false,
+          "engine": "Локальный Chromium · 1080×1350"
+        },
+        {
+          "id": "word_cards_review",
+          "label": "Проверить итоговую карточку",
+          "roles": [
+            "art-director",
+            "editor"
+          ],
+          "skills": [
+            "shared/skills/brand-kit/SKILL.md"
+          ],
+          "outputs": [
+            {
+              "key": "artVerdict",
+              "label": "Решение арт-директора",
+              "kind": "verdict"
+            },
+            {
+              "key": "editorVerdict",
+              "label": "Решение редактора",
+              "kind": "verdict"
+            },
+            {
+              "key": "evidence",
+              "label": "Наблюдения и версия материала",
+              "kind": "text"
+            }
+          ],
+          "requires": [
+            "word_cards_bake"
+          ],
+          "approval": true,
+          "engine": "Просмотр фактических PNG"
+        }
+      ],
+      "acceptsBackground": true,
+      "inputHint": "Загрузите один оригинальный PNG 1080×1350 с согласованным текстом и свободным местом под логотип справа сверху. Проверьте изображение перед брендированием."
     }
   ]
 }

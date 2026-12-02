@@ -16,11 +16,12 @@ export async function acceptLivePlanning({page,origin,cardId,title}) {
     assert(response.ok(),format.id + " создание карточки");
     otherDrafts.push(await response.json());
   }
-  assert(otherDrafts.length);
+  assert(otherDrafts.some(card => card.format === "youtube-shorts"), "Черновик YouTube Shorts создан");
   await page.goto(origin + "/plan");
   const board = page.getByTestId("growth-kanban");
   for (const draft of otherDrafts) await board.getByTestId("growth-open-" + draft.id).waitFor();
   await board.getByTestId("growth-open-" + cardId).waitFor();
+  assert.equal(await page.getByRole("group",{name:"План или факт контента"}).count(),0);
 
   const releases = page.getByTestId("release-list");
   await releases.getByRole("heading",{name:"План выпуска",exact:true}).waitFor();

@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { isReservedStudioSegment } from "@/components/studio/modules";
+import { isArchivedModule, isReservedStudioSegment } from "@/components/studio/modules";
 import { StudioModulePageClient } from "@/components/studio/StudioModulePageClient";
 
 import { displayFormats, formatTile } from "@/lib/studio-production/display-catalog";
@@ -15,7 +15,7 @@ export default async function StudioModulePage({
 }: StudioModulePageProps) {
   const { moduleId } = await params;
 
-  if (!moduleId || isReservedStudioSegment(moduleId)) {
+  if (!moduleId || isReservedStudioSegment(moduleId) || isArchivedModule(moduleId)) {
     notFound();
   }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Film, Paperclip } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { AssetUpload } from "../production/AssetUpload";
@@ -19,6 +19,15 @@ const outputLabels: Record<string,string> = {
 };
 const outputDate = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
 
+const phoneQuery = "(max-width: 767px)";
+function subscribePhone(onChange: () => void) {
+  const media = window.matchMedia(phoneQuery);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+const isPhone = () => window.matchMedia(phoneQuery).matches;
+const serverIsPhone = () => false;
+
 export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building, hasMaster, scriptApprovals, resultActions}: Props) {
   const [references, setReferences] = useState<PrototypeChoice[]>([]);
   const [listError, setListError] = useState("");
@@ -36,7 +45,9 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building,
   const [uploadRole, setUploadRole] = useState<"footage" | "reference" | "voice" | "music">("footage");
   const [local, setLocal] = useState<WorkingFile | null>(null);
   const positions = useRef(new Map<string, number>());
-  const [view, setView] = useState<"both" | "chat" | "video">("both");
+  const phone = useSyncExternalStore(subscribePhone, isPhone, serverIsPhone);
+  const [chatOpen, setChatOpen] = useState(!openedForAnalysis);
+  const showChatOnly = phone && chatOpen;
 
   useEffect(() => {
     const update = () => setAttempt(n => n + 1);
@@ -119,6 +130,7 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building,
   const selected = mode === "source" ? source : result;
 
   function switchMonitor(value: "source" | "result") {
+    setChatOpen(false);
     setScriptOpen(false);
     watchingSource.current = value === "source";
     setPreferred(value);
@@ -163,12 +175,13 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building,
   </details>;
 
   return <section id="edit" aria-label="Монтажная рилса" data-testid="reel-edit-desk" className={styles.desk}>
-    <div className={styles.views} role="group" aria-label="Вид монтажной">
-      <button type="button" aria-pressed={view === "both"} onClick={() => setView("both")}>Вместе</button>
-      <button type="button" aria-pressed={view === "chat"} onClick={() => setView("chat")}>Чат</button>
-      <button type="button" aria-pressed={view === "video"} onClick={() => setView("video")}>Видео</button>
-    </div>
-    <div className={styles.columns} data-view={view}>
+    <div className={styles.columns} data-mobile-pane={chatOpen ? "chat" : "monitor"}>
+      <div className={styles.modeSwitch} role="group" aria-label="Режим монитора">
+        <button className={styles.chatTab} type="button" aria-pressed={showChatOnly} onClick={() => setChatOpen(true)}>Чат</button>
+        <button type="button" aria-pressed={!showChatOnly && scriptOpen} onClick={() => {setChatOpen(false); setScriptOpen(true);}}>Сценарий</button>
+        <button type="button" aria-pressed={!showChatOnly && !scriptOpen && mode === "source"} onClick={() => switchMonitor("source")}>Исходники</button>
+        <button type="button" aria-pressed={!showChatOnly && !scriptOpen && mode === "result"} onClick={() => switchMonitor("result")}>Результат</button>
+      </div>
       <div className={styles.left}>
         <ReferenceChat cardId={card.id} csrfToken={csrf} pendingSource={source?.key === "local" && !local?.assetId} suggestAnalysis={!!originating}
           sourceContext={() => ({assetId:source?.assetId, referenceId:source?.referenceId, jobId:result?.jobId, activeSource:mode,
@@ -176,13 +189,8 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building,
           onReplyReady={onReplyReady}/>
       </div>
       <div className={styles.right}>
-        <div className={styles.modeSwitch} role="group" aria-label="Режим монитора">
-          <button type="button" aria-pressed={scriptOpen} onClick={() => setScriptOpen(true)}>Сценарий</button>
-          <button type="button" aria-pressed={!scriptOpen && mode === "source"} onClick={() => switchMonitor("source")}>Исходник</button>
-          <button type="button" aria-pressed={!scriptOpen && mode === "result"} onClick={() => switchMonitor("result")}>Результат</button>
-        </div>
         <div hidden={scriptOpen || mode !== "source"}>{attachments}</div>
-        <div hidden={!scriptOpen}><ShootPlanEditor cardId={card.id} csrf={csrf} visible={scriptOpen} revisionKey={latestReply + (scriptStage?.id || "")}/>{scriptOpen && scriptApprovals}</div>
+        <div hidden={!scriptOpen}><ShootPlanEditor cardId={card.id} csrf={csrf} visible={scriptOpen && !showChatOnly} revisionKey={latestReply + (scriptStage?.id || "")}/>{scriptOpen && scriptApprovals}</div>
         <div className={styles.mediaPane} hidden={scriptOpen}>
         {mode === "source" && !!inserts.length && <section className={styles.inserts} aria-label="Вставки ИИ" data-testid="reel-inserts">
           <h3>Вставки ИИ</h3>
@@ -192,7 +200,7 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, onBuild, building,
           </button>)}</div>
         </section>}
         {materialPicker}
-        {!scriptOpen && <SourceMonitor key={mode + "-" + (selected?.native || selected?.embed || selected?.key || "empty")}
+        {!scriptOpen && !showChatOnly && <SourceMonitor key={mode + "-" + (selected?.native || selected?.embed || selected?.key || "empty")}
           source={selected} emptyLabel={mode === "result" ? "Готовой версии пока нет" : "Добавьте исходник или выберите референс в материалах"}
           initialTime={position() || 0}
           onTime={t => { if (nativeUrl) positions.current.set(nativeUrl, Math.round(t * 100) / 100); }}/>}

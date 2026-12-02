@@ -47,3 +47,12 @@
 @media(max-width:520px){.growthHeading {grid-template-columns:minmax(0,1fr);align-items:start;}.growthHeading .period {grid-row:2;}.formatRail{grid-row:3;}}
 
 .growthHeading h1 {font-size:clamp(23px,2.7vw,30px);line-height:1.25;letter-spacing:-.035em;font-weight:500;margin:0;}
+
+.singleMetric {display:flex;align-items:baseline;}
+.metricPair {display:flex;align-items:baseline;justify-content:space-between;gap:.3rem;flex-wrap:wrap;width:100%;border-top:1px solid var(--border-glass);padding:.3rem 0;}
+.metricPair strong {margin:0;font-size:clamp(.82rem,1.2vw,1rem);font-variant-numeric:tabular-nums;}
+.metricPair small {overflow-wrap:anywhere;}
+@media(min-width:1101px){.funnelFive{grid-template-columns:repeat(5,minmax(0,1fr));}}
+.monthMetrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.5rem 1rem;margin:.75rem 0 0;}
+.monthMetrics dt {color:var(--text-muted);font-size:.75rem;}
+.monthMetrics dd {margin:.2rem 0 0;font-variant-numeric:tabular-nums;}

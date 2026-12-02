@@ -20,6 +20,7 @@ import type { FeedPostCardAspect } from "@/components/studio/workspace/FeedPostC
 import {
   type StudioModule,
   findStudioModule,
+  usesReelEditor,
   STUDIO_MODULES,
 } from "@/components/studio/modules";
 import { isCapCutModule } from "@/lib/studio/capcut-gate";
@@ -95,7 +96,7 @@ function newDraftId(): string {
   return `draft-${Date.now().toString(36)}`;
 }
 
-function CreateReelButton() {
+function CreateReelButton({moduleId}: {moduleId: string}) {
   const intent = useRef<HTMLInputElement>(null);
   useEffect(() => {
     // A gallery restored by the browser's Back cache is a new creation opportunity.
@@ -103,13 +104,13 @@ function CreateReelButton() {
     window.addEventListener("pageshow", reset);
     return () => window.removeEventListener("pageshow", reset);
   }, []);
-  return <form method="get" action="/studio/custom-reels" onSubmit={() => {
+  return <form method="get" action={`/studio/${moduleId}`} onSubmit={() => {
     if (intent.current && !intent.current.value) intent.current.value = crypto.randomUUID();
   }}>
     <input type="hidden" name="edit" value="new"/>
     <input type="hidden" name="draft" ref={intent} defaultValue=""/>
     <button type="submit" data-testid="workspace-create-btn" className={gallery.createLink}>
-      <Plus aria-hidden size={17}/>Создать рилс
+      <Plus aria-hidden size={17}/>{moduleId === "youtube-shorts" ? "Создать Shorts" : "Создать рилс"}
     </button>
   </form>;
 }
@@ -120,11 +121,13 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
   const [ownerCsrf, setOwnerCsrf] = useState<string | null>();
   const [reelDrafts, setReelDrafts] = useState<CardSummary[]>([]);
   const search = useSearchParams();
-  const editTarget = moduleId === "custom-reels" ? search.get("edit") : null;
+  const reelEditor = usesReelEditor(moduleId);
+  const isShorts = moduleId === "youtube-shorts";
+  const editTarget = reelEditor ? search.get("edit") : null;
   const openCard = (card: CardSummary, showSource = false) => {
     const query = new URLSearchParams({edit:card.id});
     if (showSource) query.set("monitor","source");
-    window.location.assign("/studio/custom-reels?" + query);
+    window.location.assign(`/studio/${moduleId}?` + query);
   };
   const customModules = useStudioStore((s) => s.customModules);
   const hydrateCustomModules = useStudioStore((s) => s.hydrateCustomModules);
@@ -177,7 +180,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
 
   const existingModule = findStudioModule(moduleId, customModules);
   const mod = existingModule || fallback;
-  const productionOnly = !!format && !existingModule && !isMeshPipelineId(format.id);
+  const productionOnly = isShorts || (!!format && !existingModule && !isMeshPipelineId(format.id));
 
   useEffect(() => {
     if (mod) setSelectedModuleId(moduleId);
@@ -455,11 +458,11 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     />
   );
 
-  const productionPanel = format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} onCards={isCustomReels ? setReelDrafts : undefined} editTarget={editTarget}/>;
+  const productionPanel = format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} onCards={reelEditor ? setReelDrafts : undefined} editTarget={editTarget}/>;
 
-  if (isCustomReels && editTarget) return (
+  if (reelEditor && editTarget) return (
     <div data-testid="studio-module-page" data-module-id={moduleId} className={gallery.editorPage}>
-      <Link href="/studio/custom-reels" className={gallery.deskLink}>← К рилсам</Link>
+      <Link href={`/studio/${moduleId}`} className={gallery.deskLink}>{isShorts ? "← К Shorts" : "← К рилсам"}</Link>
       {productionPanel || <p role="alert">Не удалось загрузить каталог производства.</p>}
     </div>
   );
@@ -480,7 +483,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
             <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] md:text-4xl">
               {mod?.label ?? moduleId}
             </h1>
-            {mod && isCustomReels && format && <CreateReelButton/>}
+            {mod && reelEditor && format && <CreateReelButton moduleId={moduleId}/>}
             {mod ? (
               <div
                 data-testid="module-top-nav"
@@ -519,7 +522,8 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
         </header>
 
         {catalogUnavailable && <p role="status">Производственная карточка недоступна. Серверу нужен каталог форматов из STUDIO_REPO_ROOT.</p>}
-        {!isCustomReels && productionPanel}
+        {!reelEditor && productionPanel}
+        {isShorts && <ClubReels posts={[]} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={false} shorts/>}
 
         {!unknown && !productionOnly ? (
           <>
@@ -571,9 +575,9 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
             </div>
           </>
         ) : null}
-        {isCustomReels && productionPanel && <div id="reels-production" tabIndex={-1} className={gallery.productionAnchor}>{productionPanel}</div>}
+        {reelEditor && productionPanel && <div id="reels-production" tabIndex={-1} className={gallery.productionAnchor}>{productionPanel}</div>}
       </motion.div>
-      {!isCustomReels && <GenerationDrawer />}
+      {!reelEditor && <GenerationDrawer />}
       {razborPost ? (
         <RazborModal
           open

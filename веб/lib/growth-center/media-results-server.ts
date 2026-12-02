@@ -1,7 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readIgToken } from "../analytics/adapters/ig-token";
+import { recordAnalyticsEvents } from "./analytics-store";
 import { getWorkspaceStore } from "./workspace-store";
 import { instagramPostKey, type MediaResults, type MediaResult, type InsightsInterval } from "./media-results";
 
@@ -44,21 +45,30 @@ class GraphError extends Error {
 function count(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
-type GraphMedia = { id?: string; permalink?: string; like_count?: number; total_views_count?: number; reposts_count?: number; saved_count?: number; sends_count?: number };
+type GraphMedia = { id?: string; media_type?: string; media_product_type?: string; timestamp?: string; permalink?: string; like_count?: number; total_views_count?: number; reposts_count?: number; saved_count?: number; sends_count?: number };
 type GraphPage = { data: GraphMedia[]; paging?: { next?: string, cursors?: { after?: string } } };
 
 // Never follow provider-supplied absolute URLs or forward a token to a card URL.
-export async function collectMediaResults(keys: Set<string>, readPage: (after?: string) => Promise<GraphPage>, measuredAt: string, enrich?: (media: GraphMedia, result: MediaResult) => Promise<void>) {
+export async function collectMediaResults(keys: Set<string>, readPage: (after?: string) => Promise<GraphPage>, measuredAt: string, enrich?: (media: GraphMedia, result: MediaResult) => Promise<void>, discoverLatest = false) {
   const records: Record<string, MediaResult> = Object.create(null);
   const cursors = new Set<string>();
   let cursor: string | undefined;
-  while (Object.keys(records).length < keys.size) {
+  const pending = new Set(keys);
+  while (pending.size || (discoverLatest && cursor === undefined)) {
     const page = await readPage(cursor);
     if (!Array.isArray(page.data)) throw new GraphError(false);
     for (const media of page.data) {
       const key = media.permalink && instagramPostKey(media.permalink);
-      if (!key || !keys.has(key)) continue;
-      const result = { measuredAt, likes: count(media.like_count), views: count(media.total_views_count), reposts: count(media.reposts_count), saves: count(media.saved_count) };
+      if (!key || records[key]) continue;
+      const observedFormat = media.media_type === "CAROUSEL_ALBUM" ? "carousel-engine"
+        : media.media_type === "VIDEO" && (media.media_product_type === "REELS" || /\/reels?\//.test(media.permalink || "")) ? "custom-reels" : undefined;
+      if (!pending.has(key) && !(discoverLatest && !cursor && observedFormat && Object.keys(records).length < 12)) continue;
+      pending.delete(key);
+      const result: MediaResult = { measuredAt, likes: count(media.like_count), views: count(media.total_views_count), reposts: count(media.reposts_count), saves: count(media.saved_count) };
+      if (observedFormat) result.observedFormat = observedFormat;
+      if (media.timestamp && Number.isFinite(Date.parse(media.timestamp))) {
+        result.publishedDay = new Date(Date.parse(media.timestamp) + 10800000).toISOString().slice(0,10);
+      }
       // A provider may expose direct sends independently of reposts and general shares.
       if (count(media.sends_count) !== null) Object.assign(result, { sends: count(media.sends_count) });
       if (enrich) await enrich(media, result);
@@ -90,9 +100,13 @@ export function mediaReader(host: GraphHost, userId: string, version: string, to
     return response.json();
   }
   async function page(after?: string) {
-    const params = { fields: "id,permalink,like_count", limit: "100", ...(after ? { after } : {}) };
+    const params = { fields: "id,permalink,like_count,media_type,media_product_type,timestamp", limit: "100", ...(after ? { after } : {}) };
     // Discovery uses fields common to photos, carousels and reels on both hosts.
-    return get<GraphPage>(userId + "/media", params);
+    try { return await get<GraphPage>(userId + "/media", params); }
+    catch (error) {
+      if (!(error instanceof GraphError && error.invalidField)) throw error;
+      return get<GraphPage>(userId + "/media", { ...params, fields: "id,permalink,like_count" });
+    }
   }
   async function enrich(media: GraphMedia, result: MediaResult) {
     if (!media.id || !/^\d+$/.test(media.id)) return;
@@ -141,13 +155,24 @@ async function synchronize() {
   try {
     const workspace = await getWorkspaceStore().read();
     const keys = new Set<string>();
+    const published = new Map<string,string>();
     for (const card of workspace.cards) {
       const key = card.publication && instagramPostKey(card.publication.url);
-      if (key) keys.add(key);
+      if (key && card.publication) { keys.add(key); published.set(key, card.publication.publishedAt); }
     }
     const host = process.env.IG_GRAPH_HOST === "graph.instagram.com" ? "graph.instagram.com" : "graph.facebook.com";
     const reader = mediaReader(host, account(), process.env.IG_GRAPH_VERSION || "v27.0", readIgToken()!);
-    const next = await collectMediaResults(keys, reader.page, stamp, reader.enrich);
+    const next = await collectMediaResults(keys, reader.page, stamp, reader.enrich, true);
+    const observations = Object.entries(next).flatMap(([contentId, item]) => {
+      const metrics = Object.fromEntries((["views","likes","saves","shares"] as const)
+        .flatMap(name => typeof item[name] === "number" ? [[name,item[name]]] : []));
+      if (!Object.keys(metrics).length) return [];
+      const id = createHash("sha256").update(account() + "/" + contentId + "/" + item.measuredAt).digest("hex");
+      return [{id, at:item.measuredAt, kind:"mediaSnapshot", contentId,
+        observedFormat:item.observedFormat, publishedDay:item.publishedDay ?? published.get(contentId), metrics}];
+    });
+    for (let i=0; i<observations.length; i+=100)
+      await recordAnalyticsEvents("instagram", observations.slice(i,i+100));
     await atomicWrite(snapshotFile(), { status: "ready", attemptedAt: stamp, records: next });
   } catch (error) {
     await atomicWrite(snapshotFile(), { status: error instanceof GraphError && error.denied ? "forbidden" : "unavailable", attemptedAt: stamp, records });

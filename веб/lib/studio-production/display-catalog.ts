@@ -5,9 +5,11 @@ import type { StudioModule } from "@/components/studio/modules";
 
 export async function displayFormats(): Promise<Format[]> {
   const root = process.env.STUDIO_REPO_ROOT || path.resolve("..");
-  const data = JSON.parse(await readFile(path.join(root, "shared/studio-production/catalog.json"), "utf8")) as {formats: Format[]};
+  const data = JSON.parse(await readFile(path.join(root, "shared/studio-production/catalog.json"), "utf8")) as {formats: (Format & {workflow?: string})[]};
+  const byId = new Map(data.formats.map(format => [format.id, format]));
+  const resolved = data.formats.map(format => format.workflow ? {...byId.get(format.workflow), ...format} : format);
   // Only the fields needed to draw the workflow are sent to the browser.
-  return data.formats.map(({id, label, moduleIds, stages, fullMode, acceptsBackground}) => ({
+  return resolved.map(({id, label, moduleIds, stages, fullMode, acceptsBackground}) => ({
     id, label, moduleIds, fullMode, acceptsBackground,
     stages: stages.map(({id,label,requires,outputs,approval,engine,availability,availabilityNote}) => ({id,label,requires,outputs,approval,engine,availability,availabilityNote})),
   }));

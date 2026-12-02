@@ -11,6 +11,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../..");
 export const catalog = JSON.parse(await readFile(join(here, "catalog.json"), "utf8"));
 
+const formatById = new Map(catalog.formats.map(format => [format.id, format]));
+catalog.formats = catalog.formats.map(format => format.workflow ? {...formatById.get(format.workflow), ...format} : format);
+const supportedFormats = [...catalog.formats, ...catalog.archivedFormats];
+
 const fileKinds = new Set(["png", "images", "mp4", "json", "markdown", "html"]);
 const verdicts = new Set(["ACCEPT", "REWORK", "BLOCKED"]);
 const runProcess = promisify(execFile);
@@ -27,7 +31,7 @@ function requireValue(condition, message) {
 
 function lookup(job) {
   const key = job?.context?.formatId ?? job?.context?.format ?? job?.context?.moduleId;
-  const format = catalog.formats.find(f => f.id === key || f.moduleIds.includes(key));
+  const format = supportedFormats.find(f => f.id === key || f.moduleIds.includes(key));
   const stage = format?.stages.find(s => s.id === job.type);
   requireValue(stage, "Неизвестное сочетание формата и этапа.");
   return { format, stage };

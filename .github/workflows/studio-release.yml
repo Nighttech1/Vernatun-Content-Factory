@@ -61,7 +61,7 @@ jobs:
           cd "$RUNNER_TEMP/studio-release/веб"
           npm ci
           npx --no-install tsc --noEmit
-          for spec in test-growth-analytics test-growth-instagram-source test-growth-media-results; do npx --no-install tsx "scripts/$spec.ts"; done
+          for spec in test-growth-analytics test-growth-instagram-source test-growth-media-results test-growth-youtube-source; do npx --no-install tsx "scripts/$spec.ts"; done
           npm run build
           for script in studio-production-store.py studio_prototypes.py growth-analytics-store.py; do test -s ".next/standalone/scripts/$script"; done
           npx --no-install playwright install --with-deps chromium

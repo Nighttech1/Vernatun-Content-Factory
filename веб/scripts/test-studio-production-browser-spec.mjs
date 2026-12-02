@@ -18,7 +18,7 @@ async function selectTab(page, name) {
   if (await mode.getAttribute("aria-pressed") !== "true") await mode.click();
 }
 async function revealUploads(page, role = "Наша съёмка") {
-  await selectTab(page, "Исходник");
+  await selectTab(page, "Исходники");
   const disclosure = page.getByTestId("reel-edit-uploads");
   if (!await disclosure.evaluate(summary => summary.parentElement.open)) await disclosure.click();
   const tab = page.getByRole("button",{name:role,exact:true});
@@ -329,8 +329,8 @@ async function checkQueueAndMaster({ page, headers, base, cardId, source, storag
   await verifyDriveCover(page, revised.url);
   await page.waitForFunction(url => document.querySelector('[data-testid="reel-source-monitor"] iframe')?.src === url.replace(/\/view$/, "/preview"), revised.url);
   const mode = page.getByRole("group", {name:"Режим монитора"});
-  await mode.getByRole("button",{name:"Исходник"}).click();
-  assert.equal(await mode.getByRole("button",{name:"Исходник"}).getAttribute("aria-pressed"), "true");
+  await mode.getByRole("button",{name:"Исходники"}).click();
+  assert.equal(await mode.getByRole("button",{name:"Исходники"}).getAttribute("aria-pressed"), "true");
   await program.locator("video, iframe").first().waitFor();
   assert.notEqual(await program.locator("video, iframe").first().getAttribute("src"), revised.url.replace(/\/view$/, "/preview"));
   await mode.getByRole("button",{name:"Результат"}).click();
@@ -488,15 +488,23 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     checks.carouselIntact = true;
     const board = await owner.context().newPage();
     board.on("pageerror", error => pageErrors.push({ path: new URL(board.url()).pathname, message: error.message }));
-    await board.goto(origin + "/studio/posters");
-    const poster = await cardFromUi(board, origin, "Контрольная афиша");
+    await board.goto(origin + "/studio/youtube-shorts");
+    await board.getByRole("button", {name:"Создать Shorts"}).click();
+    await board.waitForURL(url => url.pathname === "/studio/youtube-shorts" && url.searchParams.has("edit") && url.searchParams.get("edit") !== "new");
+    const shortId = new URL(board.url()).searchParams.get("edit");
+    assert.equal((await json(await board.request.get(base + "/cards/" + shortId), "Shorts draft")).format,"youtube-shorts");
+    await board.reload();
+    await board.getByTestId("reel-edit-desk").getByRole("region",{name:"Монтажный чат"}).waitFor();
+    checks.shortsCreationAndEditor = true;
+    await board.goto(origin + "/studio/aesthetic-graphics");
+    const graphic = await cardFromUi(board, origin, "Контрольная инфографика");
     await board.getByTestId("production-upload-background").setInputFiles(png);
     await board.getByTestId("production-send-background").click();
     await board.getByRole("img", { name: path.basename(png), exact: true }).waitFor();
-    const posterView = await json(await board.request.get(base + "/cards/" + poster.id), "PNG poster");
-    assert.equal(posterView.assets[0].mime, "image/png");
-    assert.equal(posterView.assets[0].sha256, sha256(await readFile(png)));
-    assert.deepEqual(posterView.assets[0].metadata, { width: 720, height: 900 });
+    const graphicView = await json(await board.request.get(base + "/cards/" + graphic.id), "PNG graphic");
+    assert.equal(graphicView.assets[0].mime, "image/png");
+    assert.equal(graphicView.assets[0].sha256, sha256(await readFile(png)));
+    assert.deepEqual(graphicView.assets[0].metadata, { width: 720, height: 900 });
     await board.goto(origin + "/studio/heygen-reels");
     const avatar = await cardFromUi(board, origin, "Контрольный сценарий аватара");
     const unavailable = board.getByTestId("production-job-heygen_reels_produce");
@@ -508,7 +516,7 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     });
     assert.equal(denied.status(), 409);
     assert.equal((await denied.json()).error, "engine_unavailable");
-    checks.posterPngAndPlanningOnly = true;
+    checks.graphicsPngAndPlanningOnly = true;
     await owner.getByTestId("studio-production").getByRole("button", { name: "Выйти" }).click();
     await owner.getByTestId("production-signin").waitFor();
     assert.equal((await owner.request.get(fileUrl)).status(), 401);

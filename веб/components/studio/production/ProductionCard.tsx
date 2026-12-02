@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Pencil } from "lucide-react";
+import { usesReelEditor } from "../modules";
 import { ReelEditDesk } from "../reels/ReelEditDesk";
 import { AssetUpload } from "./AssetUpload";
 import { DriveVideoCover } from "./DriveVideoCover";
@@ -131,7 +132,7 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
   const done = (type: string) => jobs.find(job => job.type === type && job.status === "succeeded");
   const uploads = (role: Role) => <AssetUpload cardId={id} csrf={csrf} role={role} assets={card.assets} onComplete={refresh} onExpired={onExpired}/>;
   const approved = (job: Job) => ("approved" in job && job.approved === true) || job.id === card.approvedScriptJobId || job.id === card.approvedFinalJobId;
-  const isReel = format.id === "custom-reels";
+  const isReel = usesReelEditor(format.id);
   const isGraphics = format.acceptsBackground === true;
   const isArticle = format.id === "site-articles" || format.id === "tg-articles";
   const versionJobs = jobs.filter(job => job.status === "succeeded" && (driveUrl(job.driveVideo?.driveUrl) || privateMediaUrl(job.playbackUrl)) && (job.type === "reel_render" || job.type === "reel_revision"));

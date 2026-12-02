@@ -7,7 +7,7 @@ import { acceptLivePlanning } from "./test-studio-planning-browser.mjs";
 
 // Use a public-development fixture: examples and the montage request stay in
 // isolated local storage. No worker, social publisher or model provider runs here.
-export async function acceptMobileStudio({ browser, origin, original, storage, eventSecret }) {
+export async function acceptMobileStudio({ browser, origin, original, storage, eventSecret, mediaSecret }) {
   const context = await browser.newContext({
     viewport: { width: 360, height: 800 }, deviceScaleFactor: 1,
     hasTouch: true, isMobile: true, reducedMotion: "reduce", ignoreHTTPSErrors: true,
@@ -39,12 +39,22 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     }
 
     await visit("/studio", "module-card");
+    const mobileNav = page.getByRole("navigation",{name:"Разделы фабрики"});
+    const navPalette = nav => nav.getByRole("link").evaluateAll(links => Object.fromEntries(links.map(link =>
+      [link.getAttribute("href"), getComputedStyle(link).color])));
+    const mobileColors = await navPalette(mobileNav);
+    assert(mobileColors["/studio"] && mobileColors["/plan"]);
+    await page.setViewportSize({width:1440,height:900});
+    const desktopColors = await navPalette(page.getByRole("complementary",{name:"Главная навигация"}));
+    for (const href of ["/studio","/plan","/growth"]) assert.equal(mobileColors[href],desktopColors[href],href + " цвет меню");
+    await page.setViewportSize({width:360,height:800});
     const studioTiles = await page.getByTestId("module-card").evaluateAll(tiles => tiles.map(tile => ({
       href: tile.getAttribute("href"), id: tile.dataset.moduleId, label: tile.querySelector("strong")?.textContent.trim(),
       icon: tile.querySelector("svg[data-studio-icon]")?.getAttribute("data-studio-icon"),
     })));
     const modules = studioTiles.map(tile => tile.href);
-    assert(modules.includes("/studio/custom-reels"));
+    for (const id of ["custom-reels","youtube-shorts","custom-clips-to-reels"]) assert(modules.includes("/studio/" + id),id);
+    for (const id of ["posters","word-cards"]) assert(!modules.includes("/studio/" + id),id);
     for (const [route, anchor] of [
       ["/studio", "module-card"], ...modules.map(route => [route, "studio-module-page"]),
       ["/studio/custom-reels/mesh", "studio-module-page"], ["/admin/mesh", "module-card"],
@@ -69,12 +79,22 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
         ({kind:"visit",id:"qa-visit-" + i,personId:"qa-reader-" + i,at:new Date().toISOString(),contentId}))},
     });
     assert(ingest.ok(),"Загрузка показателей в изолированный ситцентр");
-    const expectedReach = {"custom-reels":2,"carousel-engine":1,all:3};
+    const month = new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Moscow",year:"numeric",month:"2-digit"}).format(new Date());
+    const media = await page.request.post(origin + "/api/growth-workspace/analytics/events",{
+      headers:{Authorization:"Bearer " + mediaSecret},
+      data:{source:"instagram",events:[
+        {id:"qa-reel-month",contentId:sourceCard("REL"),metrics:{views:111,shares:3}},
+        {id:"qa-carousel-month",contentId:sourceCard("CAR"),metrics:{views:42,likes:14,shares:0,saves:2}},
+      ].map(event => ({...event,kind:"mediaPeriod",period:"month",key:month,at:new Date().toISOString()}))},
+    });
+    assert(media.ok(),"Загрузка месячных метрик публикаций: " + media.status());
     await visit("/studio/custom-reels/analytics","growth-center-funnel");
     await page.waitForURL(url => url.pathname === "/growth" && url.searchParams.get("module") === "custom-reels");
     const formats = page.getByRole("group",{name:"Формат контента"});
     const scopedButtons = formats.locator('button[data-testid^="growth-format-"]:not([data-testid="growth-format-all"])');
-    assert((await scopedButtons.count()) >= 12);
+    assert.equal(await scopedButtons.count(),10);
+    for (const id of ["posters","word-cards","custom-clips-to-reels"]) assert.equal(await formats.getByTestId("growth-format-" + id).count(),0);
+    await formats.getByRole("button",{name:"Общие",exact:true}).waitFor();
     for (const button of await scopedButtons.all()) {
       const id = (await button.getAttribute("data-testid")).slice("growth-format-".length);
       const tile = studioTiles.find(item => item.id === id);
@@ -82,7 +102,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       assert.equal((await button.innerText()).trim(),tile.label);
       assert.equal(await button.locator("svg[data-studio-icon]").getAttribute("data-studio-icon"),tile.icon);
     }
-    for (const key of ["custom-reels","carousel-engine","all"]) {
+    for (const key of ["custom-reels","carousel-engine","site-articles","youtube","youtube-shorts","all"]) {
       const btn = formats.getByTestId("growth-format-" + key);
       if (key !== "custom-reels") {
         const loaded = page.waitForResponse(r => {
@@ -97,7 +117,33 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       }
       assert.equal(await btn.getAttribute("aria-pressed"),"true");
       assert.equal(new URL(page.url()).searchParams.get("module") || "all",key);
-      await page.getByTestId("growth-stage-awareness").getByText(String(expectedReach[key]),{exact:true}).waitFor();
+      const awareness = page.getByTestId("growth-stage-awareness");
+      const engagement = page.getByTestId("growth-stage-desire");
+      const metric = async (group,id,text) => {
+        const value = group.locator('[data-metric="' + id + '"]');
+        await value.filter({hasText:text}).waitFor();
+        assert.equal(await value.textContent(),text,key + ": " + id);
+      };
+      if (key === "custom-reels") {
+        await metric(awareness,"views","111");
+        await metric(engagement,"shares","3");
+      } else if (key === "carousel-engine") {
+        await metric(awareness,"views","42");
+        await metric(awareness,"likes","14");
+        await metric(engagement,"shares","0");
+        await metric(engagement,"saves","2");
+      } else if (key === "site-articles") {
+        assert.equal(await engagement.count(),0);
+        await page.getByTestId("growth-stage-registration").waitFor();
+      } else if (key === "youtube") {
+        await metric(awareness,"averageWatchSeconds","Нет данных");
+        await metric(engagement,"comments","Нет данных");
+      } else if (key === "youtube-shorts") {
+        await metric(awareness,"views","Нет данных");
+        await metric(engagement,"shares","Нет данных");
+      } else {
+        await awareness.getByText("Узнали о клубе",{exact:true}).waitFor();
+      }
       await withinScreen(page.getByTestId("growth-center-funnel"),key + " воронка");
     }
 
@@ -199,19 +245,31 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     assert.equal(new URL(await draftLink.getAttribute("href"), page.url()).href, editorUrl);
     await Promise.all([page.waitForURL(editorUrl, {waitUntil:"domcontentloaded"}), draftLink.tap()]);
     await chat.waitFor();
+    const modes = desk.getByRole("group",{name:"Режим монитора"});
+    const tab = name => modes.getByRole("button",{name,exact:true}).tap();
     for (const width of [320,360,390,768,1440]) {
       await page.setViewportSize({width,height:800});
       const chatBox = await withinScreen(chat, "Чат");
-      const videoBox = await withinScreen(desk.getByTestId("reel-source-monitor"), "Монитор");
-      assert(chatBox.x + chatBox.width <= videoBox.x + 1, "Монитор должен быть справа от чата при " + width);
+      if (width < 768) {
+        const deskBox = await withinScreen(desk,"Монтажная");
+        const tabsBox = await withinScreen(modes,"Вкладки");
+        assert(chatBox.width >= deskBox.width - 28,"Чат должен занимать ширину монтажной");
+        assert(tabsBox.y + tabsBox.height <= chatBox.y + 1 && deskBox.x + deskBox.width - tabsBox.x - tabsBox.width <= 12,
+          "Вкладки должны быть справа вверху");
+        assert.equal(await desk.getByTestId("reel-source-monitor").isVisible(),false);
+        assert.equal(await modes.getByRole("button",{name:"Чат"}).getAttribute("aria-pressed"),"true");
+      } else {
+        const videoBox = await withinScreen(desk.getByTestId("reel-source-monitor"), "Монитор");
+        assert(chatBox.x + chatBox.width <= videoBox.x + 1,"Монитор должен быть справа от чата");
+      }
     }
     await page.setViewportSize({width: 360, height: 800});
-    const modes = desk.getByRole("group",{name:"Режим монитора"});
-    assert.deepEqual(await modes.getByRole("button").allTextContents(),["Сценарий","Исходник","Результат"]);
+    assert.deepEqual(await modes.getByRole("button").allTextContents(),["Чат","Сценарий","Исходники","Результат"]);
     await modes.getByRole("button",{name:"Сценарий"}).tap();
     const plan = desk.getByTestId("reel-storyboard");
     assert.equal(await plan.locator("textarea,input:not([type=checkbox]),[contenteditable=true]").count(),0);
     assert.equal(await desk.getByTestId("reel-edit-uploads").isVisible(),false);
+    await tab("Чат");
     const ask = "Напиши сценарий встречи и покадровый план";
     await chat.getByRole("textbox",{name:"Сообщение"}).fill(ask);
     const [created] = await Promise.all([
@@ -231,6 +289,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       await rename(output + ".tmp",output);
     };
     await writeTerminal(scriptTurn,{reply:"Обновила вступление и первый кадр.",evidence:"history",shootingPlan:scenario});
+    await tab("Сценарий");
     const markdown = plan.getByTestId("reel-script-markdown");
     await markdown.getByRole("heading",{name:"Вступление",exact:true}).waitFor();
     await markdown.getByText("вопрос о клубе",{exact:true}).waitFor();
@@ -249,11 +308,13 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     assert(download.ok() && download.headers()["content-type"]?.includes("text/markdown"));
     const markdownText = await download.text();
     assert(markdownText.includes(scenario.script) && markdownText.includes("[x]") && markdownText.includes(scenario.shots[0].text));
-    await modes.getByRole("button",{name:"Исходник"}).tap();
+    await modes.getByRole("button",{name:"Исходники"}).tap();
     const uploads = desk.getByTestId("reel-edit-uploads");
-    assert((await uploads.boundingBox()).x >= (await chat.boundingBox()).x + (await chat.boundingBox()).width - 1);
+    await withinScreen(uploads,"Добавление исходников");
+    assert.equal(await chat.isVisible(),false);
     await uploads.click();
     await desk.getByTestId("production-drive-url-footage").waitFor();
+    await tab("Чат");
     const mic = chat.getByTestId("reel-dictation");
     await mic.tap();
     await chat.getByRole("button",{name:"Остановить диктовку"}).waitFor();
@@ -273,6 +334,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await rename(resultPath + ".tmp",resultPath);
     await chat.getByText("Расшифровка добавлена в сообщение").waitFor();
     assert.equal(await chat.getByRole("textbox",{name:"Сообщение"}).inputValue(),spoken);
+    await tab("Исходники");
     const source = desk.getByLabel("Видео в мониторе");
     const reference = source.locator('optgroup[label="Рилсы-прототипы"] option').first();
     await reference.waitFor({state: "attached"});
@@ -285,7 +347,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await monitorMode.getByRole("button",{name:"Результат"}).tap();
     await monitor.getByText("Готовой версии пока нет",{exact:false}).waitFor();
     assert.equal(await desk.getByTestId("reel-edit-uploads").isVisible(),false);
-    await monitorMode.getByRole("button",{name:"Исходник"}).tap();
+    await monitorMode.getByRole("button",{name:"Исходники"}).tap();
     await monitor.getByRole("button", {name: "Воспроизвести"}).tap();
     await monitor.getByRole("button", {name: "Стоп"}).tap();
     const video = monitor.locator("video");
@@ -297,10 +359,14 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await timeline.focus();
     await timeline.press("ArrowRight");
     assert(await video.evaluate(el => el.currentTime > 0));
+    await tab("Чат");
     const text = "Поставь титр в выбранный момент ролика";
     await chat.getByRole("textbox", {name: "Сообщение"}).fill(text);
     assert(await chat.getByRole("button", {name: "Отправить"}).isDisabled(), "Незагруженный файл не должен попадать в задание");
+    await tab("Исходники");
     await desk.getByTestId("production-send-footage").tap();
+    await tab("Чат");
+    assert.equal(await chat.getByRole("textbox",{name:"Сообщение"}).inputValue(),text);
     const submitted = page.waitForResponse(r => r.url().endsWith("/edit-chat") && r.request().method() === "POST");
     await chat.getByRole("button", {name: "Отправить"}).tap();
     const turn = (await (await submitted).json()).turns.at(-1);
@@ -343,6 +409,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       title:"Долгое прощание",provider:"Студия",license:"Оригинальная вставка",sha256:createHash("sha256").update(binary).digest("hex"),
       bytes:binary.length,metadata:{duration:2,width:160,height:284},
     }},[{name:"insert.mp4",mimeType:"video/mp4"}]);
+    await tab("Исходники");
     const insertList = desk.getByTestId("reel-inserts");
     const insert = insertList.getByRole("button",{name:/Долгое прощание/});
     await insert.waitFor();
@@ -357,6 +424,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await monitor.getByRole("button",{name:"Стоп"}).tap();
     assert(await insertedPlayer.evaluate(el => el.paused));
     await page.reload();
+    await tab("Исходники");
     await insert.waitFor();
     await desk.getByTestId("reel-edit-uploads").click();
     await desk.getByTestId("production-drive-url-footage").fill("https://drive.google.com/drive/folders/qa_video_source_folder");
@@ -371,6 +439,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       result:{data:{files:[{id:"qa_clip_from_folder",name:"Кадр из папки.mp4"}]}}}));
     await rename(scanFile + ".tmp",scanFile);
     await page.reload();
+    await tab("Исходники");
     await desk.getByText(/Файлы папки добавлены в очередь импорта/).waitFor();
     await acceptLivePlanning({page,origin,cardId,title});
     assert.deepEqual(errors, [], "Необработанная ошибка мобильной Студии");

@@ -67,6 +67,45 @@ async function test() {
     assert.equal(reels.comparison?.["site-articles"].desire, 1);
     assert.equal(reels.comparison?.["custom-reels"].awareness, 1);
     assert(!reels.impact.explicit);
+    const firstMedia = {id:"first-media", kind:"mediaSnapshot", contentId:"clip-code", at:"2026-11-24T12:00:00Z",
+      publishedDay:"2026-11-23", observedFormat:"custom-reels", metrics:{views:100, shares:0, saves:3}};
+    const firstDec = { ...firstMedia, id:"next-snapshot", at:"2026-12-01T10:00:00Z", metrics:{views:130,shares:5} };
+    await recordAnalyticsEvents("instagram", [firstMedia, firstDec], directory, clock);
+    assert.equal((await recordAnalyticsEvents("instagram",[firstDec],directory,clock)).replayed,1);
+    const mediaFormats = {...formats, "clip-code":"custom-clips-to-reels", clip:"custom-clips-to-reels", yt:"youtube", yt2:"youtube", short:"youtube-shorts", telegram:"tg-articles", article:"site-articles"};
+    const aliases = {"clip-code":"clip"};
+    const old = await analyticsReport("2026-11",directory,"custom-reels",mediaFormats,aliases);
+    assert.equal(old.metrics?.views,100);
+    assert.equal(old.metrics?.shares,0);
+    assert.equal(old.weeks.find(w=>w.key==="2026-11-23")?.metrics?.views,100);
+    const next = await analyticsReport("2026-12",directory,"custom-clips-to-reels",mediaFormats,aliases);
+    assert.equal(next.module,"custom-reels");
+    assert.deepEqual(next.metrics,{views:30,likes:null,shares:5,saves:null,comments:null,averageWatchSeconds:null});
+    assert.equal(next.impactMetrics?.clip.views,30);
+    const native = {id:"ig-dec",kind:"mediaPeriod",contentId:"clip",period:"month",key:"2026-12",at:"2026-12-02T12:00:00Z",metrics:{views:41, shares:11}};
+    await recordAnalyticsEvents("instagram",[native,{...native,id:"ig-late-arrival",at:"2026-12-01T12:00:00Z",metrics:{views:13,shares:2}}], directory,clock);
+    const corrected = await analyticsReport("2026-12",directory,"custom-reels",mediaFormats,aliases);
+    assert.equal(corrected.metrics?.views,41); // same publication under two IDs, native bucket wins
+    assert.equal(corrected.weeks.find(w=>w.key==="2026-11-30")?.metrics?.views,30); // independent week
+    const yt = {...native,contentId:"yt",id:"long-form",metrics:{views:10,likes:2,comments:1,watchSeconds:600,watchedViews:10}};
+    await recordAnalyticsEvents("youtube",[yt, {...yt,id:"second",contentId:"yt2",metrics:{views:30, watchSeconds:300, watchedViews:30}},
+      {...yt,id:"short-form",contentId:"short",metrics:{views:21,shares:4}},
+      {...yt,id:"wrong-channel",contentId:"clip",metrics:{views:999999}}],directory,clock);
+    assert.equal((await analyticsReport("2026-12",directory,"youtube",mediaFormats,aliases)).metrics?.averageWatchSeconds,22.5);
+    assert.equal((await analyticsReport("2026-12",directory,"youtube-shorts",mediaFormats,aliases)).metrics?.views,21);
+    await recordAnalyticsEvents("telegram",[{...native,id:"tg-post",contentId:"telegram",metrics:{views:31}}],directory,clock);
+    await recordAnalyticsEvents("site",["pv-a","pv-b"].map(id=>({...registered,id,kind:"visit",at:"2026-12-01T12:00:00Z",contentId:"article"})),directory,clock);
+    const general = await analyticsReport("2026-12",directory,"all",mediaFormats,aliases);
+    assert.equal(general.metrics?.views,41+40+21+31+2);
+    assert.equal(general.counts.awareness,1); // known people independent of total views
+    await assert.rejects(recordAnalyticsEvents("site",[native],directory,clock),errorCode("invalid_source_event"));
+    await assert.rejects(recordAnalyticsEvents("youtube",[{...yt,metrics:{watchSeconds:20}}],directory,clock),errorCode("invalid_events"));
+    const unknownBaseline = {...firstMedia,contentId:"discovered-older",publishedDay:"2025-02-01",id:"older-ig",metrics:{views:12000}};
+    await recordAnalyticsEvents("instagram",[unknownBaseline],directory,clock);
+    assert.equal((await analyticsReport("2026-11",directory,"custom-reels",mediaFormats,aliases)).metrics?.views,100);
+    await recordAnalyticsEvents("instagram",[{...unknownBaseline,id:"older-ig-again",at:firstDec.at,metrics:{views:12004}}],directory,clock);
+    assert.equal((await analyticsReport("2026-12",directory,"custom-reels",mediaFormats,aliases)).metrics?.views,45);
+
     console.log("Growth analytics: retries, concurrent writes, atomic conflicts, Moscow periods, lifetime backfill, reach snapshots, attribution, auth and unknowns passed");
   } finally { await rm(directory, {recursive:true, force:true}); }
 }

@@ -96,12 +96,12 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     assert.match(editing.searchParams.get("edit") || "",/^prototype-/);
     assert.equal(editing.searchParams.get("monitor"),"source");
     const modes = desk.getByRole("group",{name:"Режим монитора"});
-    assert.equal(await modes.getByRole("button",{name:"Исходник"}).getAttribute("aria-pressed"),"true");
+    assert.equal(await modes.getByRole("button",{name:"Исходники"}).getAttribute("aria-pressed"),"true");
     await desk.locator('iframe[src="https://www.instagram.com/reel/VernatunTest1/embed/"]').waitFor();
     await modes.getByRole("button",{name:"Результат"}).click();
     await desk.getByText("Готовой версии пока нет",{exact:false}).waitFor();
     assert.equal(await desk.locator("iframe").count(),0);
-    await modes.getByRole("button",{name:"Исходник"}).click();
+    await modes.getByRole("button",{name:"Исходники"}).click();
     await chat.getByRole("button",{name:"Разобрать рилс"}).click();
     await chat.getByText(/Разбери хук/).first().waitFor();
     await page.goto(origin+"/studio/custom-reels");

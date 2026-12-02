@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clapperboard, LockKeyhole } from "lucide-react";
+import { usesReelEditor } from "../modules";
 import { ProductionCard } from "./ProductionCard";
 import { openProductionSession, productionRequest, errorText, ProductionError, type CardSummary, type Format } from "./client";
 import styles from "./production.module.css";
@@ -58,7 +59,7 @@ export function ProductionPanel({format, onOwnerAccess, editTarget, onCards}: {f
     finally { setBusy(false); }
   }
 
-  const reel = format.id === "custom-reels";
+  const reel = usesReelEditor(format.id);
   return <section className={reel ? styles.panel + " " + styles.reelShell : styles.panel} aria-label="Производство" data-testid="studio-production">
     {(!reel || (session?.authenticated && !session.publicDevelopment)) && <header className={styles.header}>
       {!reel && <div className={styles.heading}><Clapperboard size={25} aria-hidden="true"/><div><p className={styles.kicker}>Производство</p><h2>{format.label}</h2></div></div>}
@@ -72,13 +73,13 @@ export function ProductionPanel({format, onOwnerAccess, editTarget, onCards}: {f
       <button className={styles.primary} type="submit" data-testid="production-signin" disabled={busy || !secret}>{busy ? "Входим…" : "Войти в производство"}</button>
     </form>}
     {session?.authenticated && session.csrfToken && (reel && editTarget === "new"
-      ? <NewReelDraft csrf={session.csrfToken} onExpired={expired}/>
+      ? <NewReelDraft moduleId={format.id} csrf={session.csrfToken} onExpired={expired}/>
       : <CardLibrary key={format.id} format={format} csrf={session.csrfToken} onExpired={expired} editTarget={editTarget} onCards={onCards}/>)}
 
   </section>;
 }
 
-function NewReelDraft({csrf, onExpired}: {csrf: string; onExpired: () => void}) {
+function NewReelDraft({moduleId, csrf, onExpired}: {moduleId: string; csrf: string; onExpired: () => void}) {
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -98,13 +99,13 @@ function NewReelDraft({csrf, onExpired}: {csrf: string; onExpired: () => void}) 
         }
         try {
           await productionRequest("/cards", {method:"POST", signal,
-            body:JSON.stringify({id,format:"custom-reels",title:"Новый рилс"})}, csrf);
+            body:JSON.stringify({id,format:moduleId,title:moduleId === "youtube-shorts" ? "Новый Shorts" : "Новый рилс"})}, csrf);
         } catch (err) {
           if (!(err instanceof ProductionError && err.status === 409)) throw err;
           const existing = await productionRequest<CardSummary & {format: string}>("/cards/" + id, {signal});
-          if (existing.format !== "custom-reels") throw err;
+          if (existing.format !== moduleId) throw err;
         }
-        if (!signal.aborted) window.location.replace("/studio/custom-reels?edit=" + id);
+        if (!signal.aborted) window.location.replace("/studio/" + encodeURIComponent(moduleId) + "?edit=" + id);
       } catch (err) {
         if (signal.aborted) return;
         if (err instanceof ProductionError && err.status === 401) onExpired();
@@ -116,7 +117,7 @@ function NewReelDraft({csrf, onExpired}: {csrf: string; onExpired: () => void}) 
       document.addEventListener("prerenderingchange", start, {once:true});
     } else start();
     return () => { controller.abort(); document.removeEventListener("prerenderingchange", start); };
-  }, [csrf, onExpired, attempt]);
+  }, [moduleId, csrf, onExpired, attempt]);
   return error
     ? <div role="alert">{error} <button type="button" data-testid="reel-create-retry" onClick={() => setAttempt(n => n+1)}>Повторить создание</button></div>
     : <p role="status">Открываем монтажную…</p>;
@@ -174,7 +175,7 @@ function CardLibrary({format, csrf, onExpired, editTarget, onCards}: {format: Fo
     } finally { createLock.current = false; setBusy(false); }
   }
 
-  const reel = format.id === "custom-reels";
+  const reel = usesReelEditor(format.id);
   const editingId = reel ? editTarget : id;
   return <>
     {!reel && <div className={styles.library}>

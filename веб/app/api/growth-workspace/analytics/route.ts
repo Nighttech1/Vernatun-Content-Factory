@@ -12,10 +12,11 @@ export async function GET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
     const month = params.get("month") ?? currentAnalyticsMonth();
-    const moduleId = params.get("module") || "all";
+    const requested = params.get("module") || "all";
+    const moduleId = requested === "custom-clips-to-reels" ? "custom-reels" : requested;
     const formats = await analyticsFormats();
     if (moduleId !== "all" && !formats.ids.has(moduleId)) throw new AnalyticsError("invalid_module");
-    return NextResponse.json(await analyticsReport(month, undefined, moduleId, formats.cards), { headers });
+    return NextResponse.json(await analyticsReport(month, undefined, moduleId, formats.cards, formats.aliases), { headers });
   } catch (error) {
     const { code, status } = error instanceof AnalyticsError ? error : new AnalyticsError("analytics_unavailable", 503);
     return NextResponse.json({ error: code }, { status, headers });

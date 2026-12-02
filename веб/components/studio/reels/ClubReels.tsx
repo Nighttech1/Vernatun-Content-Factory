@@ -12,11 +12,12 @@ import styles from "./gallery.module.css";
 type Props = {
   posts: FeedPost[];
   limit: number;
+  shorts?: boolean;
   drafts: CardSummary[];
   loading: boolean;
 };
 
-export function ClubReels({ posts, drafts, loading, limit }: Props) {
+export function ClubReels({ posts, drafts, loading, limit, shorts = false }: Props) {
   const [tab, setTab] = useState<"published" | "drafts" | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [failedVideo, setFailedVideo] = useState<string | null>(null);
@@ -40,10 +41,10 @@ export function ClubReels({ posts, drafts, loading, limit }: Props) {
   else if (ranking === "title") filtered.sort((a,b)=>a.title.localeCompare(b.title,"ru"));
   else if (ranking === "tags") filtered.sort((a,b)=>Number(!a.tags.length)-Number(!b.tags.length) || (a.tags[0] || "").localeCompare(b.tags[0] || "","ru"));
   const visible = published ? filtered.slice(0,limit) : filtered;
-  return <section aria-label="Наши рилсы" data-testid="carousel-ours" tabIndex={0} className={styles.club}>
+  return <section aria-label={shorts ? "Наши Shorts" : "Наши рилсы"} data-testid="carousel-ours" tabIndex={0} className={styles.club}>
     <header className={styles.heading}>
       <h2>Наши</h2>
-      <div className={styles.tabs} role="group" aria-label="Наши рилсы">
+      <div className={styles.tabs} role="group" aria-label={shorts ? "Наши Shorts" : "Наши рилсы"}>
         <button type="button" aria-label="Опубликовано" title="Опубликовано" aria-pressed={published} onClick={() => {setTab("published"); setPlaying(null);}}>
           <Radio size={16} aria-hidden/><span>Опубликовано</span>
         </button>
@@ -66,7 +67,7 @@ export function ClubReels({ posts, drafts, loading, limit }: Props) {
         return <ReelGalleryCard key={post.id} tags={cardTags} title={post.title} description={post.description} cover={post.thumbUrl}
           onOpen={() => setPlaying(post.id)} player={player} counts={post.reelMetrics || {}}/>;
       })}
-      {!visible.length && <p role="status" className={styles.empty}>{(query.trim() || activeTag) && items.length ? "По этому фильтру рилсов нет." : published ? loading ? "Загружаем рилсы…" : "В ленте пока нет опубликованных рилсов." : "Черновиков пока нет."}</p>}
+      {!visible.length && <p role="status" className={styles.empty}>{(query.trim() || activeTag) && items.length ? "По этому фильтру рилсов нет." : published ? loading ? "Загружаем рилсы…" : shorts ? "В ленте пока нет опубликованных Shorts." : "В ленте пока нет опубликованных рилсов." : "Черновиков пока нет."}</p>}
     </div>
   </section>;
 }
