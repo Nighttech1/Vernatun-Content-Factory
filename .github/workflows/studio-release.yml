@@ -90,7 +90,7 @@ jobs:
           cp -a "$src/public" "$src/.next/standalone/"
           cp -a "$src/.next/static" "$src/.next/standalone/.next/static"
           tar -C "$src/.next/standalone" -czf payload/app.tar.gz .
-          git archive "$SOURCE" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' scripts/studio/seed-pilot.py | gzip > payload/worker.tar.gz
+          git archive "$SOURCE" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' scripts/studio/seed-pilot.py scripts/studio/director-board.py | gzip > payload/worker.tar.gz
           cp "$src/data/growth/vernatun.json" payload/dataset.json
           git show 980bcc94bc2a0f94ce835a5550f9db2633d39f85:scripts/deploy-growth-center.sh > payload/web-release.sh
           cp scripts/studio/apply-release.sh payload/
