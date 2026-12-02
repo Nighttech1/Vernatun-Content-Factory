@@ -2,6 +2,7 @@
 import fcntl
 import hashlib
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -150,5 +151,32 @@ def main(stage):
             prune(WORKER / "releases" / version, stage / (version + ".tgz"), git=True)
 
 
+def reclaim_archived_web():
+    # These two retired builds predate both the live app and its immediate rollback.
+    current = WEB / "releases" / "0264cd277a7f7048e212c63168a6ec377b04b9c1"
+    rollback = WEB / "releases" / "4acfd3a5021ca44a12d5e54f744a323ff464f5b0"
+    retired = ("9d6f4adc6e0b2722dd91656c6b0a45a31aa0690f", "53c53f71ca01a895468178ec2e0e30db0724f066")
+    with open("/run/lock/vernatun-studio-install.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if (WEB / "current").resolve(strict=True) != current or rollback.resolve(strict=True) != rollback:
+            raise RuntimeError("Unexpected live or rollback release")
+        subprocess.run(["systemctl", "is-active", "--quiet", "content-factory.service"], check=True)
+        for version in retired:
+            root = WEB / "releases" / version
+            if not root.exists() or shutil.disk_usage(WEB).free >= 7120000000:
+                continue
+            for record in sorted((WEB / "backups").glob("*/old-current")):
+                if record.resolve(strict=True) != record or not re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{40}", record.parent.name):
+                    continue
+                if record.read_text().strip() == str(root):
+                    prune(root, record.parent / "previous-release.tar.gz", git=False)
+                    if not root.exists():
+                        break
+        print("CF_AVAILABLE_BYTES", shutil.disk_usage(WEB).free, flush=True)
+
+
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    if sys.argv[1:] == ["--archived-web"]:
+        reclaim_archived_web()
+    else:
+        main(Path(sys.argv[1]))
