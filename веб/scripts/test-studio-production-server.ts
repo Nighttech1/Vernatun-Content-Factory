@@ -115,6 +115,35 @@ async function test() {
     assert.equal((await ok("PATCH",planUrl,{shotId:shot.id,done:true})).revision,2);
     assert.equal((await ok("GET",planUrl)).shots[0].done,true);
 
+    const studioChat = base+"/edit-chat";
+    const edit = (text:string) => ok("POST",studioChat,{requestId:randomUUID(),message:text}).then(x=>x.turns.at(-1));
+    const planEdit = await edit("Перепиши заголовок сценария и уточни действие первого кадра");
+    const revisedPlan = {script:"## Встреча в клубе",shots:[{...shot,done:undefined,text:"Улыбнуться в камеру"}]};
+    const finishPlan = async (id:string, script = revisedPlan.script) => {
+      await mkdir(path.join(root,"results"),{recursive:true});
+      await writeFile(path.join(root,"results",id+".json"),JSON.stringify({jobId:id,cardId:"test-reel",
+        type:"reel_edit_chat",status:"succeeded",result:{data:{reply:"Обновила текст.",shootingPlan:{...revisedPlan,script}}}}));
+    };
+    await ok("PATCH",planUrl,{shotId:shot.id,done:false});
+    await ok("PATCH",planUrl,{shotId:shot.id,done:true});
+    await finishPlan(planEdit.id);
+    const projections = await Promise.all([ok("GET",planUrl),ok("GET",planUrl)]);
+    assert.deepEqual(projections[0],projections[1]);
+    assert.equal(projections[0].revision,5);
+    assert.deepEqual(projections[0].shots,[{...shot,text:"Улыбнуться в камеру",done:true}]);
+    assert.equal((await ok("GET",studioChat)).turns.at(-1).planStatus,"applied");
+    const md = await req("GET",planUrl+".md");
+    assert.equal(md.status,200);
+    assert.match(md.headers.get("Content-Type")||"",/^text\/markdown/);
+    assert.match(await md.text(),/## Встреча в клубе[\s\S]*\[x\] Кадр 1/);
+    const conflict = await edit("Измени заголовок ещё раз");
+    const queued = JSON.parse(await readFile(path.join(root,"queue",conflict.id+".json"),"utf8"));
+    assert.equal(queued.context.shootingPlan.script,revisedPlan.script);
+    await ok("PUT",planUrl,{...projections[0],script:"Сохранённая в другой вкладке редакция"});
+    await finishPlan(conflict.id,"Запоздалая версия");
+    assert.equal((await ok("GET",studioChat)).turns.at(-1).planStatus,"conflict");
+    assert.equal((await ok("GET",planUrl)).script,"Сохранённая в другой вкладке редакция");
+
     const dictationId = randomUUID(), dictationUrl = base+"/dictation/"+dictationId;
     assert.equal((await req("POST",dictationUrl,wav)).status,415);
     for (let replay=0; replay<2; replay++) {
@@ -195,7 +224,7 @@ async function test() {
         const generated = await ok("GET",planUrl+"?generated=1");
         assert.equal(generated.script,"Реплика сценариста");
         assert.deepEqual(generated.shots[0],{id:generated.shots[0].id,scene:"Крупный план",timing:"0–3",text:"Показать дверь\nОткрыто!",done:false});
-        assert.deepEqual(await ok("GET",planUrl),{revision:2,script:plan.script,shots:[{...shot,done:true}]});
+        assert.deepEqual(await ok("GET",planUrl),{...projections[0],revision:6,script:"Сохранённая в другой вкладке редакция"});
       } else await terminal(current);
       if (["reel_script","reel_storyboard"].includes(kind)) {
         assert.equal((await detail()).jobs.find(j=>j.type==="full")?.status,"waiting_approval");

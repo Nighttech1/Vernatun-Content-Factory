@@ -1,18 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowUpRight, Clapperboard, FileText, Film, Image as ImageIcon, Layers, LayoutGrid, Send, Video } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import styles from "./studio-catalog.module.css";
 import {
   type StudioModule,
-  mergeStudioModules,
   studioModuleHref,
 } from "@/components/studio/modules";
 import { useStudioStore } from "@/lib/studio-store";
-
-const formatIcons = { Clapperboard, FileText, Image: ImageIcon, Layers, Send, Video };
+import { useStudioCatalog } from "./useStudioCatalog";
+import { StudioModuleIcon } from "./StudioModuleIcon";
 
 const STAGGER = 0.08;
 const SPRING = { type: "spring" as const, damping: 28, stiffness: 280 };
@@ -21,18 +19,7 @@ export function ModuleSelectorGrid({productionModules = []}: {productionModules?
   const reduceMotion = useReducedMotion();
   const selectedModuleId = useStudioStore((s) => s.selectedModuleId);
   const setSelectedModuleId = useStudioStore((s) => s.setSelectedModuleId);
-  const customModules = useStudioStore((s) => s.customModules);
-  const hydrateCustomModules = useStudioStore((s) => s.hydrateCustomModules);
-
-  useEffect(() => {
-    void hydrateCustomModules();
-  }, [hydrateCustomModules]);
-
-  const tiles = mergeStudioModules(customModules);
-  const known = new Set(tiles.map(tile => tile.id));
-  tiles.push(...productionModules.filter(tile => !known.has(tile.id)));
-
-  tiles.sort((a, b) => Number(b.id === "custom-reels") - Number(a.id === "custom-reels"));
+  const tiles = useStudioCatalog(productionModules);
 
   const gridVariants = {
     hidden: {},
@@ -76,8 +63,6 @@ export function ModuleSelectorGrid({productionModules = []}: {productionModules?
           const selected = selectedModuleId === mod.id;
           const href = studioModuleHref(mod.id);
 
-          const Icon = mod.id === "custom-reels" ? Film : formatIcons[mod.icon as keyof typeof formatIcons] ?? LayoutGrid;
-
           return (
             <motion.div key={mod.id} variants={cardVariants} className="h-full">
               <Link
@@ -88,9 +73,9 @@ export function ModuleSelectorGrid({productionModules = []}: {productionModules?
                 onClick={() => setSelectedModuleId(mod.id)}
                 className={styles.tile}
               >
-                <span className={styles.icon}><Icon aria-hidden size={23} strokeWidth={1.6} /></span>
+                <span className={styles.icon}><StudioModuleIcon moduleId={mod.id} icon={mod.icon} size={23} strokeWidth={1.6} /></span>
                 <span className={styles.copy}>
-                  <strong>{mod.id === "custom-reels" ? "Рилсы" : mod.label}</strong>
+                  <strong>{mod.label}</strong>
                   <span>{mod.description}</span>
                 </span>
                 <ArrowUpRight className={styles.arrow} aria-hidden size={18} />

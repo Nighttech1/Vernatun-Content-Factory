@@ -27,3 +27,4 @@
 .montage form {position:relative;background:var(--bg-card,#171814);padding:6px 2px 2px;}
 .montage .actions {flex-wrap:wrap;gap:4px;}
 .montage .actions button {padding-inline:8px;}
+.chat.montage .history :is(.user,.reply,.reply p),.chat.montage form textarea {color:#fff;}

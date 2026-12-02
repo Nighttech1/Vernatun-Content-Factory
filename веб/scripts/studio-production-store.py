@@ -540,6 +540,8 @@ def enqueue_transfer(db, row):
     imported = bool(info.get("sourceDriveId"))
     kind = "drive_asset_import" if imported else "drive_asset_archive"
     asset = {"id":row["id"], "role":info["role"], "name":info["name"]}
+    if info.get("insertJobId"):
+        asset["insertJobId"] = info["insertJobId"]
     if imported:
         asset["sourceDriveId"] = info["sourceDriveId"]
     else:
@@ -715,7 +717,41 @@ def clear_verified_staging(db, card_id):
         db.commit()
 
 
+def sync_chat_inserts(db, card_id):
+    clause, params = (" AND card=?", (card_id,)) if card_id else ("", ())
+    rows = db.execute("""SELECT * FROM jobs WHERE type='reel_edit_chat' AND state IS NOT NULL
+                         AND json_extract(state,'$.insertChecked') IS NULL""" + clause, params).fetchall()
+    for row in rows:
+        job = status(row)
+        if job["status"] not in TERMINAL:
+            continue
+        material = (review_data(job) or {}).get("insertMaterial")
+        if job["status"] == "succeeded" and isinstance(material,dict):
+            if (material.get("provider") not in {"Wikimedia Commons","Студия"} or not isinstance(material.get("title"),str)
+                    or not isinstance(material.get("license"),str) or not isinstance(material.get("metadata"),dict)
+                    or not HASH.fullmatch(str(material.get("sha256"))) or type(material.get("bytes")) is not int
+                    or not 0 < material["bytes"] <= 5 * 1024**2):
+                raise Problem("invalid_worker_result",503)
+            if material["provider"] == "Wikimedia Commons" and not re.fullmatch(r"https://commons\.wikimedia\.org/\?curid=\d+", str(material.get("sourceUrl"))):
+                raise Problem("invalid_worker_result",503)
+            source = ROOT/"jobs"/row["id"]/"output"/"insert.mp4"
+            require(source.resolve() == source and source.is_file() and source.stat().st_size == material["bytes"]
+                    and any(a.get("name") == "insert.mp4" for a in job.get("artifacts",[])),
+                    "invalid_worker_result",503)
+            with source.open("rb") as stream:
+                require(file_hash(stream) == material["sha256"], "invalid_worker_result",503)
+            asset_id = str(uuid5(NAMESPACE_URL, "vernatun:insert:" + row["id"]))
+            info = {"role":"footage","name":material["title"][:96] + ".mp4","mime":"video/mp4","insertJobId":row["id"],
+                    "insertMaterial":{k:material[k] for k in ("provider","license","sourceUrl") if k in material}}
+            db.execute("""INSERT INTO assets(id,card,info,size,uploaded,digest,metadata,touched)
+                          VALUES(?,?,?,?,?,?,?,?)""", (asset_id,row["card"],encoded(info), material["bytes"],material["bytes"],
+                                                     material["sha256"],encoded(material["metadata"]),time.time()))
+        db.execute("UPDATE jobs SET state=json_set(state,'$.insertChecked',1) WHERE id=?",(row["id"],))
+
+
 def pump(db, card_id=None):
+    sync_chat_inserts(db,card_id)
+    sync_chat_plans(db,card_id)
     sync_drive_folders(db,card_id)
     sync_video_transfers(db,card_id)
     # Reconcile after process restart: committed job payload is the outbox. Never recreate an acknowledged job.
@@ -902,6 +938,7 @@ def chat_turns(rows):
                 result[-1].update(resultName=ctx.get("sourceName"), sourceName=None, activeSource="result")
             result[-1]["contextEvidence"] = answer.get("contextEvidence")
             result[-1]["shootingPlan"] = answer.get("shootingPlan")
+            result[-1]["planStatus"] = json.loads(row["state"] or "{}").get("planResult")
     return result
 
 
@@ -990,9 +1027,77 @@ def get_shoot_plan(db, card_id, generated=False):
     return {"revision":saved["revision"],"script":saved["script"],"shots":json.loads(saved["shots"])}
 
 
+def write_shoot_plan(db, card_id, plan):
+    db.execute("""INSERT INTO reel_shoot_plans(card,revision,script,shots) VALUES(?,?,?,?)
+                  ON CONFLICT(card) DO UPDATE SET revision=excluded.revision,script=excluded.script,shots=excluded.shots""",
+               (card_id,plan["revision"],plan["script"],encoded(plan["shots"])))
+
+
+def plan_content(plan):
+    # Checkmarks are user-owned observations and can change while the model is working.
+    return (plan["script"], [{k:v for k,v in shot.items() if k != "done"} for shot in plan["shots"]])
+
+
+def apply_chat_plan(db, job, proposal):
+    context = json.loads(job["payload"])["context"]
+    current = get_shoot_plan(db,job["card"])
+    if plan_content(context["shootingPlan"]) != plan_content(current):
+        return "conflict"
+    if (not isinstance(proposal,dict) or not isinstance(proposal.get("script"),str) or len(proposal["script"]) > 12000
+            or not isinstance(proposal.get("shots"),list) or len(proposal["shots"]) > 100):
+        return "invalid"
+    previous = {shot["id"]:shot for shot in current["shots"]}
+    shots = []
+    for i, shot in enumerate(proposal["shots"]):
+        if not isinstance(shot,dict) or any(not isinstance(shot.get(k),str) or len(shot[k]) > n
+                   for k,n in (("scene",300),("timing",100),("text",1000))):
+            return "invalid"
+        fields = {k:shot[k] for k in ("scene","timing","text")}
+        shot_id = shot.get("id")
+        if shot_id is not None and (not isinstance(shot_id,str) or shot_id not in previous):
+            return "invalid"
+        if shot_id is None:
+            shot_id = next((key for key,old in previous.items() if all(old[k]==v for k,v in fields.items())),None)
+        old = previous.pop(shot_id,None)
+        shots.append({**fields,"id":old["id"] if old else str(uuid5(NAMESPACE_URL,f"vernatun:{job['id']}:{i}")),
+                      "done":old["done"] if old else False})
+    if proposal["script"] != current["script"] or shots != current["shots"]:
+        write_shoot_plan(db,job["card"],{"script":proposal["script"],"shots":shots,"revision":current["revision"]+1})
+    return "applied"
+
+
+def sync_chat_plans(db, card_id):
+    # The outbox and worker completion are durable. Record the projection on that
+    # same job in the transaction writing the document, so reads/retries are safe.
+    where, args = (" AND card=?", (card_id,)) if card_id else ("", ())
+    for row in db.execute("""SELECT * FROM jobs WHERE type='reel_edit_chat'
+           AND json_extract(payload,'$.context.applyShootingPlan')=1
+           AND json_extract(state,'$.planResult') IS NULL""" + where + " ORDER BY created,rowid",args).fetchall():
+        view = status(row)
+        if view["status"] not in TERMINAL:
+            continue
+        proposal = review_data(view).get("shootingPlan")
+        result = apply_chat_plan(db,row,proposal) if view["status"] == "succeeded" and proposal is not None else "unchanged"
+        db.execute("UPDATE jobs SET state=json_set(COALESCE(state,'{}'),'$.planResult',?) WHERE id=?",(result,row["id"]))
+
+
+def plan_markdown(title, plan):
+    sections = ["# " + title, plan["script"]]
+    if plan["shots"]:
+        lines = ["## План съёмки"]
+        for index,shot in enumerate(plan["shots"],1):
+            mark = "x" if shot["done"] else " "
+            heading = " · ".join(v for v in (f"Кадр {index}",shot["timing"],shot["scene"]) if v)
+            lines.append(f"- [{mark}] {heading}" + ("\n  " + shot["text"].replace("\n","\n  ") if shot["text"] else ""))
+        sections.append("\n".join(lines))
+    return "\n\n".join(section for section in sections if section) + "\n"
+
+
 def shoot_plan(db, c, p):
     require(c["format"] == "custom-reels","not_found",404)
     current = get_shoot_plan(db,c["id"],p.get("generated",False))
+    if p["op"] == "readShootPlanMarkdown":
+        return {"markdown":plan_markdown(c["title"],current)}
     if p["op"] == "readShootPlan":
         return current
     if p["op"] == "saveShootPlan":
@@ -1008,9 +1113,7 @@ def shoot_plan(db, c, p):
             return current
         shot["done"] = p["done"]
     current["revision"] += 1
-    db.execute("""INSERT INTO reel_shoot_plans(card,revision,script,shots) VALUES(?,?,?,?)
-                  ON CONFLICT(card) DO UPDATE SET revision=excluded.revision,script=excluded.script,shots=excluded.shots""",
-               (c["id"],current["revision"],current["script"],encoded(current["shots"])))
+    write_shoot_plan(db,c["id"],current)
     db.commit()
     return current
 
@@ -1099,6 +1202,8 @@ def edit_chat(db, c, p):
                "message":p["message"], "history":chat_history(history), "assets":assets, "links":links,
                "time":p.get("time"), "activeSource":p.get("activeSource") or ("result" if p.get("jobId") else "source"),
                "assetId":source_id, "referenceId":ref_id, "jobId":output_id, "previousJobIds":[output_id] if output_id else []}
+        sync_chat_plans(db,c["id"])
+        ctx["applyShootingPlan"] = True
         ctx["shootingPlan"] = get_shoot_plan(db,c["id"])
         payload = {"jobId":jid, "type":"reel_edit_chat", "cardId":c["id"],
                    "assetIds":[a["id"] for a in assets], "context":ctx}
@@ -1266,7 +1371,9 @@ def run(p):
                 require(a["digest"], "not_found",404)
                 info = json.loads(a["info"])
                 require(not info.get("driveVideo"), "not_found",404)
-                return {"relative":str((asset_dir(c["id"],id)/"original").relative_to(ROOT)), "name":info["name"], "mime":info["mime"]}
+                original = (ROOT/"jobs"/info["insertJobId"]/"output"/"insert.mp4" if info.get("insertJobId")
+                            else asset_dir(c["id"],id)/"original")
+                return {"relative":str(original.relative_to(ROOT)), "name":info["name"], "mime":info["mime"]}
             job = status(row_by_id(db,"jobs",c["id"],id))
             art = next((a for a in job.get("artifacts",[]) if a["name"] == p["name"]),None)
             require(art and not art.get("driveVideo") and job["status"] == "succeeded","not_found",404)
@@ -1276,12 +1383,18 @@ def run(p):
                         "master_not_approved",403)
             return {"relative":str(Path("jobs")/id/"output"/art["name"]), "name":art["name"],"mime":art["mimeType"]}
         db.execute("BEGIN IMMEDIATE")
-        if op in {"readShootPlan","saveShootPlan","checkShot"}:
-            return shoot_plan(db,c,p)
+        if op in {"readShootPlan","readShootPlanMarkdown","saveShootPlan","checkShot","readEditChat","sendEditChat","job","action"} and c["format"] == "custom-reels":
+            sync_chat_plans(db,c["id"])
+        if op in {"readShootPlan","readShootPlanMarkdown","saveShootPlan","checkShot"}:
+            result = shoot_plan(db,c,p)
+            db.commit()
+            return result
         if op in {"readDictation","sendDictation"}:
             return dictation(db,c,p)
         if op in {"readEditChat","sendEditChat"}:
-            return edit_chat(db, card_row(db, p["cardId"]), p)
+            result = edit_chat(db, card_row(db, p["cardId"]), p)
+            db.commit()
+            return result
         if op == "update":
             c = card_row(db, p["cardId"])  # Read untouched fields under the write lock, including appended chat answers.
             fields = p["fields"]

@@ -1,16 +1,7 @@
 import { displayFormats } from "../studio-production/display-catalog";
 import { instagramPostKey } from "./media-results";
 import { getWorkspaceStore } from "./workspace-store";
-
-const editorialFormats: Record<string, string> = {
-  REL: "custom-reels", CAR: "carousel-engine", ART: "site-articles", TGP: "tg-articles", YTB: "youtube",
-};
-
-const legacyNames: Record<string, string> = {
-  "Рилс": "custom-reels", "Reels": "custom-reels", "Короткое видео": "custom-reels",
-  "Карусель": "carousel-engine", "Статья": "site-articles", "Короткий TG-текст": "tg-articles",
-  "YouTube": "youtube",
-};
+import { releaseModuleId } from "./release-format";
 
 async function readFormats() {
   const [catalog, workspace] = await Promise.all([displayFormats(), getWorkspaceStore().read()]);
@@ -18,8 +9,7 @@ async function readFormats() {
   const byName = new Map(catalog.flatMap(format => [format.id, format.label, ...format.moduleIds].map(name => [name, format.id] as const)));
   const cards = new Map<string, string>();
   for (const card of workspace.cards) {
-    const code = /^V-\d{6}-([A-Z]+)-\d+$/.exec(card.id)?.[1];
-    const format = byName.get(card.studioDraft?.moduleId || card.format) || legacyNames[card.format] || (code && editorialFormats[code]);
+    const format = byName.get(card.studioDraft?.moduleId || card.format) || releaseModuleId(card);
     if (!format || !ids.has(format)) continue;
     cards.set(card.id, format);
     const shortcode = card.publication && instagramPostKey(card.publication.url);

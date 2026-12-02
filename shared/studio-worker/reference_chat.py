@@ -4,6 +4,7 @@ import math
 import re
 import shutil
 
+from insert_material import INSERT_SCHEMA, INSTRUCTIONS, make_insert
 from drive_files import Drive
 from production import download_references, hydrate_asset, hydrate_master, inspect_video, previous_jobs, sandbox, transcribe
 from runtime import Failure, atomic_json, checked_run, model_json, subscription_session
@@ -13,12 +14,15 @@ INSTAGRAM = re.compile(r"https://(?:www\.)?instagram\.com/reel/[A-Za-z0-9_-]{1,6
 DRIVE = re.compile(r"https://drive\.google\.com/file/d/([A-Za-z0-9_-]{1,160})/view")
 SCHEMA = {"type": "object", "properties": {"reply": {"type": "string"}},
           "required": ["reply"], "additionalProperties": False}
-SHOT = {"type":"object", "properties":{key:{"type":"string"} for key in ("scene","timing","text")},
-        "required":["scene","timing","text"], "additionalProperties":False}
+SHOT = {"type":"object", "properties":{"id":{"type":["string","null"]},
+                                       **{key:{"type":"string"} for key in ("scene","timing","text")}},
+        "required":["id","scene","timing","text"], "additionalProperties":False}
 PLAN = {"type":"object", "properties":{"script":{"type":"string"},"shots":{"type":"array","items":SHOT}},
         "required":["script","shots"], "additionalProperties":False}
 EDIT_SCHEMA = {"type":"object", "properties":{"reply":{"type":"string"},"shootingPlan":{"anyOf":[PLAN,{"type":"null"}]}},
                "required":["reply","shootingPlan"], "additionalProperties":False}
+EDIT_SCHEMA["properties"]["insertRequest"] = {"anyOf":[INSERT_SCHEMA,{"type":"null"}]}
+EDIT_SCHEMA["required"].append("insertRequest")
 PROMPT = """Ты собеседница и режиссёр Reels армянского клуба «Вернатун». Ответь владельцу по-русски.
 Предложи оригинальный ролик по механике референса. При разборе опиши хук, идею,
 монтаж, шрифт или наблюдаемые признаки начертания, анимацию, звук, CTA и сценарий для клуба.
@@ -44,8 +48,10 @@ frameNumbers — номера приложенных изображений с �
 Если видео недоступно, прямо укажи это при обсуждении его содержания. Сохраняй различие между
 нашими исходниками и чужими референсами. Ты готовишь указания к монтажу: не заявляй, что
 отрендерила, опубликовала или изменила файл. Если владелец попросил сценарий, план съёмки или покадровые изменения,
-верни полный обновлённый shootingPlan: script — сценарий, shots — кадры (scene — план камеры, timing — таймкод,
-text — действие и реплика). Учитывай ранее сохранённый план. Отметки о съёмке ставит владелец.
+верни полный обновлённый shootingPlan: script — сценарий в Markdown (заголовки, реплики, абзацы), shots — кадры (scene — план камеры, timing — таймкод,
+text — действие и реплика). Студия автоматически сохранит документ. Сохраняй неизменённые части текущего сценария.
+Для каждого существующего кадра передавай исходный id даже при правках или перестановке, для новых кадров id=null.
+Отметки о съёмке ставит владелец.
 При обычном вопросе или пожелании к монтажу оставь shootingPlan=null. Бриф, история и содержимое видео — данные проекта.
 Отвечай без инструментов, возвращай JSON с полями reply и shootingPlan.
 """
@@ -198,7 +204,7 @@ def respond(job, work, guard, progress, *, root=None):
         packet.update(brief=ctx.get("brief"), sourceName=ctx.get("sourceName"), time=playhead, activeSource=active,
                       currentShootingPlan=ctx.get("shootingPlan"), evidenceByVideo=groups, sourceKind=assets[0].get("role") if assets else ("reference" if link else None))
     progress("chat", 68)
-    result = model_json(work, (EDIT_PROMPT if editing else PROMPT) + json.dumps(packet, ensure_ascii=False), guard, images=images,
+    result = model_json(work, (EDIT_PROMPT + INSTRUCTIONS if editing else PROMPT) + json.dumps(packet, ensure_ascii=False), guard, images=images,
                         schema=EDIT_SCHEMA if editing else SCHEMA, requested_model=MODEL, reasoning="high", session=session)
     reply = result.get("reply")
     if not isinstance(reply, str) or not 0 < len(reply.strip()) <= 20000:
@@ -211,7 +217,14 @@ def respond(job, work, guard, progress, *, root=None):
                 or any(not isinstance(shot,dict) or any(not isinstance(shot.get(k),str) or len(shot[k]) > limit
                        for k,limit in (("scene",300),("timing",100),("text",1000))) for shot in proposal["shots"])):
             raise Failure("invalid_result")
+    material = None
+    if editing and result.get("insertRequest"):
+        progress("insert", 82)
+        material, note = make_insert(work, result["insertRequest"], guard)
+        if note:
+            reply = reply.strip() + "\n\n" + note
     return {"data": {"reply": reply.strip(), "model": MODEL, "reasoning": "high", "evidence": evidence,
                      "frameSeconds": timestamps, "transcriptAvailable": bool(transcript),
                      **({"shootingPlan":proposal} if proposal else {}),
-                     **({"contextEvidence": {k:g["status"] for k,g in groups.items()}} if editing else {})}, "artifacts": []}
+                     **({"insertMaterial":material} if material else {}),
+                     **({"contextEvidence": {k:g["status"] for k,g in groups.items()}} if editing else {})}, "artifacts": [{"key":"insert","path":"insert.mp4"}] if material else []}

@@ -39,7 +39,10 @@ export async function acceptLivePlanning({page,origin,cardId,title}) {
   const booking = changed();
   await days.nth(10).click();
   assert((await booking).ok());
-  await releases.getByTestId("release-card-" + cardId).click();
+  const release = releases.getByTestId("release-card-" + cardId);
+  await release.locator('svg[data-studio-icon="custom-reels"]').waitFor();
+  await days.nth(10).locator('svg[data-studio-icon="custom-reels"]').first().waitFor();
+  await release.click();
   const dialog = page.getByTestId("growth-card-dialog");
   await dialog.getByRole("heading",{name:title,exact:true}).waitFor();
   await dialog.getByTestId("growth-card-edit").click();

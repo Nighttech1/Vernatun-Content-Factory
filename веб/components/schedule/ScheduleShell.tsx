@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { nextWeekKey, moscowWeekKey } from "@/lib/growth-center/workspace-model";
 import { CalendarDays, ChevronRight, Plus } from "lucide-react";
-import { ScheduleCalendar, moscowCalendarDate, timeFromIso, toDayKey } from "./ScheduleCalendar";
+import { ScheduleCalendar, moscowCalendarDate, timeFromIso, toDayKey, type CalendarRelease } from "./ScheduleCalendar";
 import { apiDeleteScheduleSlotByPostId, apiUpsertScheduleSlot } from "@/lib/studio/sprint8-client";
 import { hydrateScheduleFromApi, readScheduleFromStorage, type ScheduleSlotV1 } from "@/lib/schedule/storage";
 import { readPlatformsFromStorage, type PublishPlatform } from "@/lib/settings/platforms";
-import { useStudioStore } from "@/lib/studio-store";
-import { mergeStudioModules } from "@/components/studio/modules";
+import { useStudioCatalog } from "@/components/studio/useStudioCatalog";
+import { StudioModuleIcon } from "@/components/studio/StudioModuleIcon";
+import type { StudioModule } from "@/components/studio/modules";
+import { releaseModuleId } from "@/lib/growth-center/release-format";
 import { listReadyPostsForModule } from "@/lib/schedule/ready-posts";
 import styles from "./release-plan.module.css";
 
@@ -19,6 +21,7 @@ export type PlanRelease = {
   manualDate?: boolean;
   editable?: boolean;
   time?: string;
+  moduleId: string;
   format: string;
   status: string;
   tags: string[];
@@ -28,7 +31,7 @@ export type PlanRelease = {
 
 const prettyDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
 
-export function ScheduleShell({ releases = [], canWrite = false, onAssign }: { releases?: PlanRelease[]; canWrite?: boolean; onAssign?: (id: string, date: string) => Promise<boolean> }) {
+export function ScheduleShell({ releases = [], canWrite = false, onAssign, productionModules }: { productionModules?: StudioModule[]; releases?: PlanRelease[]; canWrite?: boolean; onAssign?: (id: string, date: string) => Promise<boolean> }) {
   const [month, setMonth] = useState(() => moscowCalendarDate(new Date()));
   const [day, setDay] = useState<Date | null>(null);
   const [range, setRange] = useState<"month" | "all" | "day" | "week" | "upcoming">("month");
@@ -41,8 +44,7 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign }: { r
   const [error, setError] = useState("");
   const [pickingDraft, setPickingDraft] = useState(false);
   const calendarArea = useRef<HTMLDivElement>(null);
-  const customModules = useStudioStore(state => state.customModules);
-  const hydrateModules = useStudioStore(state => state.hydrateCustomModules);
+  const catalog = useStudioCatalog(productionModules);
 
   useEffect(() => {
     let alive = true;
@@ -54,9 +56,8 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign }: { r
     };
     window.addEventListener("cf-sprint8-hydrated", onHydrate);
     setPlatforms(readPlatformsFromStorage());
-    void hydrateModules();
     return () => { alive = false; window.removeEventListener("cf-sprint8-hydrated", onHydrate); };
-  }, [hydrateModules]);
+  }, []);
 
   async function saveSlot(slot: ScheduleSlotV1, remove = false) {
     if (inFlight.current) return;
@@ -77,7 +78,7 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign }: { r
     }
   }
 
-  const modules = mergeStudioModules(customModules);
+  const modules = new Map(catalog.map(module => [module.id, module]));
   const cardById = new Map(releases.map(row => [row.id, row]));
   const calendarSlots = slots.filter(slot => {
     const row = cardById.get(slot.postId);
@@ -90,18 +91,25 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign }: { r
   const rows = new Map(cardById);
   for (const slot of calendarSlots) {
     const card = rows.get(slot.postId);
+    const moduleId = card?.moduleId ?? releaseModuleId({format:slot.moduleId});
     rows.set(slot.postId, {
       id: slot.postId, title: titles[slot.postId], date: toDayKey(moscowCalendarDate(slot.startsAt)), time: timeFromIso(slot.startsAt),
-      format: card?.format ?? modules.find(mod => mod.id === slot.moduleId)?.label ?? slot.moduleId,
+      moduleId,
+      format: card?.format ?? modules.get(moduleId)?.label ?? slot.moduleId,
       status: card?.status ?? "В расписании", tags: Array.from(new Set([...(card?.tags ?? []),
         ...platforms.filter(platform => platform.id === slot.platformId).map(platform => platform.label)])),
       open: card?.open ?? (() => setEditRequest({ ...slot })),
     });
   }
-  const counts = new Map<string, number>();
-  const scheduled = new Set(calendarSlots.map(slot => slot.postId));
-  for (const row of releases) {
-    if (row.date && !scheduled.has(row.id)) counts.set(row.date, (counts.get(row.date) ?? 0) + 1);
+  const slotsByPost = new Map(calendarSlots.map(slot => [slot.postId, slot]));
+  const releasesByDay = new Map<string, CalendarRelease[]>();
+  for (const row of rows.values()) {
+    if (!row.date) continue;
+    const day = releasesByDay.get(row.date) ?? [];
+    const mod = modules.get(row.moduleId);
+    day.push({id:row.id, title:row.title, moduleId:row.moduleId, label:mod?.label ?? row.format,
+      icon:mod?.icon, slot:slotsByPost.get(row.id)});
+    releasesByDay.set(row.date, day);
   }
   const undated = [...rows.values()].filter(row => row.editable && !row.date);
   const monthKey = toDayKey(month).slice(0, 7);
@@ -140,8 +148,8 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign }: { r
     <div className={styles.layout} data-testid="plan-release-layout">
       <div ref={calendarArea} className={styles.calendar}>
         <ScheduleCalendar month={month} onMonthChange={value => { setMonth(value); setDay(null); setRange("month"); }}
-          selectedDay={range === "day" ? day : null} onSelectDay={changeDay} releaseCounts={counts}
-          slots={calendarSlots} postTitles={titles}
+          selectedDay={range === "day" ? day : null} onSelectDay={changeDay} releasesByDay={releasesByDay}
+          postTitles={titles}
           platforms={platforms} editRequest={editRequest}
           onSlotSave={(slot, date, time, platformId) => { void saveSlot({...slot, startsAt: slotTime(date, time), platformId}); }}
           onSlotRemove={id => { const slot = slots.find(item => item.postId === id); if (slot) void saveSlot(slot, true); }} />
@@ -163,17 +171,18 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign }: { r
             }
           }}>
             <option value="">Выберите черновик</option>
-            {undated.map(row => <option key={row.id} value={row.id}>{row.title} · {row.format}</option>)}
+            {undated.map(row => <option key={row.id} value={row.id}>{row.title} · {modules.get(row.moduleId)?.label ?? row.format}</option>)}
           </select></label> : <p>Все черновики уже с датой выпуска.</p>}
           {draftId && <p role="status">Выберите день выпуска в календаре.</p>}
         </div>}
         <div className={styles.list}>
           {visible.length === 0 && <p className={styles.empty}>На этот период выпусков пока нет.</p>}
           {visible.map(row => {
+            const mod = modules.get(row.moduleId);
             const body = <>
               <span className={styles.date}><CalendarDays size={14} aria-hidden />{row.date ? prettyDate.format(new Date(row.date + "T12:00:00")) : "Без даты"}{row.time ? " · " + row.time + " МСК" : ""}</span>
               <strong>{row.title}</strong><span className={styles.tags}>
-                <span className={styles.format}>{row.format}</span><span className={styles.status}>{row.status}</span>
+                <span className={styles.format}><StudioModuleIcon moduleId={row.moduleId} icon={mod?.icon} size={14}/>{mod?.label ?? row.format}</span><span className={styles.status}>{row.status}</span>
                 {row.tags.map(tag => <span key={tag}>{tag}</span>)}
               </span>
               <ChevronRight className={styles.arrow} size={16} aria-hidden />

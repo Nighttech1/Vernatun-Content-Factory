@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { acceptLivePlanning } from "./test-studio-planning-browser.mjs";
 
@@ -37,7 +39,11 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     }
 
     await visit("/studio", "module-card");
-    const modules = await page.getByTestId("module-card").evaluateAll(tiles => tiles.map(tile => tile.getAttribute("href")));
+    const studioTiles = await page.getByTestId("module-card").evaluateAll(tiles => tiles.map(tile => ({
+      href: tile.getAttribute("href"), id: tile.dataset.moduleId, label: tile.querySelector("strong")?.textContent.trim(),
+      icon: tile.querySelector("svg[data-studio-icon]")?.getAttribute("data-studio-icon"),
+    })));
+    const modules = studioTiles.map(tile => tile.href);
     assert(modules.includes("/studio/custom-reels"));
     for (const [route, anchor] of [
       ["/studio", "module-card"], ...modules.map(route => [route, "studio-module-page"]),
@@ -67,6 +73,15 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await visit("/studio/custom-reels/analytics","growth-center-funnel");
     await page.waitForURL(url => url.pathname === "/growth" && url.searchParams.get("module") === "custom-reels");
     const formats = page.getByRole("group",{name:"Формат контента"});
+    const scopedButtons = formats.locator('button[data-testid^="growth-format-"]:not([data-testid="growth-format-all"])');
+    assert((await scopedButtons.count()) >= 12);
+    for (const button of await scopedButtons.all()) {
+      const id = (await button.getAttribute("data-testid")).slice("growth-format-".length);
+      const tile = studioTiles.find(item => item.id === id);
+      assert(tile?.icon && tile.label, "Отсутствует соответствующая плитка Студии: " + id);
+      assert.equal((await button.innerText()).trim(),tile.label);
+      assert.equal(await button.locator("svg[data-studio-icon]").getAttribute("data-studio-icon"),tile.icon);
+    }
     for (const key of ["custom-reels","carousel-engine","all"]) {
       const btn = formats.getByTestId("growth-format-" + key);
       if (key !== "custom-reels") {
@@ -195,11 +210,31 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     assert.deepEqual(await modes.getByRole("button").allTextContents(),["Сценарий","Исходник","Результат"]);
     await modes.getByRole("button",{name:"Сценарий"}).tap();
     const plan = desk.getByTestId("reel-storyboard");
-    await plan.getByLabel("Текст сценария").fill("Ведущий задаёт вопрос о клубе");
-    await plan.getByRole("button",{name:"Добавить кадр"}).tap();
-    await plan.getByLabel("Описание кадра 1").fill("Ведущий смотрит в камеру");
-    await plan.getByRole("button",{name:"Сохранить сценарий"}).tap();
-    await plan.getByText("Сценарий сохранён").waitFor();
+    assert.equal(await plan.locator("textarea,input:not([type=checkbox]),[contenteditable=true]").count(),0);
+    assert.equal(await desk.getByTestId("reel-edit-uploads").isVisible(),false);
+    const ask = "Напиши сценарий встречи и покадровый план";
+    await chat.getByRole("textbox",{name:"Сообщение"}).fill(ask);
+    const [created] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith("/edit-chat") && r.request().method() === "POST"),
+      chat.getByRole("button",{name:"Отправить"}).tap(),
+    ]);
+    assert(created.ok());
+    const scriptTurn = (await created.json()).turns.at(-1);
+    const scenario = {script:"## Вступление\n\nВедущий задаёт **вопрос о клубе**.",shots:[
+      {scene:"Встреча",timing:"0:00–0:03",text:"Ведущий смотрит в камеру"},
+    ]};
+    const writeTerminal = async (turn, data, artifacts = []) => {
+      const output = path.join(storage,"results",turn.id + ".json");
+      await mkdir(path.dirname(output),{recursive:true});
+      await writeFile(output + ".tmp",JSON.stringify({jobId:turn.id,cardId,type:"reel_edit_chat",
+        status:"succeeded",finishedAt:new Date().toISOString(),artifacts,result:{data}}));
+      await rename(output + ".tmp",output);
+    };
+    await writeTerminal(scriptTurn,{reply:"Обновила вступление и первый кадр.",evidence:"history",shootingPlan:scenario});
+    const markdown = plan.getByTestId("reel-script-markdown");
+    await markdown.getByRole("heading",{name:"Вступление",exact:true}).waitFor();
+    await markdown.getByText("вопрос о клубе",{exact:true}).waitFor();
+    await plan.getByText("Ведущий смотрит в камеру",{exact:false}).first().waitFor();
     const [persisted] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith("/shoot-plan") && r.request().method() === "PATCH"),
       plan.getByRole("checkbox",{name:"Кадр 1 снят"}).tap(),
@@ -207,9 +242,13 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     assert(persisted.ok());
     await page.reload();
     await modes.getByRole("button",{name:"Сценарий"}).tap();
-    await plan.getByLabel("Описание кадра 1").waitFor();
-    assert.equal(await plan.getByLabel("Описание кадра 1").inputValue(),"Ведущий смотрит в камеру");
+    await markdown.getByRole("heading",{name:"Вступление",exact:true}).waitFor();
+    await plan.getByText("Ведущий смотрит в камеру",{exact:false}).first().waitFor();
     assert(await plan.getByRole("checkbox",{name:"Кадр 1 снят"}).isChecked());
+    const download = await page.request.get(new URL(await markdown.getByRole("link",{name:"Сценарий.md"}).getAttribute("href"),origin).href);
+    assert(download.ok() && download.headers()["content-type"]?.includes("text/markdown"));
+    const markdownText = await download.text();
+    assert(markdownText.includes(scenario.script) && markdownText.includes("[x]") && markdownText.includes(scenario.shots[0].text));
     await modes.getByRole("button",{name:"Исходник"}).tap();
     const uploads = desk.getByTestId("reel-edit-uploads");
     assert((await uploads.boundingBox()).x >= (await chat.boundingBox()).x + (await chat.boundingBox()).width - 1);
@@ -245,6 +284,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     const monitorMode = desk.getByRole("group",{name:"Режим монитора"});
     await monitorMode.getByRole("button",{name:"Результат"}).tap();
     await monitor.getByText("Готовой версии пока нет",{exact:false}).waitFor();
+    assert.equal(await desk.getByTestId("reel-edit-uploads").isVisible(),false);
     await monitorMode.getByRole("button",{name:"Исходник"}).tap();
     await monitor.getByRole("button", {name: "Воспроизвести"}).tap();
     await monitor.getByRole("button", {name: "Стоп"}).tap();
@@ -267,14 +307,16 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     assert.equal(turn.message, text);
     await chat.getByText(text, {exact: false}).first().waitFor();
     const reply = "Монтажная проверка: " + "Подрежем паузу перед репликой и добавим титр. ".repeat(55);
-    const fixture = path.join(storage, "results",turn.id + ".json");
-    await mkdir(path.dirname(fixture),{recursive:true});
-    await writeFile(fixture + ".tmp",JSON.stringify({jobId:turn.id,cardId,type:"reel_edit_chat",
-      status:"succeeded",finishedAt:new Date().toISOString(),result:{data:{reply,evidence:"history"}}}));
-    await rename(fixture + ".tmp",fixture);
+    await writeTerminal(turn,{reply,evidence:"history"});
     await page.reload();
     assert.equal(page.url(),editorUrl);
-    await chat.getByText(reply,{exact:true}).waitFor();
+    const replyText = chat.getByText(reply,{exact:true});
+    await replyText.waitFor();
+    for (const textNode of [replyText, chat.getByText(text,{exact:false}).first()]) {
+      const color = await textNode.evaluate(el => getComputedStyle(el).color);
+      assert(color.match(/\d+/g)?.slice(0,3).every(value => Number(value) >= 235),"Цвет переписки: " + color);
+    }
+    assert.equal(await chat.getByRole("button",{name:"В задание на монтаж"}).count(),0);
     const history = chat.locator("ol");
     assert(await history.evaluate(el => el.scrollHeight > el.clientHeight + 1), "Длинный ответ должен прокручиваться внутри чата");
     const composer = chat.getByRole("textbox",{name:"Сообщение"});
@@ -283,6 +325,39 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     const after = await composer.boundingBox();
     assert(before && after && Math.abs(before.y - after.y) < 1, "Поле ввода должно оставаться на месте");
     await chat.getByText(text, {exact: false}).first().waitFor();
+    const insertRequest = "Найди смешную вставку про долгое прощание и добавь в исходники";
+    await composer.fill(insertRequest);
+    const [queuedInsert] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith("/edit-chat") && r.request().method() === "POST"),
+      chat.getByRole("button",{name:"Отправить"}).tap(),
+    ]);
+    assert(queuedInsert.ok());
+    const insertTurn = (await queuedInsert.json()).turns.at(-1);
+    const insertDir = path.join(storage,"jobs",insertTurn.id,"output");
+    await mkdir(insertDir,{recursive:true});
+    const file = path.join(insertDir,"insert.mp4");
+    // A VP9 MP4 has working native playback in Chromium builds without proprietary decoders.
+    execFileSync("ffmpeg",["-nostdin","-loglevel","error","-i",original,"-c:v","copy","-movflags","+faststart",file]);
+    const binary = await readFile(file);
+    await writeTerminal(insertTurn,{reply:"Вставка готова к просмотру",evidence:"history",insertMaterial:{
+      title:"Долгое прощание",provider:"Студия",license:"Оригинальная вставка",sha256:createHash("sha256").update(binary).digest("hex"),
+      bytes:binary.length,metadata:{duration:2,width:160,height:284},
+    }},[{name:"insert.mp4",mimeType:"video/mp4"}]);
+    const insertList = desk.getByTestId("reel-inserts");
+    const insert = insertList.getByRole("button",{name:/Долгое прощание/});
+    await insert.waitFor();
+    await insert.tap();
+    const insertedPlayer = monitor.locator("video");
+    await page.waitForFunction(() => {
+      const player = document.querySelector('[data-testid="reel-source-monitor"] video');
+      return player?.readyState >= 2 && player.duration > 0 && !player.currentSrc.startsWith("blob:");
+    });
+    await monitor.getByRole("button",{name:"Воспроизвести"}).tap();
+    await page.waitForFunction(() => document.querySelector('[data-testid="reel-source-monitor"] video')?.currentTime > .1);
+    await monitor.getByRole("button",{name:"Стоп"}).tap();
+    assert(await insertedPlayer.evaluate(el => el.paused));
+    await page.reload();
+    await insert.waitFor();
     await desk.getByTestId("reel-edit-uploads").click();
     await desk.getByTestId("production-drive-url-footage").fill("https://drive.google.com/drive/folders/qa_video_source_folder");
     const [scan] = await Promise.all([

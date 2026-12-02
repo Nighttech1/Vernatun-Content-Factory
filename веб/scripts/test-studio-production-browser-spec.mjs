@@ -19,6 +19,8 @@ async function revealTools(page) {
   }
 }
 async function revealUploads(page) {
+  const sourceMode = page.getByRole("group",{name:"Режим монитора"}).getByRole("button",{name:"Исходник",exact:true});
+  if (await sourceMode.isVisible() && await sourceMode.getAttribute("aria-pressed") !== "true") await sourceMode.click();
   const disclosure = page.getByTestId("reel-edit-uploads");
   if (!await page.getByTestId("production-upload-footage").isVisible()) await disclosure.click();
 }

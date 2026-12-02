@@ -1,7 +1,7 @@
 import { GrowthCenter } from "@/components/growth-center/GrowthCenter";
 import { getGrowthCenterData } from "@/lib/growth-center/server";
 import { currentAnalyticsMonth, isAnalyticsMonth } from "@/lib/growth-center/analytics-model";
-import { displayFormats } from "@/lib/studio-production/display-catalog";
+import { displayFormats, formatTile } from "@/lib/studio-production/display-catalog";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Ситуационный центр · Vernatun" };
@@ -11,6 +11,6 @@ export default async function GrowthPage({searchParams}: {searchParams:Promise<{
   const selected = catalog.find(format => format.id === params.module || format.moduleIds.includes(params.module || ""));
   const today = currentAnalyticsMonth();
   const month = typeof params.month === "string" && isAnalyticsMonth(params.month) && params.month <= today ? params.month : today;
-  return <GrowthCenter dataset={getGrowthCenterData()} formats={catalog.map(({id,label})=>({id,label}))}
+  return <GrowthCenter dataset={getGrowthCenterData()} productionModules={catalog.map(formatTile)}
     initialModule={selected?.id || "all"} initialMonth={month}/>;
 }

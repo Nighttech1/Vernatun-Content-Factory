@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, productionRequest, statusLabel } from "@/components/studio/production/client";
-import type { PlanProposal } from "./ShootPlanEditor";
 import { ReelDictation } from "./ReelDictation";
 import { timecode } from "./timecode";
 import styles from "./reference-chat.module.css";
@@ -12,12 +11,13 @@ type SourceContext = {assetId?: string; referenceId?: string; jobId?: string; ac
 type Turn = {
   id: string; createdAt: string; message: string; reply: string | null; status: string;
   sourceName?: string | null; resultName?: string | null; time?: number | null; assetId?: string; referenceId?: string; jobId?: string; activeSource?: Mode;
-  shootingPlan?: PlanProposal; error?: string; errorCode?: string; evidence?: string;
+  error?: string; errorCode?: string; evidence?: string;
+  planStatus?: "applied" | "conflict" | "unchanged" | "invalid";
   contextEvidence?: Partial<Record<Mode, "frames" | "unavailable" | "missing">>;
 };
 type Page = {turns:Turn[]; hasOlder?:boolean};
-type Props = {cardId: string; csrfToken: string; onUseReply: (reply: string) => void;
-  sourceContext: () => SourceContext; pendingSource: boolean; suggestAnalysis: boolean; onPlan: (plan:PlanProposal) => void};
+type Props = {cardId: string; csrfToken: string; onReplyReady: (turnId: string) => void;
+  sourceContext: () => SourceContext; pendingSource: boolean; suggestAnalysis: boolean};
 const initialPrompt = "Разбери хук, идею, типографику, анимацию, монтаж и звук. Предложи сценарий похожего Reels для Вернатуна.";
 const enrollment = "https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/shared/studio-worker/RUNBOOK.md#подключение-подписки-chatgpt";
 const active = (turn: Turn) => ["queued", "running", "retrying"].includes(turn.status);
@@ -34,7 +34,7 @@ export function ReferenceChat(props: Props) {
 
 const evidenceState = {frames:"кадры доступны", unavailable:"видео недоступно", missing:"нет видео"};
 
-function Conversation({ cardId, csrfToken, onUseReply, sourceContext, pendingSource, suggestAnalysis, onPlan }: Props) {
+function Conversation({ cardId, csrfToken, onReplyReady, sourceContext, pendingSource, suggestAnalysis }: Props) {
   const base = "/cards/" + encodeURIComponent(cardId) + "/edit-chat";
   const [turns, setTurns] = useState<Turn[]>([]);
   const [hasOlder,setHasOlder] = useState(false);
@@ -55,6 +55,9 @@ function Conversation({ cardId, csrfToken, onUseReply, sourceContext, pendingSou
     const list = history.current;
     if (list && followLatest.current) list.scrollTop = list.scrollHeight;
   }, [last?.id, last?.status, last?.reply]);
+  useEffect(() => {
+    if (last?.status === "succeeded") onReplyReady(last.id);
+  }, [last?.status, last?.id, onReplyReady]);
   const busy = turns.some(active);
   const applyLatest = useCallback((page:Page) => {
     if (!expanded.current) {
@@ -141,8 +144,9 @@ function Conversation({ cardId, csrfToken, onUseReply, sourceContext, pendingSou
             turn.contextEvidence.result && "Результат · " + evidenceState[turn.contextEvidence.result],
           ].filter(Boolean).join(" / ")}</small> : turn.evidence && <small>{evidenceLabels[turn.evidence]}</small>}
           <p>{turn.reply}</p>
-          {turn.shootingPlan && <button type="button" onClick={() => onPlan(turn.shootingPlan!)}>В сценарий съёмки</button>}
-          <button type="button" onClick={() => onUseReply(turn.reply!)}>В задание на монтаж</button>
+          {turn.planStatus === "applied" && <small>Сценарий обновлён</small>}
+          {turn.planStatus === "conflict" && <small>Сценарий уже изменился. Попросите внести правку ещё раз.</small>}
+          {turn.planStatus === "invalid" && <small>Не удалось применить правки сценария.</small>}
         </div> : <div className={styles.status}>
           {turn.error || statusLabel[turn.status] || turn.status}
           {turn.errorCode && ["auth_required", "astra_unavailable"].includes(turn.errorCode) &&

@@ -16,7 +16,7 @@
 .date,.tags { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem }
 .date { font-size:.8rem; color:#bec5cf }
 .tags span { font-size:.72rem; border-radius:.35rem; background:#2b3340; color:#d9e0ed; max-width:100%; overflow-wrap:anywhere; padding:.16rem .43rem }
-.tags .format { color:#d4c6fa; background:#383147 }
+.tags .format { display:inline-flex; align-items:center; gap:.3rem; color:#d4c6fa; background:#383147 }
 .tags .status { color:#ffd4a6; background:#443728 }
 .arrow { position:absolute; right:.8rem; top:50%; transform:translateY(-50%); color:#adb7c2 }
 .annotation { min-width:0 }

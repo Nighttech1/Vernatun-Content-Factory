@@ -125,7 +125,17 @@ class Queue:
                     result = read_json(checked_file(pending, "manifest.json"))
                 else:
                     result = self.runner(self.root, job, work, guard, progress)
-                    self.checkpoint_videos(work, pending, result, guard)
+                    # Chat inserts are new source footage. Publish a bounded staging file
+                    # immediately, then the normal source archive job transfers it to Drive.
+                    insert = job["type"] == "reel_edit_chat" and result["data"].get("insertMaterial")
+                    if insert:
+                        source = checked_file(work / "output", "insert.mp4")
+                        if (result["artifacts"] != [{"key":"insert","path":"insert.mp4"}] or
+                                not 0 < source.stat().st_size <= 5*1024**2 or source.stat().st_size != insert.get("bytes")
+                                or sha256(source) != insert.get("sha256")):
+                            raise Failure("invalid_result")
+                    else:
+                        self.checkpoint_videos(work, pending, result, guard)
                 guard()
                 if pending.is_dir():
                     progress("drive", 96)
@@ -137,6 +147,8 @@ class Queue:
                 atomic_json(names["results"], {**base, "status": "succeeded", "finishedAt": now(),
                                               "result": result, "artifacts": artifacts})
                 self.clear_completed_transfer(uid)
+                if job["type"] == "drive_asset_archive":
+                    self.release_insert_staging(job, result)
         except Shutdown:
             raise
         except Exception as exc:
@@ -158,6 +170,19 @@ class Queue:
         for f in (names["running"], names["cancel"], request):
             f.unlink(missing_ok=True)
         return True
+
+    def release_insert_staging(self, job, result):
+        # The committed archive receipt is readable even if a preview still has the old file open.
+        record, = job["context"]["assets"]
+        if record.get("insertJobId"):
+            from production import source_original
+            receipt = checked_receipt(result["data"]["driveVideo"], record["sha256"])
+            try:
+                source = source_original(self.root, job["cardId"], record)
+                if source.stat().st_size == receipt["bytes"] and sha256(source) == record["sha256"]:
+                    source.unlink()
+            except (OSError, Failure):
+                pass
 
     def checkpoint_videos(self, work, pending, result, guard):
         descriptors = result["artifacts"]

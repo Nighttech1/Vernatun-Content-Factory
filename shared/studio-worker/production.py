@@ -86,6 +86,20 @@ def stage_assets(root, job, work, guard):
     return selected
 
 
+def source_original(root, card, record):
+    origin = record.get("insertJobId")
+    if not origin:
+        return checked_file(root, "cards", card, "assets", record["id"], "original")
+    if not UUID.fullmatch(str(origin)):
+        raise Failure("invalid_job")
+    packet = read_json(checked_file(root, "results", origin + ".json"))
+    meta = packet.get("result", {}).get("data", {}).get("insertMaterial") or {}
+    if (packet.get("type") != "reel_edit_chat" or packet.get("jobId") != origin or
+            packet.get("cardId") != card or packet.get("status") != "succeeded" or meta.get("sha256") != record["sha256"]):
+        raise Failure("invalid_job")
+    return checked_file(root, "jobs", origin, "output", "insert.mp4")
+
+
 def hydrate_asset(root, card, record, dest, guard):
     uid, expected = record["id"], record["sha256"]
     path = root / "results" / (uid + ".json")
@@ -101,7 +115,7 @@ def hydrate_asset(root, card, record, dest, guard):
         return Drive.from_config(guard).get(receipt, expected, target, dest)
     # Historical sources and freshly finished uploads can still have their original.
     try:
-        original = checked_file(root, "cards", card, "assets", uid, "original")
+        original = source_original(root, card, record)
         copy_verified(original, dest, expected, guard)
     except (FileNotFoundError, Failure) as exc:
         if isinstance(exc, Failure) and exc.code != "waiting_material":
@@ -162,7 +176,7 @@ def archive_asset(root, job, work, guard):
     if job["type"] == "drive_asset_import":
         asset = drive.import_source(record.get("sourceDriveId"), source)
     else:
-        original = checked_file(root, "cards", job["cardId"], "assets", uid, "original")
+        original = source_original(root, job["cardId"], record)
         copy_verified(original, source, record["sha256"], guard)
         asset = {"sha256": record["sha256"], "name": record["name"], "size": source.stat().st_size}
         if asset["size"] != record.get("size", record.get("bytes")):

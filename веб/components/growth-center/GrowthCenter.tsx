@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { StudioModuleIcon } from "../studio/StudioModuleIcon";
+import { noProductionModules, useStudioCatalog } from "../studio/useStudioCatalog";
+import type { StudioModule } from "../studio/modules";
+import { useEffect, useMemo, useState } from "react";
 import { AnalyticsShell } from "../analytics/AnalyticsShell";
 import { isAnalyticsMonth } from "@/lib/growth-center/analytics-model";
 import { getPlanFact, type GrowthCenterDataset } from "@/lib/growth-center/model";
@@ -26,11 +29,14 @@ const stageDefinitions: Record<WorkspaceStageId, string> = {
   membership: "Участники, побывавшие на своей третьей или последующей встрече.",
 };
 
-type FormatChoice = {id:string; label:string};
-const emptyFormats:FormatChoice[] = [];
-type Props = {dataset:GrowthCenterDataset; formats?:FormatChoice[]; initialModule?:string; initialMonth?:string};
+type Props = {dataset:GrowthCenterDataset; productionModules?:StudioModule[]; initialModule?:string; initialMonth?:string};
 
-export function GrowthCenter({dataset, formats=emptyFormats, initialModule="all", initialMonth}:Props) {
+export function GrowthCenter({dataset, productionModules=noProductionModules, initialModule="all", initialMonth}:Props) {
+  const catalog = useStudioCatalog(productionModules);
+  const formats = useMemo(() => {
+    const measurable = new Set(productionModules.map(format => format.id));
+    return catalog.filter(module => measurable.has(module.id));
+  }, [catalog, productionModules]);
   const workspace = useGrowthWorkspace();
   const { view, error } = workspace;
   const [selectedStage, setSelectedStage] = useState<WorkspaceStageId>("awareness");
@@ -72,9 +78,9 @@ export function GrowthCenter({dataset, formats=emptyFormats, initialModule="all"
       <h1>Ситуационный центр</h1>
       <MonthSelector month={month} onChange={period => choose(moduleId,period)} />
       <div className={analyticsStyles.formatRail} role="group" aria-label="Формат контента">
-        {[{id:"all",label:"Все форматы"},...formats].map(format =>
+        {[{id:"all",label:"Все форматы",icon:""},...formats].map(format =>
           <motion.button type="button" key={format.id} data-testid={"growth-format-"+format.id} aria-pressed={moduleId===format.id}
-            onClick={()=>choose(format.id,month)} whileTap={reduce ? undefined : {scale:0.98}}>{format.label}</motion.button>)}
+            onClick={()=>choose(format.id,month)} whileTap={reduce ? undefined : {scale:0.98}}><StudioModuleIcon moduleId={format.id} icon={format.icon} size={16}/>{format.label}</motion.button>)}
       </div>
     </header>
     {error && <div className={styles.error} role="alert">{error}{!view && <button type="button" className={styles.textButton} onClick={() => { void workspace.refresh().then(workspace.clearError).catch(() => {}); }}>Повторить загрузку</button>}</div>}

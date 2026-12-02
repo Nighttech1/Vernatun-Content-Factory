@@ -10,8 +10,9 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PlatformCarouselPicker } from "@/components/ui/platform-carousel-picker";
+import { StudioModuleIcon } from "@/components/studio/StudioModuleIcon";
 import { cn } from "@/lib/cn";
 import {
   defaultSchedulePopupPos,
@@ -113,17 +114,18 @@ function monthGrid(year: number, month: number): Date[] {
   });
 }
 
+export type CalendarRelease = {id: string; title: string; moduleId: string; label: string; icon?: string; slot?: ScheduleSlotV1};
+
 type ScheduleCalendarProps = {
   month: Date;
   onMonthChange: (next: Date) => void;
   selectedDay: Date | null;
-  releaseCounts?: ReadonlyMap<string, number>;
+  releasesByDay: ReadonlyMap<string, CalendarRelease[]>;
   editRequest?: ScheduleSlotV1 | null;
   onSelectDay: (
     day: Date,
     dropped?: { postId: string; moduleId: string; keepTime?: boolean },
   ) => void;
-  slots: ScheduleSlotV1[];
   postTitles?: Record<string, string>;
   onSlotSave: (slot: ScheduleSlotV1, day: Date, time: string, platformId?: string) => void;
   platforms?: PublishPlatform[];
@@ -136,10 +138,9 @@ export function ScheduleCalendar({
   month,
   onMonthChange,
   selectedDay,
-  releaseCounts,
+  releasesByDay,
   editRequest,
   onSelectDay,
-  slots,
   postTitles = {},
   onSlotSave,
   platforms = [],
@@ -175,19 +176,6 @@ export function ScheduleCalendar({
     () => monthGrid(month.getFullYear(), month.getMonth()),
     [month],
   );
-
-  const slotsByDay = useMemo(() => {
-    const map = new Map<string, ScheduleSlotV1[]>();
-    for (const slot of slots) {
-      const d = new Date(slot.startsAt);
-      if (Number.isNaN(d.getTime())) continue;
-      const key = toDayKey(moscowCalendarDate(d));
-      const list = map.get(key) ?? [];
-      list.push(slot);
-      map.set(key, list);
-    }
-    return map;
-  }, [slots]);
 
   const monthLabel = new Intl.DateTimeFormat("ru-RU", {
     month: "long",
@@ -304,7 +292,6 @@ export function ScheduleCalendar({
               const inMonth = d.getMonth() === month.getMonth();
               const selected = selectedDay !== null && sameDay(d, selectedDay);
               const isToday = sameDay(d, today);
-              const daySlots = slotsByDay.get(toDayKey(d)) ?? [];
               return (
                 <DayCell
                   key={toDayKey(d)}
@@ -312,9 +299,7 @@ export function ScheduleCalendar({
                   inMonth={inMonth}
                   selected={selected}
                   isToday={isToday}
-                  releaseCount={releaseCounts?.get(toDayKey(d)) ?? 0}
-                  daySlots={daySlots}
-                  postTitles={postTitles}
+                  releases={releasesByDay.get(toDayKey(d)) ?? []}
                   activePostId={editor?.slot.postId}
                   onSelectDay={onSelectDay}
                   onOpenSlot={(slot) => openEditor(slot, d)}
@@ -481,9 +466,7 @@ function DayCell({
   inMonth,
   selected,
   isToday,
-  daySlots,
-  releaseCount,
-  postTitles,
+  releases,
   activePostId,
   onSelectDay,
   onOpenSlot,
@@ -493,9 +476,7 @@ function DayCell({
   inMonth: boolean;
   selected: boolean;
   isToday: boolean;
-  daySlots: ScheduleSlotV1[];
-  releaseCount: number;
-  postTitles: Record<string, string>;
+  releases: CalendarRelease[];
   activePostId?: string;
   onSelectDay: (
     day: Date,
@@ -529,7 +510,7 @@ function DayCell({
       )}
     >
       <button type="button"
-        aria-label={`${day.toLocaleDateString("ru-RU", {day: "numeric", month: "long"})}, выпусков: ${releaseCount + daySlots.length}`}
+        aria-label={`${day.toLocaleDateString("ru-RU", {day: "numeric", month: "long"})}, выпусков: ${releases.length}`}
         aria-pressed={selected}
         onClick={event => { event.stopPropagation(); onSelectDay(day); }}
         className={cn(
@@ -539,48 +520,27 @@ function DayCell({
       >
         {day.getDate()}
       </button>
-      {releaseCount > 0 && <span aria-hidden className="self-start rounded bg-[color-mix(in_srgb,var(--accent-gold)_13%,transparent)] px-1 text-[11px] font-semibold text-[var(--accent-gold)]">{releaseCount}</span>}
-      <div className="mt-0.5 flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden">
-        {daySlots.slice(0, 3).map((slot) => (
-          <button
-            key={slot.postId}
-            type="button"
-            draggable
-            data-testid="schedule-file-chip"
-            data-active={activePostId === slot.postId ? "true" : undefined}
-            onDragStart={(e) => {
+      <div className="mt-1 flex min-w-0 flex-wrap items-start gap-1">
+        {releases.map(item => {
+          const label = item.label + " · " + item.title;
+          const icon = <StudioModuleIcon moduleId={item.moduleId} icon={item.icon} size={14} />;
+          const slot = item.slot;
+          if (!slot) return <span key={item.id} role="img" aria-label={label} title={label}
+            className="inline-flex rounded bg-[var(--bg-elevated)] p-0.5 text-[var(--accent-gold)]">{icon}</span>;
+          return <button key={item.id} type="button" draggable title={label} aria-label={label}
+            data-testid="schedule-file-chip" data-active={activePostId === item.id ? "true" : undefined}
+            className={cn("inline-flex cursor-grab rounded border border-[var(--border-glass)] p-0.5 text-[var(--accent-gold)] active:cursor-grabbing",
+              activePostId === item.id && "border-[var(--accent-gold)]")}
+            onDragStart={event => {
               onDragState(true);
-              e.dataTransfer.setData(
-                SLOT_MIME,
-                JSON.stringify({
-                  postId: slot.postId,
-                  moduleId: slot.moduleId,
-                }),
-              );
-              e.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData(SLOT_MIME, JSON.stringify({postId:slot.postId, moduleId:slot.moduleId}));
+              event.dataTransfer.effectAllowed = "move";
             }}
             onDragEnd={() => onDragState(false)}
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenSlot(slot);
-            }}
-            className={cn(
-              "flex cursor-grab items-center gap-1 truncate rounded border border-[var(--border-glass)] bg-[rgba(255,255,255,0.06)] px-1 py-0.5 text-[9px] text-[var(--text-primary)] active:cursor-grabbing",
-              activePostId === slot.postId &&
-                "border-[color-mix(in_srgb,var(--accent-gold)_45%,transparent)]",
-            )}
-          >
-            <FileText className="h-2.5 w-2.5 shrink-0 text-[var(--accent-gold)]" />
-            <span className="truncate">
-              {postTitles[slot.postId] ?? "Файл"}
-            </span>
-          </button>
-        ))}
-        {daySlots.length > 3 ? (
-          <span className="text-[9px] text-[var(--text-mono)]">
-            +{daySlots.length - 3}
-          </span>
-        ) : null}
+            onClick={event => {event.stopPropagation(); onOpenSlot(slot);}}>
+            {icon}
+          </button>;
+        })}
       </div>
     </div>
   );

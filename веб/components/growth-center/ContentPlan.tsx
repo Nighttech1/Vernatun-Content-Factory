@@ -1,5 +1,6 @@
 "use client";
 
+import type { StudioModule } from "../studio/modules";
 import { useState } from "react";
 import type { ContentEntry } from "@/lib/growth-center/model";
 import { WORKSPACE_STAGE_IDS, getStageCards, type BoardColumn, type WorkspaceStageId } from "@/lib/growth-center/workspace-model";
@@ -13,7 +14,7 @@ import styles from "./workspace.module.css";
 
 type StageFilter = WorkspaceStageId | "all";
 
-export function ContentPlan({ content, initialStage }: { content: ContentEntry[]; initialStage: StageFilter }) {
+export function ContentPlan({ content, initialStage, productionModules }: { content: ContentEntry[]; initialStage: StageFilter; productionModules?: StudioModule[] }) {
   const workspace = useGrowthWorkspace();
   const { view, loading, busy, error } = workspace;
   const [stage, setStage] = useState<StageFilter>(initialStage);
@@ -56,7 +57,7 @@ export function ContentPlan({ content, initialStage }: { content: ContentEntry[]
     {notice && <p className={styles.notice} role="status">{notice}</p>}
     {loading && !view && <p role="status" className={styles.loading}>Загружаем контент-план…</p>}
     {view?.studioDraftsIncomplete && <p role="status" className={styles.notice}>Не удалось обновить все черновики студии. Показываем последние сохранённые карточки.</p>}
-    {view && <EditorialPlan cards={view.cards.filter(card => activeIds.has(card.id))} plans={planById}
+    {view && <EditorialPlan productionModules={productionModules} cards={view.cards.filter(card => activeIds.has(card.id))} plans={planById}
       editorial={view.editorial} onAssign={assignDate} canWrite={view.capabilities.writeEnabled && !busy} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }} />}
     <section className={styles.boardSection}>
       <div className={styles.sectionHeading}>

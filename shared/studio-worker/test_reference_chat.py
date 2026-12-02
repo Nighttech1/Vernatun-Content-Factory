@@ -81,6 +81,37 @@ class ReferenceChatTests(unittest.TestCase):
         with self.assertRaises(store.Problem):
             store.run(self.query)
 
+    def test_original_chat_insert_plays_stages_and_archives(self):
+        from production import hydrate_asset
+        from runtime import sha256
+        from test_drive_files import MemoryDrive
+        card = "empty-edit-desk"
+        with store.db_open() as db:
+            db.execute("INSERT INTO cards VALUES(?,?,?,?,?)",(card,"custom-reels","Пустой рилс","","[]"))
+        send = {"op":"sendEditChat","cardId":card,"requestId":str(uuid4()),"message":"Сделай смешную видеовставку"}
+        turn = store.run(send)["turns"][0]["id"]
+        model = {"reply":"Добавляю перебивку.","shootingPlan":None,"insertRequest":{
+            "mode":"create","query":"","title":"Уже уходим","captions":["Ну всё, мы пошли","40 минут спустя…"]}}
+        q = Queue(self.root,self.work/"private")
+        with (patch("reference_chat.subscription_session",return_value=object()), patch("reference_chat.model_json",return_value=model),
+              patch("insert_material.sandbox", return_value=[]), patch("production.sandbox",return_value=[]),
+              patch("drive_files.Drive.from_config",return_value=MemoryDrive())):
+            q.attempt(self.root/"queue"/(turn + ".json"))
+            data = store.run({"op":"card","cardId":card})
+            source, = data["assets"]
+            self.assertEqual(source["insertMaterial"]["provider"],"Студия")
+            self.assertEqual(source["metadata"]["videoCodec"],"h264")
+            path = self.root / store.run({"op":"file","cardId":card,"id":source["id"],"name":None})["relative"]
+            self.assertEqual(sha256(path),source["sha256"])
+            hydrate_asset(self.root,card,source,self.work/"edit-input.mp4",lambda:None)
+            self.assertEqual(sha256(self.work/"edit-input.mp4"),source["sha256"])
+            q.attempt(self.root/"queue"/(source["id"]+".json"))
+            archived, = store.run({"op":"card","cardId":card})["assets"]
+            self.assertEqual(archived["driveVideo"]["sha256"],source["sha256"])
+            self.assertFalse(path.exists())
+            hydrate_asset(self.root,card,archived,self.work/"archived.mp4",lambda:None)
+            self.assertEqual(sha256(self.work/"archived.mp4"),source["sha256"])
+
     @patch("production.sandbox",return_value=[])
     def test_revision_hydrates_exact_legacy_master_without_edit_list(self, _sandbox):
         card, uid = "legacy-revision", str(uuid4())

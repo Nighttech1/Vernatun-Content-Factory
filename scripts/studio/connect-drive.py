@@ -1,6 +1,8 @@
 """Enroll a Drive profile as the private Studio worker. Input comes from secure stdin."""
 import base64
 import configparser
+import getpass
+import warnings
 import pwd
 import json
 import os
@@ -131,11 +133,58 @@ def enroll(request, directory=PRIVATE):
         raise
 
 
+def authorize_with_tunnel():
+    # Only the loopback URL is displayed. rclone writes its renewable token to stdout.
+    link_pattern = re.compile(r"http://(?:127\.0\.0\.1|localhost):53682/auth\?state=[A-Za-z0-9_~%.-]+")
+    process = subprocess.Popen(["rclone", "authorize", "drive", "--auth-no-open-browser", "--config", "/dev/null"],
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    token = None
+    try:
+        for line in process.stdout:
+            link = link_pattern.search(line)
+            if link:
+                print("Откройте в браузере компьютера, с которого запущен SSH: " + link[0], flush=True)
+                continue
+            try:
+                parsed = token_data(line.strip())
+            except (ValueError, KeyError, TypeError):
+                continue
+            token = json.dumps(parsed)
+        if process.wait() != 0 or not token:
+            raise ValueError("Google authorization was not completed")
+        return token
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait()
+
+
+def console_request(tunnel=False):
+    if not sys.stdin.isatty():
+        raise ValueError("Open an interactive Ubuntu terminal")
+    if tunnel:
+        return {"authorization": authorize_with_tunnel(), "outputFolderId": "1c11_x2x6OgU2x0Vjm0cMhA3MsKf9P0-9"}
+    print('На компьютере с браузером выполните rclone authorize "drive" и подтвердите вход в Google.')
+    print("Скопируйте только результат между маркерами rclone и вставьте его в эту консоль.")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        auth = getpass.getpass("Результат авторизации (ввод скрыт): ")
+    return {"authorization": auth, "outputFolderId": "1c11_x2x6OgU2x0Vjm0cMhA3MsKf9P0-9"}
+
+
 if __name__ == "__main__":
     try:
         if pwd.getpwuid(os.getuid()).pw_name != "vernatun-worker":
             raise ValueError("Run under the Studio service account")
-        enroll(json.load(sys.stdin))
+        if sys.argv[1:] in (["--console"], ["--tunnel"]):
+            request = console_request(tunnel=sys.argv[1] == "--tunnel")
+        elif not sys.argv[1:]:
+            request = json.load(sys.stdin)
+        else:
+            sys.exit("Usage: connect-drive.py [--console | --tunnel]")
+        enroll(request)
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("Подключение отменено.")
     except Exception:
         sys.exit("Drive enrollment failed. Check OAuth, folder IDs and sharing. Existing configuration was retained.")
     print("STUDIO_DRIVE_FOLDERS_VERIFIED")

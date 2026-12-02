@@ -211,6 +211,11 @@ async function dispatch(req: Request, p: string[]) {
     if (method === "GET") return json(await store("card", { cardId }));
     if (method === "PATCH") return json(await store("update", { cardId, fields: await body(req, cardFields.partial().extend({tags: z.array(z.string().trim().min(1).max(40)).max(16).optional()})) }));
   }
+  if (p[2] === "shoot-plan.md" && p.length === 3 && method === "GET") {
+    const doc = await store("readShootPlanMarkdown",{cardId});
+    return new Response(String(doc.markdown), {headers:{...noStore, "Content-Type":"text/markdown; charset=utf-8",
+      "Content-Disposition":"attachment; filename=script.md", "X-Content-Type-Options":"nosniff"}});
+  }
   if (p[2] === "shoot-plan" && p.length === 3) {
     if (method === "GET") return json(await store("readShootPlan", {cardId, generated:new URL(req.url).searchParams.get("generated") === "1"}));
     if (method === "PUT") return json(await store("saveShootPlan", {cardId,...await body(req, shootPlan, 768*1024)}));

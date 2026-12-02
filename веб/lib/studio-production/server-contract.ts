@@ -7,6 +7,7 @@ export type DriveVideo = {
   storage: "google-drive"; driveId: string; driveUrl: string; downloadVerified: true; sha256: string; bytes: number;
 };
 export type ProductionAsset = {
+  insertMaterial?: {provider: "Wikimedia Commons" | "Студия"; sourceUrl?: string; license: string};
   id: string; name: string; size: number; mime: string; role: ProductionRole; comment: string;
   rights?: string; sha256: string; metadata: ProductionMetadata; url?: string; driveVideo?: DriveVideo; coverUrl?: string; driveStatus?: string;
 };
