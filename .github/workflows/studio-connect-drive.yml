@@ -43,7 +43,6 @@ jobs:
           umask 077
           missing=()
           [[ -n "$ACCESS" ]] || missing+=(STUDIO_DRIVE_AUTH)
-          [[ -n "$MEDIA" ]] || missing+=(STUDIO_DRIVE_MEDIA_FOLDER_ID)
           if (( ${#missing[@]} )); then echo "Required Actions settings missing: ${missing[*]}"; exit 1; fi
           [[ "$VPS_USER" =~ ^[A-Za-z0-9_-]+$ && "$PORT" =~ ^[0-9]+$ ]]
           tmp=$(mktemp -d)
@@ -52,5 +51,5 @@ jobs:
           if [[ -n "$HOST_KEYS" ]]; then printf '%s\n' "$HOST_KEYS" > "$tmp/hosts"; else cp trust/known_hosts "$tmp/hosts"; fi
           # The remote command contains only reviewed program text. Private values travel on stdin.
           program=$(python3 -c 'import pathlib,shlex; print(shlex.quote(pathlib.Path("scripts/studio/connect-drive.py").read_text()))')
-          python3 -c 'import json,os; print(json.dumps(dict(authorization=os.environ["ACCESS"],mediaFolderId=os.environ["MEDIA"],outputFolderId=os.environ["OUTPUT"],sourceFolderIds=[v.strip() for v in os.environ["SOURCES"].split(",") if v.strip()])))' |
+          python3 -c 'import json,os; print(json.dumps(dict(authorization=os.environ["ACCESS"],mediaFolderId=os.environ["MEDIA"],outputFolderId=os.environ["OUTPUT"],sourceFolderIds=[v.strip() for v in os.environ["SOURCES"].split(",") if v.strip()] or None)))' |
             ssh -p "$PORT" -i "$tmp/key" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/hosts" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=12 "$VPS_USER@content.vernatunspeakclub.com" "runuser -u vernatun-worker -- python3 -I -c $program"

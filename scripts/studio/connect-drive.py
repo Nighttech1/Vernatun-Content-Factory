@@ -49,15 +49,37 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def resolve_folders(get_json, media, output, sources):
+    if media and sources is not None:
+        return media, sources
+    parent = get_json("/" + output, fields="parents").get("parents", [])
+    if len(parent) != 1 or not re.fullmatch(r"[a-zA-Z0-9_-]{8,200}", parent[0]):
+        raise ValueError("Cannot identify the reels folder")
+    def sibling(name):
+        result = get_json("", q=f"'{parent[0]}' in parents and name='{name}' and trashed=false and mimeType='{FOLDER}'",
+                          fields="nextPageToken,files(id)", pageSize="2", includeItemsFromAllDrives="true")
+        matches = result.get("files", [])
+        if len(matches) != 1 or result.get("nextPageToken"):
+            raise ValueError("Expected a single " + name + " folder alongside output")
+        value = matches[0]["id"]
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{8,200}", value):
+            raise ValueError("Invalid sibling ID")
+        return value
+    return media or sibling("studio-media"), sources if sources is not None else [sibling("incoming")]
+
+
 def enroll(request, directory=PRIVATE):
     fields = ("mediaFolderId", "outputFolderId")
-    sources = request.get("sourceFolderIds") or []
+    supplied_sources = request.get("sourceFolderIds")
+    sources = [] if supplied_sources is None else supplied_sources
     if not isinstance(sources, list) or len(sources) > 100:
         raise ValueError("Invalid source folder list")
-    ids = [request[key] for key in fields] + sources
+    media = request.get("mediaFolderId")
+    output = request["outputFolderId"]
+    ids = ([media] if media else []) + [output] + sources
     if not all(isinstance(v, str) and re.fullmatch(r"[a-zA-Z0-9_-]{8,200}", v) for v in ids):
         raise ValueError("Supply Drive folder IDs")
-    if ids[0] == ids[1] or ids[0] in sources:
+    if media and (media == output or media in sources):
         raise ValueError("Use a separate private working folder")
     auth = token_data(request["authorization"].strip())
     os.umask(0o077)
@@ -71,19 +93,26 @@ def enroll(request, directory=PRIVATE):
             profile.write("[studio]\ntype = drive\nscope = drive\ntoken = " + json.dumps(auth) + "\n")
         # Let rclone refresh the token if necessary. Suppress provider diagnostics
         # since they can contain account metadata. Never enumerate customer files.
-        subprocess.run(["rclone", "--config", path, "--drive-root-folder-id", ids[0], "lsjson",
+        subprocess.run(["rclone", "--config", path, "--drive-root-folder-id", media or output, "lsjson",
                         "--stat", "studio:"], timeout=60, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         parsed = configparser.ConfigParser(interpolation=None)
         parsed.read(path)
         current = json.loads(parsed["studio"]["token"])["access_token"]
         opener = urllib.request.build_opener(NoRedirect())
-        query = urllib.parse.urlencode({"supportsAllDrives": "true", "fields":
-            "id,mimeType,trashed,permissions(type),capabilities(canAddChildren)"})
-        for folder_id in dict.fromkeys(ids):
-            url = f"https://www.googleapis.com/drive/v3/files/{folder_id}?{query}"
+        def get_json(path, **params):
+            query = urllib.parse.urlencode({"supportsAllDrives": "true", **params})
+            url = "https://www.googleapis.com/drive/v3/files" + path + "?" + query
             req = urllib.request.Request(url, headers={"Authorization": "Bearer " + current})
             with opener.open(req, timeout=20) as response:
-                validate_folder(json.load(response), folder_id, private=folder_id == ids[0], writable=folder_id in ids[:2])
+                return json.load(response)
+
+        media, sources = resolve_folders(get_json, media, output, supplied_sources)
+        if media == output or media in sources:
+            raise ValueError("Use a separate private working folder")
+        ids = [media, output] + sources
+        for folder_id in dict.fromkeys(ids):
+            details = get_json("/" + folder_id, fields="id,mimeType,trashed,permissions(type),capabilities(canAddChildren)")
+            validate_folder(details, folder_id, private=folder_id == media, writable=folder_id in ids[:2])
 
         settings = dict(zip(fields, ids[:2]))
         settings.update(remote="studio", rcloneConfig=path, sourceFolderIds=sources,
