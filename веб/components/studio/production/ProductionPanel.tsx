@@ -9,7 +9,7 @@ import styles from "./production.module.css";
 type Session = {configured: boolean; authenticated: boolean; publicDevelopment?: boolean; csrfToken?: string | null};
 const emptySession: Session = {configured: true, authenticated: false};
 
-export function ProductionPanel({format, onOwnerAccess, editTarget, onCreated, onCards}: {format: Format; onOwnerAccess?: (csrf: string | null | undefined) => void; editTarget?: string | null; onCreated?: (card: CardSummary) => void; onCards?: (cards: CardSummary[]) => void}) {
+export function ProductionPanel({format, onOwnerAccess, editTarget, onCards}: {format: Format; onOwnerAccess?: (csrf: string | null | undefined) => void; editTarget?: string | null; onCards?: (cards: CardSummary[]) => void}) {
   const [session, setSession] = useState<Session | null>(null);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,11 +71,58 @@ export function ProductionPanel({format, onOwnerAccess, editTarget, onCreated, o
       <LockKeyhole size={18} aria-hidden="true" /><label>Пароль владельца<input autoComplete="current-password" type="password" id="production-create-entry" value={secret} data-testid="production-secret" onChange={e => setSecret(e.target.value)} required /></label>
       <button className={styles.primary} type="submit" data-testid="production-signin" disabled={busy || !secret}>{busy ? "Входим…" : "Войти в производство"}</button>
     </form>}
-    {session?.authenticated && session.csrfToken && <CardLibrary key={format.id} format={format} csrf={session.csrfToken} onExpired={expired} editTarget={editTarget} onCreated={onCreated} onCards={onCards}/>}
+    {session?.authenticated && session.csrfToken && (reel && editTarget === "new"
+      ? <NewReelDraft csrf={session.csrfToken} onExpired={expired}/>
+      : <CardLibrary key={format.id} format={format} csrf={session.csrfToken} onExpired={expired} editTarget={editTarget} onCards={onCards}/>)}
+
   </section>;
 }
 
-function CardLibrary({format, csrf, onExpired, editTarget, onCreated, onCards}: {format: Format; csrf: string; onExpired: () => void; editTarget?: string | null; onCreated?: (card: CardSummary) => void; onCards?: (cards: CardSummary[]) => void}) {
+function NewReelDraft({csrf, onExpired}: {csrf: string; onExpired: () => void}) {
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function create() {
+      const signal = controller.signal;
+      try {
+        setError("");
+        const url = new URL(window.location.href);
+        let id = url.searchParams.get("draft");
+        // Record the creation id in this navigation before any network write. A reload,
+        // interrupted response or React remount must always resume the same operation.
+        if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+          id = crypto.randomUUID();
+          url.searchParams.set("draft", id);
+          window.history.replaceState(window.history.state, "", url);
+        }
+        try {
+          await productionRequest("/cards", {method:"POST", signal,
+            body:JSON.stringify({id,format:"custom-reels",title:"Новый рилс"})}, csrf);
+        } catch (err) {
+          if (!(err instanceof ProductionError && err.status === 409)) throw err;
+          const existing = await productionRequest<CardSummary & {format: string}>("/cards/" + id, {signal});
+          if (existing.format !== "custom-reels") throw err;
+        }
+        if (!signal.aborted) window.location.replace("/studio/custom-reels?edit=" + id);
+      } catch (err) {
+        if (signal.aborted) return;
+        if (err instanceof ProductionError && err.status === 401) onExpired();
+        else setError(errorText(err));
+      }
+    }
+    const start = () => { void create(); };
+    if ((document as Document & {prerendering?: boolean}).prerendering) {
+      document.addEventListener("prerenderingchange", start, {once:true});
+    } else start();
+    return () => { controller.abort(); document.removeEventListener("prerenderingchange", start); };
+  }, [csrf, onExpired, attempt]);
+  return error
+    ? <div role="alert">{error} <button type="button" data-testid="reel-create-retry" onClick={() => setAttempt(n => n+1)}>Повторить создание</button></div>
+    : <p role="status">Открываем монтажную…</p>;
+}
+
+function CardLibrary({format, csrf, onExpired, editTarget, onCards}: {format: Format; csrf: string; onExpired: () => void; editTarget?: string | null; onCards?: (cards: CardSummary[]) => void}) {
   const [cards, setCards] = useState<CardSummary[]>([]);
   useEffect(() => {onCards?.(cards);}, [cards, onCards]);
   const [id, setId] = useState("");
@@ -121,7 +168,6 @@ function CardLibrary({format, csrf, onExpired, editTarget, onCreated, onCards}: 
       }
       setCards(prev => [row, ...prev.filter(c => c.id !== row.id)]);
       setId(row.id); setTitle(""); requestId.current = null;
-      if (format.id === "custom-reels") onCreated?.(row);
     } catch (err) {
       if (err instanceof ProductionError && err.status === 401) onExpired();
       else setError(errorText(err));
@@ -129,16 +175,16 @@ function CardLibrary({format, csrf, onExpired, editTarget, onCreated, onCards}: 
   }
 
   const reel = format.id === "custom-reels";
-  const editingId = reel ? (editTarget !== "new" ? editTarget : null) : id;
+  const editingId = reel ? editTarget : id;
   return <>
-    {(!reel || editTarget === "new") && <div className={styles.library}>
-      {!reel && <label>Карточка производства<select id="production-card-select" data-testid="production-card-select" value={id} disabled={loading || !cards.length || busy} onChange={e => setId(e.target.value)}>
+    {!reel && <div className={styles.library}>
+      <label>Карточка производства<select id="production-card-select" data-testid="production-card-select" value={id} disabled={loading || !cards.length || busy} onChange={e => setId(e.target.value)}>
         {!cards.length && <option value="">{loading ? "Загрузка карточек…" : "Карточек пока нет"}</option>}
         {cards.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-      </select></label>}
+      </select></label>
       <form onSubmit={e => {e.preventDefault(); void createCard();}}>
-        <label>{reel ? "Название рилса" : "Название новой карточки"}<input id="production-create-entry" data-testid="production-card-title" value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required/></label>
-        <button type="submit" className={styles.primary} data-testid="production-create" disabled={loading || busy || !title.trim()}>{reel ? "Открыть монтажную" : "Создать карточку"}</button>
+        <label>Название новой карточки<input id="production-create-entry" data-testid="production-card-title" value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required/></label>
+        <button type="submit" className={styles.primary} data-testid="production-create" disabled={loading || busy || !title.trim()}>Создать карточку</button>
       </form>
     </div>}
     {error && <div role="alert" className={styles.error}>{error} <button onClick={() => setAttempt(n => n + 1)}>Обновить список</button></div>}

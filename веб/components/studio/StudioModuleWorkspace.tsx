@@ -95,6 +95,25 @@ function newDraftId(): string {
   return `draft-${Date.now().toString(36)}`;
 }
 
+function CreateReelButton() {
+  const intent = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // A gallery restored by the browser's Back cache is a new creation opportunity.
+    const reset = (event: PageTransitionEvent) => { if (event.persisted && intent.current) intent.current.value = ""; };
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
+  return <form method="get" action="/studio/custom-reels" onSubmit={() => {
+    if (intent.current && !intent.current.value) intent.current.value = crypto.randomUUID();
+  }}>
+    <input type="hidden" name="edit" value="new"/>
+    <input type="hidden" name="draft" ref={intent} defaultValue=""/>
+    <button type="submit" data-testid="workspace-create-btn" className={gallery.createLink}>
+      <Plus aria-hidden size={17}/>Создать рилс
+    </button>
+  </form>;
+}
+
 export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnavailable }: StudioModuleWorkspaceProps) {
   const reduceMotion = useReducedMotion();
   const router = useRouter();
@@ -105,7 +124,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
   const openCard = (card: CardSummary, showSource = false) => {
     const query = new URLSearchParams({edit:card.id});
     if (showSource) query.set("monitor","source");
-    router.push("/studio/custom-reels?" + query);
+    window.location.assign("/studio/custom-reels?" + query);
   };
   const customModules = useStudioStore((s) => s.customModules);
   const hydrateCustomModules = useStudioStore((s) => s.hydrateCustomModules);
@@ -436,12 +455,11 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     />
   );
 
-  const productionPanel = format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} onCards={isCustomReels ? setReelDrafts : undefined} editTarget={editTarget} onCreated={card => router.replace("/studio/custom-reels?edit=" + encodeURIComponent(card.id))}/>;
+  const productionPanel = format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} onCards={isCustomReels ? setReelDrafts : undefined} editTarget={editTarget}/>;
 
   if (isCustomReels && editTarget) return (
     <div data-testid="studio-module-page" data-module-id={moduleId} className={gallery.editorPage}>
       <Link href="/studio/custom-reels" className={gallery.deskLink}>← К рилсам</Link>
-      {editTarget === "new" && <h1 className="text-2xl font-semibold">Новый рилс</h1>}
       {productionPanel || <p role="alert">Не удалось загрузить каталог производства.</p>}
     </div>
   );
@@ -462,9 +480,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
             <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] md:text-4xl">
               {mod?.label ?? moduleId}
             </h1>
-            {mod && isCustomReels && format && <Link data-testid="workspace-create-btn" className={gallery.createLink} href="/studio/custom-reels?edit=new">
-              <Plus aria-hidden size={17}/>Создать рилс
-            </Link>}
+            {mod && isCustomReels && format && <CreateReelButton/>}
             {mod ? (
               <div
                 data-testid="module-top-nav"

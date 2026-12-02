@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
+from production import download_references
 from reference_chat import get_evidence
 from runtime import model_json
 from runtime import Failure, read_json
@@ -231,6 +232,24 @@ class ReferenceChatTests(unittest.TestCase):
         self.assertIn('model_reasoning_effort="high"',argv)
         self.assertIn('forced_login_method="chatgpt"',argv)
         self.assertIn('web_search="disabled"',argv)
+
+    def test_public_card_fallback_only_after_missing_instagram_media(self):
+        work = self.work / "video-test"
+        (work / "inputs").mkdir(parents=True)
+        guard = lambda: None
+        job = {"jobId":str(uuid4()),"context":{"links":[{"url":"https://www.instagram.com/reel/abc/"}]}}
+        def attempt(argv, cwd, check, *, timeout):
+            if "--public-card" not in argv:
+                return 2, b"", b""
+            Path(argv[argv.index("--output")+1]).write_bytes(b"fixture")
+            return 0, b'{"status":"downloaded","verifiedStats":[]}', b""
+        with patch("production.run",side_effect=attempt) as run, patch("production.inspect_video") as probe:
+            refs, stats = download_references(job,work,guard)
+            self.assertEqual((len(refs),stats,run.call_count), (1,[],2))
+            probe.assert_called_once_with(work,work/"inputs"/refs[0]["id"],guard)
+        with patch("production.run",return_value=(2,b"",b"")) as run, self.assertRaises(Failure):
+            download_references({**job,"context":{"links":[{"url":"https://www.youtube.com/watch?v=abcdefghijk"}]}},work,guard)
+        self.assertEqual(run.call_count,1)
 
     def test_drive_requires_configured_source(self):
         job={"jobId":str(uuid4()),"context":{"links":[{"url":"https://drive.google.com/file/d/unit/view"}]}}

@@ -28,12 +28,27 @@ async function cardFromUi(page, origin, title) {
   await page.getByTestId("production-create").click();
   const row = await (await created).json();
   assert.equal(row.title, title);
-  if (new URL(page.url()).pathname.endsWith("/custom-reels")) {
-    await page.waitForURL(url => url.searchParams.get("edit") === row.id);
-    await page.getByTestId("reel-edit-desk").waitFor();
-  } else {
-    await page.waitForFunction(id => document.querySelector('[data-testid="production-card-select"]')?.value === id, row.id);
-  }
+  await page.waitForFunction(id => document.querySelector('[data-testid="production-card-select"]')?.value === id, row.id);
+  return row;
+}
+
+async function nameOpenReel(page, origin, title) {
+  await page.waitForURL(url => Boolean(url.searchParams.get("edit")) && url.searchParams.get("edit") !== "new");
+  const id = new URL(page.url()).searchParams.get("edit");
+  const desk = page.getByTestId("reel-edit-desk");
+  await desk.getByRole("region",{name:"Монтажный чат"}).waitFor();
+  await desk.getByTestId("reel-source-monitor").waitFor();
+  assert.equal(await page.getByTestId("production-create").count(),0);
+  await page.getByTestId("reel-rename").click();
+  const input = page.getByTestId("reel-title-input");
+  assert.equal(await input.inputValue(),"Новый рилс");
+  await input.fill(title);
+  const cardUrl = origin + "/api/studio-production/cards/" + id;
+  const saving = page.waitForResponse(r => r.url() === cardUrl && r.request().method() === "PATCH");
+  await page.getByTestId("reel-save-title").click();
+  assert((await saving).ok());
+  const row = await json(await page.request.get(cardUrl), "saved draft title");
+  assert.equal(row.title,title);
   return row;
 }
 
@@ -380,8 +395,6 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     await owner.getByTestId("production-secret").fill(secret);
     await owner.getByTestId("production-signin").click();
     await owner.getByRole("region",{name:"Рилсы-прототипы"}).getByRole("button",{name:"Добавить рилс"}).waitFor();
-    await owner.getByTestId("workspace-create-btn").click();
-    await owner.getByTestId("production-create").waitFor();
     const session = await json(await owner.request.get(base + "/session"), "owner session");
     assert(session.authenticated && session.csrfToken);
     const cookie = (await owner.context().cookies()).find(item => item.path === "/api/studio-production");
@@ -399,16 +412,18 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     };
     await owner.route(cardsUrl, loseResponse);
     try {
-      await owner.getByTestId("production-card-title").fill("Первый контрольный ролик");
-      await owner.getByTestId("production-create").click();
-      await owner.getByRole("alert").filter({ has: owner.getByRole("button", { name: "Обновить список" }) }).waitFor();
+      await owner.getByTestId("workspace-create-btn").click();
+      await owner.getByTestId("reel-create-retry").waitFor();
     } finally { await owner.unroute(cardsUrl, loseResponse); }
-    const first = await cardFromUi(owner, origin, "Первый контрольный ролик");
+    assert.equal(new URL(owner.url()).searchParams.get("draft"),savedId);
+    await owner.getByTestId("reel-create-retry").click();
+    const first = await nameOpenReel(owner, origin, "Первый контрольный ролик");
     assert.equal(first.id, savedId);
     assert.equal((await json(await owner.request.get(cardsUrl), "list after retry")).cards.length, 1);
     checks.lostCreateResponseIsIdempotent = true;
     await owner.goto(origin + "/studio/custom-reels?edit=new");
-    const second = await cardFromUi(owner, origin, "Второй контрольный ролик");
+    const second = await nameOpenReel(owner, origin, "Второй контрольный ролик");
+    assert.notEqual(first.id,second.id);
     await owner.goto(origin + "/studio/custom-reels?edit=" + first.id);
     await revealTools(owner);
     const cardBase = base + "/cards/" + first.id;

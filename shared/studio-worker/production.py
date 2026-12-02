@@ -188,13 +188,23 @@ def download_references(job, work, guard):
             continue
         guard()
         name = work / "inputs" / uid
-        rc, out, _ = run(["/usr/bin/python3", str(MEDIA / "reference.py"), "--url", url,
-                          "--output", str(name)], work, guard, timeout=150)
-        if rc:
-            raise Failure("waiting_material")
-        meta = json.loads(out)
+        command = ["/usr/bin/python3", str(MEDIA / "reference.py"), "--url", url, "--output", str(name)]
+        rc, out, _ = run(command, work, guard, timeout=150)
+        meta = json.loads(out) if not rc else {}
         if meta.get("status") != "downloaded":
-            raise Failure("waiting_material")
+            if not re.fullmatch(r"https://(?:www\.)?instagram\.com/(?:reel|reels)/[A-Za-z0-9_-]{3,64}/?", url):
+                raise Failure("waiting_material")
+            guard()
+            rc, out, _ = run([*command,"--public-card"], work, guard, timeout=60)
+            meta = json.loads(out) if not rc else {}
+            if meta.get("status") != "downloaded":
+                raise Failure("waiting_material")
+            try:
+                inspect_video(work, name, guard)
+            except Failure as exc:
+                if exc.code != "drive_source_invalid":
+                    raise
+                raise Failure("waiting_material") from None
         stats.extend(meta.get("verifiedStats", []))
         references.append({"id": uid, "name": uid, "path": uid, "mime": "video/mp4", "role": "reference",
                            "sha256": sha256(checked_file(work, "inputs", uid)), "source": url})

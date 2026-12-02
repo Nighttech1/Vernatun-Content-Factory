@@ -212,6 +212,13 @@ async function test() {
     const coverRoute = base+"/jobs/"+render!.id+"/artifacts/drive-cover.jpg";
     assert.equal((await req("GET",coverRoute)).headers.get("content-type"),"image/jpeg");
     assert.equal((await req("GET",base+"/jobs/"+render!.id+"/artifacts/master.mp4")).status,404);
+    const renameFields = {brief:"Сохранить исходный хук", links:[{url:"https://www.instagram.com/reel/rename_fixture/", comment:"Референс"}]};
+    await ok("POST","cards",{id:"rename-fixture", title:"Новый рилс", ...renameFields});
+    await ok("PATCH","cards/rename-fixture",{title:"Монтаж в Ереване"});
+    const renamed = await ok("GET","cards/rename-fixture");
+    assert.equal(renamed.title,"Монтаж в Ереване");
+    assert.equal(renamed.brief,renameFields.brief);
+    assert.deepEqual(renamed.links,renameFields.links);
     await ok("DELETE","session");
     assert.equal((await req("GET",coverRoute)).status,401);
     assert.equal((await req("GET",a)).status,401);

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import { Pencil } from "lucide-react";
 import { ReelEditDesk } from "../reels/ReelEditDesk";
 import { AssetList, AssetUpload } from "./AssetUpload";
 import { DriveVideoCover } from "./DriveVideoCover";
@@ -42,6 +43,8 @@ type Props = {id: string; format: Format; csrf: string; onExpired: () => void};
 export function ProductionCard({id, format, csrf, onExpired}: Props) {
   const [card, setCard] = useState<Card | null>(null);
   const [notes, setNotes] = useState("");
+  const [rename, setRename] = useState<string | null>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [readError, setReadError] = useState("");
@@ -197,7 +200,25 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
   const show = (id: string) => {const stage = stages.get(id); return stage && stageView(stage);};
   const targets = isReel ? [["edit","Монтажная"],["references","Референсы"],["analysis","Анализ"],["script","Сценарий"],["sources","Исходники"],["assembly","Сборка"],["final","Готовый ролик"]] : [["references","Задание"],...(!isArticle ? [["sources","Материалы"]] : []),["stages","Этапы"]];
   return <motion.article className={styles.card} initial={reduceMotion ? false : {y: 4}} animate={{y: 0}} transition={{duration: reduceMotion ? 0 : .18}}>
-    <h2 className={styles.cardTitle}>{card.title}</h2>
+    {isReel && rename !== null ? <form className={styles.titleForm} onSubmit={async event => {
+      event.preventDefault();
+      if (!rename.trim() || busy) return;
+      if (rename.trim() === card.title || await write("", {title:rename.trim()}, "PATCH")) {
+        setRename(null);
+        requestAnimationFrame(() => renameButton.current?.focus());
+      }
+    }}>
+      <label>Название рилса<input type="text" autoFocus required maxLength={200} data-testid="reel-title-input"
+        disabled={busy} value={rename} onChange={e => setRename(e.currentTarget.value)}/></label>
+      <button type="submit" data-testid="reel-save-title" disabled={busy || !rename.trim()}>Сохранить</button>
+      <button type="button" disabled={busy} onClick={() => {
+        setRename(null); requestAnimationFrame(() => renameButton.current?.focus());
+      }}>Отмена</button>
+    </form> : <div className={styles.titleRow}>
+      <h2 className={styles.cardTitle}>{card.title}</h2>
+      {isReel && <button type="button" data-testid="reel-rename" ref={renameButton} aria-label="Изменить название рилса"
+        onClick={() => setRename(card.title)}><Pencil size={16} aria-hidden/></button>}
+    </div>}
     {readError && <p className={styles.error} role="alert">{readError} {retryRead}</p>}
     {actionError && <p className={styles.error} role="alert">{actionError}</p>}
     <span role="status" className={styles.notice}>{notice}</span>

@@ -22,7 +22,8 @@ const links = z.array(z.object({ url: z.string().max(2000).refine(value => {
       /(^|\.)(instagram\.com|tiktok\.com|youtube\.com|youtu\.be)$/.test(u.hostname);
   } catch { return false; }
 }), comment: note.default("") }).strict()).max(32);
-const card = z.object({ title: z.string().trim().min(1).max(240), brief: note.default(""), links: links.default([]) }).strict();
+const cardFields = z.object({ title: z.string().trim().min(1).max(240), brief: note, links }).strict();
+const card = cardFields.extend({ brief: note.default(""), links: links.default([]) });
 const upload = z.object({
   name: fileLabel, size: z.number().int().min(1).max(8 * 1024 ** 3), mime: z.enum(supported),
   role: z.enum(["reference", "footage", "voice", "music", "background"]), comment: note.default(""), rights: z.string().max(2000).optional(),
@@ -196,7 +197,7 @@ async function dispatch(req: Request, p: string[]) {
   const cardId = p[1];
   if (p.length === 2) {
     if (method === "GET") return json(await store("card", { cardId }));
-    if (method === "PATCH") return json(await store("update", { cardId, fields: await body(req, card.partial()) }));
+    if (method === "PATCH") return json(await store("update", { cardId, fields: await body(req, cardFields.partial()) }));
   }
   if (p[2] === "edit-chat" && p.length === 3) {
     if (method === "GET") return json(await store("readEditChat", { cardId }));

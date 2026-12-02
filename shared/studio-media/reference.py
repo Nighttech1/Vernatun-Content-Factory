@@ -3,6 +3,8 @@
 import argparse
 import contextlib
 from datetime import datetime, timezone
+from html.parser import HTMLParser
+from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 import ipaddress
 import json
 import os
@@ -52,7 +54,9 @@ def destination(authority, provider):
     if not match:
         raise ValueError("HTTPS host required")
     hostname = match[1].lower()
-    if not any(hostname == h or hostname.endswith("." + h) for h in HOSTS[provider]):
+    allowed = ((hostname == "picmany.com" or CDN.fullmatch(hostname)) if provider == "public-card" else
+               any(hostname == h or hostname.endswith("." + h) for h in HOSTS[provider]))
+    if not allowed:
         raise ValueError("Origin not allowed for this provider")
     records = socket.getaddrinfo(hostname, 443, family=socket.AF_INET, type=socket.SOCK_STREAM)
     addresses = [ipaddress.IPv4Address(r[4][0]) for r in records]
@@ -127,13 +131,101 @@ class Loopback(socketserver.BaseRequestHandler):
             relay(self.request, uplink, lambda _: True)
 
 
-def inside(url, metadata_only=False):
+CDN = re.compile(r"(?:scontent|video)(?:[-.][a-z0-9-]+)*\.(?:cdninstagram\.com|fbcdn\.net)")
+REEL_PATH = re.compile(r"/(?:reel|reels)/([a-zA-Z0-9_-]{3,64})/?")
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+class PublicVideoCard(HTMLParser):
+    def __init__(self, code):
+        super().__init__()
+        self.page = "https://picmany.com/reel/" + code
+        self.structured = False
+        self.videos = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self.structured = dict(attrs).get("type") == "application/ld+json"
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self.structured = False
+
+    def handle_data(self, value):
+        if not self.structured:
+            return
+        try:
+            doc = json.loads(value)
+            if not isinstance(doc, dict) or doc.get("@type") != "VideoObject" or doc.get("url") != self.page:
+                return
+            url = doc.get("contentUrl")
+            if not isinstance(url,str) or not url.isascii() or len(url) > 8192 or re.search(r"[\x00-\x20\x7f\\]", url):
+                return
+            parsed = urlsplit(url)
+            if parsed.scheme == "https" and CDN.fullmatch(parsed.netloc) and not parsed.fragment and parsed.path.startswith("/"):
+                self.videos.add(url)
+        except (TypeError,ValueError):
+            return
+
+
+def read_public_video(opener, code, output, *, guard=lambda: None):
+    """Resolve only exact VideoObject /reel/CODE and stream CDN response to a new temporary file."""
+    parser = PublicVideoCard(code)
+    deadline = time.monotonic() + 45
+    request = Request(parser.page, headers={"Accept":"text/html","User-Agent":"Vernatun-Studio/1.0"})
+    with opener.open(request, timeout=8) as html:
+        if html.status != 200 or html.geturl() != parser.page or html.headers.get_content_type() != "text/html":
+            raise ValueError("Public page unavailable")
+        data = html.read(1024**2 + 1)
+        if len(data) > 1024**2:
+            raise ValueError("Public page too large")
+        parser.feed(data.decode("utf-8"))
+        parser.close()
+    if len(parser.videos) != 1:
+        raise ValueError("Public video unavailable")
+    url, = parser.videos
+    guard()
+    with opener.open(Request(url,headers={"Accept":"video/mp4","User-Agent":"Vernatun-Studio/1.0"}), timeout=8) as media:
+        if media.status != 200 or media.geturl() != url or media.headers.get_content_type() != "video/mp4":
+            raise ValueError("Public video unavailable")
+        length = media.headers.get("Content-Length")
+        if length is not None and (not length.isdigit() or not 0 < int(length) <= MAX_FILE):
+            raise ValueError("Public video too large")
+        total = 0
+        with output.open("xb") as dest:
+            while time.monotonic() < deadline:
+                guard()
+                piece = media.read(min(65536, MAX_FILE + 1 - total))
+                if not piece:
+                    if total <= 0 or (length and total != int(length)):
+                        raise ValueError("Incomplete public video")
+                    return
+                total += len(piece)
+                if total > MAX_FILE:
+                    raise ValueError("Public video too large")
+                dest.write(piece)
+        raise ValueError("Public video timeout")
+
+
+def inside(url, metadata_only=False, public_card=False):
     # This branch executes only in the disconnected bubblewrap network namespace.
     class Forwarder(socketserver.ThreadingTCPServer):
         daemon_threads = True
     with Forwarder(("127.0.0.1", 0), Loopback) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FILE, MAX_FILE))
+        proxy = "http://127.0.0.1:" + str(server.server_address[1])
+        if public_card:
+            provider, canonical = public_url(url)
+            match = REEL_PATH.fullmatch(urlsplit(canonical).path)
+            if provider != "instagram" or not match or metadata_only:
+                raise ValueError("Expected public Reel")
+            read_public_video(build_opener(ProxyHandler({"https":proxy}), NoRedirect()), match[1], Path("/output/original"))
+            return 0
         argv = ["/tool/yt-dlp", "--ignore-config", "--no-plugin-dirs", "--no-cache-dir",
                 "--no-playlist", "--playlist-items", "1", "--socket-timeout", "8", "--retries", "1",
                 "--fragment-retries", "1", "--max-filesize", str(MAX_FILE), "--no-part",
@@ -157,11 +249,13 @@ def observed_stats(item, url, observed_at):
     return result
 
 
-def fetch(url, output, *, metadata_only=False):
+def fetch(url, output, *, metadata_only=False, public_card=False):
     provider, url = public_url(url)
+    if public_card and (provider != "instagram" or not REEL_PATH.fullmatch(urlsplit(url).path) or metadata_only):
+        raise ValueError("Expected public Reel")
     bwrap = shutil.which("bwrap")
     ytdlp = shutil.which("yt-dlp") or "/opt/vernatun-media/bin/yt-dlp"
-    if not bwrap or not os.access(ytdlp, os.X_OK):
+    if not bwrap or (not public_card and not os.access(ytdlp, os.X_OK)):
         raise ValueError("Reference downloader unavailable; upload the original file")
     if output.exists() or output.is_symlink():
         raise ValueError("Destination exists")
@@ -182,14 +276,18 @@ def fetch(url, output, *, metadata_only=False):
         for path in (Path("/etc/ssl/certs"), Path("/etc/ld.so.cache")):
             if path.exists():
                 argv += ["--ro-bind", str(path), str(path)]
-        argv += ["--dir", "/tool", "--ro-bind", str(Path(ytdlp).resolve()), "/tool/yt-dlp",
-                 "--ro-bind", str(Path(__file__).resolve()), "/tool/reference.py",
+        argv += ["--dir", "/tool"]
+        if not public_card:
+            argv += ["--ro-bind", str(Path(ytdlp).resolve()), "/tool/yt-dlp"]
+        argv += ["--ro-bind", str(Path(__file__).resolve()), "/tool/reference.py",
                  "--ro-bind", str(gateway), "/gateway", "--bind", str(results), "/output",
                  "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8",
                  "--chdir", "/output", "--", "/usr/bin/python3", "/tool/reference.py", "--inside", "--url", url]
         if metadata_only:
             argv.append("--metadata-only")
-        with UnixGateway(gateway / "socket", provider) as server:
+        if public_card:
+            argv.append("--public-card")
+        with UnixGateway(gateway / "socket", "public-card" if public_card else provider) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 subprocess.run(argv, timeout=125, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -222,17 +320,18 @@ if __name__ == "__main__":
     cli.add_argument("--url", required=True)
     cli.add_argument("--output", type=Path)
     cli.add_argument("--metadata-only", action="store_true")
+    cli.add_argument("--public-card", action="store_true")
     cli.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     args = cli.parse_args()
     if args.inside:
-        sys.exit(inside(args.url, args.metadata_only))
+        sys.exit(inside(args.url, args.metadata_only, args.public_card))
     if not args.output:
         cli.error("--output is required")
     try:
         if args.metadata_only:
             print(json.dumps(fetch(args.url, args.output, metadata_only=True), ensure_ascii=False))
             sys.exit(0)
-        stats = fetch(args.url, args.output)
+        stats = fetch(args.url, args.output, public_card=args.public_card)
         print(json.dumps({"status": "downloaded", "bytes": args.output.stat().st_size, "verifiedStats": stats}))
     except (OSError, ValueError, subprocess.SubprocessError):
         print(json.dumps({"status": "waiting_material", "reason": "public_reference_unavailable", "action": "upload_original"}))

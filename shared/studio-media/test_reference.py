@@ -1,8 +1,13 @@
+from email.message import Message
+import io
+import json
+from pathlib import Path
 import socket
+import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from reference import destination, observed_stats, public_url
+from reference import PublicVideoCard, destination, observed_stats, public_url, read_public_video
 
 
 class ReferenceTest(unittest.TestCase):
@@ -34,3 +39,40 @@ class ReferenceTest(unittest.TestCase):
         for addr in ("169.254.169.254", "127.0.0.1", "10.1.2.3", "192.168.0.1", "224.0.0.1", "0.0.0.0"):
             with patch("reference.socket.getaddrinfo", return_value=result("8.8.8.8", addr)), self.assertRaises(ValueError):
                 destination("www.youtube.com:443", "youtube")
+
+    def test_video_object_is_bound_to_the_exact_reel_and_instagram_cdn(self):
+        url = "https://scontent-abc1-2.xx.fbcdn.net/v/foo.mp4?temporary=1"
+        canonical = "https://picmany.com/reel/Reel123"
+        def parsed(page, media, type="VideoObject"):
+            parser = PublicVideoCard("Reel123")
+            data = {"@type":type,"url":page,"contentUrl":media}
+            parser.feed('<script type="application/ld+json">' + json.dumps(data) + '</script>')
+            return parser.videos
+        self.assertEqual(parsed(canonical,url),{url})
+        self.assertFalse(parsed(canonical+"/other",url))
+        self.assertFalse(parsed(canonical,url,"ImageObject"))
+        for broken in ("https://scontent.cdninstagram.com.evil/vid.mp4","http://scontent.cdninstagram.com/vid.mp4",
+                       "https://example.com@video.fbcdn.net/foo","https://video.fbcdn.net:1234/foo","https://127.0.0.1/foo"):
+            self.assertFalse(parsed(canonical,broken))
+        for broken in ("evil.picmany.com:443","any.cdninstagram.com:443","scontent.fbcdn.net:80"):
+            with self.assertRaises(ValueError):
+                destination(broken,"public-card")
+
+    def test_public_cdn_rejects_wrong_type_redirect_and_excess_length(self):
+        page, url = "https://picmany.com/reel/ABC", "https://scontent.cdninstagram.com/video.mp4"
+        html = '<script type="application/ld+json">' + json.dumps({"@type":"VideoObject","url":page,"contentUrl":url}) + '</script>'
+        class Response(io.BytesIO):
+            def __init__(self, data, url, mime, length):
+                super().__init__(data)
+                self._url, self.status = url, 200
+                self.headers = Message()
+                self.headers["Content-Type"] = mime
+                self.headers["Content-Length"] = str(length)
+            def geturl(self):
+                return self._url
+        for destination_url, mime, length, data in [(url,"text/html",2,b"no"),(url,"video/mp4",335544321,b"no"),
+                                                    (url+"/other","video/mp4",2,b"no"),(url,"video/mp4",3,b"no")]:
+            http = Mock()
+            http.open.side_effect = [Response(html.encode(),page,"text/html",len(html)), Response(data,destination_url,mime,length)]
+            with tempfile.TemporaryDirectory() as temp, self.assertRaises(ValueError):
+                read_public_video(http,"ABC",Path(temp)/"incoming")
