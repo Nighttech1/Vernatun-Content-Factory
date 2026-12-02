@@ -75,6 +75,7 @@ def db_open():
     CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, card TEXT NOT NULL, info TEXT NOT NULL, size INTEGER NOT NULL, uploaded INTEGER NOT NULL DEFAULT 0, digest TEXT, metadata TEXT, touched REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS drive_transfers(asset TEXT PRIMARY KEY, receipt TEXT, cleaned INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS upload_chunks(asset TEXT, offset INTEGER, size INTEGER, sha TEXT NOT NULL, PRIMARY KEY(asset,offset));
+    CREATE TABLE IF NOT EXISTS reel_draft_sources(card TEXT PRIMARY KEY,ref TEXT NOT NULL,title TEXT NOT NULL,url TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS assets_card ON assets(card);
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,card TEXT NOT NULL,type TEXT NOT NULL, notes TEXT NOT NULL, created TEXT NOT NULL, payload TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0, parent TEXT, state TEXT);
     CREATE INDEX IF NOT EXISTS jobs_card ON jobs(card,created);
@@ -742,6 +743,28 @@ def command(db, c, p):
     return {"id":id}
 
 
+def linked_prototype(db, c):
+    if c["format"] != "custom-reels":
+        return None
+    saved = db.execute("SELECT ref AS id,title,url FROM reel_draft_sources WHERE card=?", (c["id"],)).fetchone()
+    exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reel_prototypes'").fetchone()
+    if exists:
+        if saved or c["id"].startswith("prototype-"):
+            ref_id = saved["id"] if saved else c["id"][len("prototype-"):]
+            ref = db.execute("SELECT id,title,url FROM reel_prototypes WHERE id=?", (ref_id,)).fetchone()
+            if ref:
+                return dict(ref)
+        if not saved:
+            from studio_prototypes import canonical
+            for link in json.loads(c["links"]):
+                parsed = canonical(link.get("url"), allow_drive=True)
+                if parsed:
+                    ref = db.execute("SELECT id,title,url FROM reel_prototypes WHERE code=?", (parsed[0],)).fetchone()
+                    if ref:
+                        return dict(ref)
+    return dict(saved) if saved else None
+
+
 def card_view(db,c):
     rows = jobs_for(db,c["id"])
     jobs = [with_signoff(db,status(row)) for row in rows]
@@ -774,6 +797,7 @@ def card_view(db,c):
         else:
             approved_final = last_review["id"]
     return {"id":c["id"],"title":c["title"],"format":c["format"],"brief":c["brief"],"links":json.loads(c["links"]),
+            "prototype":linked_prototype(db,c),
             "approvedScriptJobId":next((j["id"] for j in reversed(jobs) if j["approved"] and j["type"].endswith("_script")),None),
             "approvedFinalJobId":approved_final, "jobs":jobs,
             "uploads":[upload_view(row) for row in uploads if not row["digest"]],"assets":[asset_view(row) for row in uploads if row["digest"]]}
@@ -790,7 +814,10 @@ def chat_turns(rows):
                        "model":answer.get("model"), "reasoning":answer.get("reasoning")})
         if row["type"] == "reel_edit_chat":
             ctx = json.loads(row["payload"])["context"]
-            result[-1].update({key:ctx.get(key) for key in ("assetId","referenceId","jobId","sourceName","time")})
+            result[-1].update({key:ctx.get(key) for key in ("assetId","referenceId","jobId","sourceName","resultName","activeSource","time")})
+            if ctx.get("jobId") and "resultName" not in ctx:
+                result[-1].update(resultName=ctx.get("sourceName"), sourceName=None, activeSource="result")
+            result[-1]["contextEvidence"] = answer.get("contextEvidence")
     return result
 
 
@@ -803,6 +830,8 @@ def chat_history(history):
         message = {"role":"user","text":t["message"]}
         if t.get("sourceName") is not None:
             message.update(source=t["sourceName"], time=t.get("time"))
+        if t.get("resultName") is not None:
+            message.update(result=t["resultName"], time=t.get("time"), activeSource=t.get("activeSource"))
         exchange = [message, {"role":"assistant","text":t["reply"]}]
         size = sum(len(entry["text"]) for entry in exchange)
         if size > budget or len(context) >= 40:
@@ -814,8 +843,11 @@ def chat_history(history):
 
 def edit_chat(db, c, p):
     require(c["format"] == "custom-reels", "not_found", 404)
+    linked = linked_prototype(db, c)
     def turns():
-        return chat_turns(db.execute("SELECT * FROM jobs WHERE card=? AND type='reel_edit_chat' ORDER BY rowid", (c["id"],)))
+        ref_card = "ref-" + linked["id"] if linked and c["id"] == "prototype-" + linked["id"] else None
+        return chat_turns(db.execute("""SELECT * FROM jobs WHERE (card=? AND type='reel_edit_chat')
+                          OR (card=? AND type='reel_prototype_chat') ORDER BY created,rowid""", (c["id"],ref_card)))
     history = turns()
     if p["op"] == "readEditChat":
         return {"turns":history}
@@ -826,31 +858,57 @@ def edit_chat(db, c, p):
         require(replay["signature"] == signature, "id_conflict", 409)
     else:
         require(all(t["status"] in TERMINAL for t in history), "chat_busy", 409)
-        require(len(history) < 180, "chat_limit", 409)
+        require(db.execute("SELECT COUNT(*) FROM jobs WHERE card=? AND type='reel_edit_chat'", (c["id"],)).fetchone()[0] < 180, "chat_limit", 409)
+        source_id, ref_id = p.get("assetId"), p.get("referenceId")
         links, assets, source_name = [], [], None
-        if p.get("assetId"):
-            asset = row_by_id(db, "assets", c["id"], p["assetId"])
+        if not source_id and not ref_id:
+            if linked:
+                ref_id = linked["id"]
+            else:
+                latest = db.execute("""SELECT id FROM assets WHERE card=? AND digest IS NOT NULL
+                                    AND json_extract(info,'$.mime') LIKE 'video/%' ORDER BY rowid DESC LIMIT 1""", (c["id"],)).fetchone()
+                source_id = latest["id"] if latest else None
+        if source_id:
+            asset = row_by_id(db, "assets", c["id"], source_id)
             require(asset["digest"], "waiting_material", 409)
             source = asset_view(asset)
             require(source["mime"].startswith("video/"), "invalid_media", 422)
             assets = [{k:v for k,v in source.items() if k != "url"}]
             source_name = source["name"]
-        elif p.get("jobId"):
-            result = status(row_by_id(db, "jobs", c["id"], p["jobId"]))
-            require(result["type"] in {"reel_render","reel_revision","reel_rough_cut","reel_motion"}
-                    and result["status"] == "succeeded" and (result.get("driveVideo") or result.get("playbackUrl"))
-                    and HASH.fullmatch(str(review_data(result).get("masterSha256"))), "waiting_material", 409)
-            source_name = stage_spec(c, result["type"])["label"]
-        elif p.get("referenceId"):
-            require(db.execute("SELECT 1 FROM sqlite_master WHERE name='reel_prototypes' AND type='table'").fetchone(), "not_found", 404)
-            ref = db.execute("SELECT title,url FROM reel_prototypes WHERE id=?", (p["referenceId"],)).fetchone()
+        elif ref_id:
+            ref = linked if linked and linked["id"] == ref_id else None
+            if not ref and db.execute("SELECT 1 FROM sqlite_master WHERE name='reel_prototypes' AND type='table'").fetchone():
+                ref = db.execute("SELECT title,url FROM reel_prototypes WHERE id=?", (ref_id,)).fetchone()
             require(ref, "not_found", 404)
             links, source_name = [{"url":ref["url"]}], ref["title"]
+
+        if not links and not assets:
+            from studio_prototypes import canonical
+            for link in json.loads(c["links"]):
+                parsed = canonical(link.get("url"), allow_drive=True)
+                if parsed:
+                    links, source_name = [{"url":parsed[1]}], "Референс карточки"
+                    break
+
+        outputs = {"reel_render","reel_revision","reel_rough_cut","reel_motion"}
+        output_id, output_name = None, None
+        candidates = ([row_by_id(db, "jobs", c["id"], p["jobId"])] if p.get("jobId") else
+                      db.execute("""SELECT * FROM jobs WHERE card=? AND type IN ('reel_render','reel_revision','reel_rough_cut','reel_motion')
+                                 ORDER BY created DESC,rowid DESC""",(c["id"],)))
+        for candidate in candidates:
+            result = status(candidate)
+            if (result["type"] in outputs and result["status"] == "succeeded"
+                    and (result.get("driveVideo") or result.get("playbackUrl"))
+                    and HASH.fullmatch(str(review_data(result).get("masterSha256")))):
+                output_id, output_name = result["id"], stage_spec(c, result["type"])["label"]
+                break
+        if p.get("jobId"):
+            require(output_id, "waiting_material", 409)
         jid = str(uuid4())
-        ctx = {"title":c["title"], "brief":c["brief"], "sourceName":source_name,
-               "message":p["message"], "history":chat_history(history), "assets":assets,
-               "links":links, "time":p.get("time"), "assetId":p.get("assetId"), "referenceId":p.get("referenceId"),
-               "jobId":p.get("jobId"), "previousJobIds":[p["jobId"]] if p.get("jobId") else []}
+        ctx = {"title":c["title"], "brief":c["brief"], "sourceName":source_name, "resultName":output_name,
+               "message":p["message"], "history":chat_history(history), "assets":assets, "links":links,
+               "time":p.get("time"), "activeSource":p.get("activeSource") or ("result" if p.get("jobId") else "source"),
+               "assetId":source_id, "referenceId":ref_id, "jobId":output_id, "previousJobIds":[output_id] if output_id else []}
         payload = {"jobId":jid, "type":"reel_edit_chat", "cardId":c["id"],
                    "assetIds":[a["id"] for a in assets], "context":ctx}
         db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,?,?,?)",
@@ -940,7 +998,7 @@ def run(p):
         if op.startswith("prototype"):
             from studio_prototypes import run as run_prototypes
             result = run_prototypes(db, p, require, cancel_chat=cancel_reference_chat)
-            if op in {"prototypeSettings", "prototypeCreateTag"}:
+            if op in {"prototypeSettings", "prototypeCreateTag", "prototypeOpenDraft"}:
                 return result
             # Serialize the projection of committed data with other exports. The worker reads
             # only public Instagram shortcodes and has no access to the Studio database.
@@ -959,6 +1017,19 @@ def run(p):
             db.execute("BEGIN IMMEDIATE")
             pump(db)
             return {"ok":True}
+        if op == "formatAnalytics":
+            spec = format_spec(p["format"])
+            with db:
+                db.execute("BEGIN")
+                cards = db.execute("SELECT COUNT(*) FROM cards WHERE format=?", (spec["id"],)).fetchone()[0]
+                assets = db.execute("""SELECT COUNT(*) FROM assets JOIN cards ON cards.id=assets.card
+                                       WHERE format=? AND digest IS NOT NULL""", (spec["id"],)).fetchone()[0]
+                stages = dict(db.execute("""SELECT jobs.type, COUNT(DISTINCT jobs.card) FROM jobs
+                                            JOIN cards ON cards.id=jobs.card WHERE cards.format=?
+                                            GROUP BY jobs.type""", (spec["id"],)))
+            return {"cards": cards, "assets": assets, "stages": [
+                {"id": stage["id"], "label": stage["label"], "count": stages.get(stage["id"], 0)}
+                for stage in spec["stages"]]}
         if op == "cards":
             f = format_spec(p["format"])["id"] if p.get("format") else None
             return {"cards": [dict(row) for row in db.execute("""

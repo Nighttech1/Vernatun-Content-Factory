@@ -588,7 +588,7 @@ export async function fetchCustomReelsLiveFeed(
     ours = ours.map(post => {
       const key = post.permalink && instagramPostKey(post.permalink);
       const record = key && snapshot?.records[key];
-      return record ? {...post, reelMetrics: {...post.reelMetrics, views: record.views, sends: record.sends}} : post;
+      return record ? {...post, reelMetrics: {...post.reelMetrics, views: record.views, sends: record.sends, shares: record.shares}} : post;
     });
   }
   return {ours, competitors, sourceMode: aggregateFeedSourceMode(ours, competitors)};

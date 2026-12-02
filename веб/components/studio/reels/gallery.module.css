@@ -53,3 +53,69 @@
 .editorPage>.deskLink {justify-self:start;}
 .createLink {display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 16px;border-radius:8px;background:var(--accent-gold,#d4a359);color:#151513;font-size:14px;font-weight:650;text-decoration:none;}
 .createLink:focus-visible {outline:2px solid var(--accent-gold,#d4a359);outline-offset:3px;}
+
+/* Restrict the dynamic viewport to the gallery. The mounting shell normally
+   uses 100vh, which is taller than the visible viewport with mobile toolbars. */
+:global(body):has(.galleryPage),
+:global(body)>div:has(.galleryPage) {min-height:0;}
+
+:global(main):has(> .galleryPage) {
+  display:flex;
+  flex-direction:column;
+  height:100dvh;
+  min-height:0;
+  overflow:hidden;
+}
+:global(main):has(> .galleryPage)>nav {flex:none;}
+.galleryPage {flex:1;min-height:0;}
+.galleryPage>header,.galleryPage>.productionAnchor {flex:none;}
+.galleryPage>.productionAnchor:has(>section:empty) {display:none;}
+.pageToolbar {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  grid-template-areas:"title navigation create";
+  align-items:center;
+  gap:12px;
+}
+.pageToolbar>h1 {grid-area:title;}
+.pageToolbar>[data-testid="module-top-nav"] {grid-area:navigation;}
+.pageToolbar .createLink {
+  grid-area:create;
+  justify-self:end;
+  gap:6px;
+  background:#ffcf58;
+  color:#211705;
+  font-weight:750;
+  border:1px solid #ffe5a1;
+  box-shadow:0 3px 14px #f6bc3529;
+}
+.pageToolbar .createLink:hover {background:#ffdc83;}
+.galleryBody {display:flex;flex-direction:column;flex:1;min-height:0;}
+.galleryBody>.lanes {flex:1;align-items:stretch;min-height:0;grid-template-rows:minmax(0,1fr);}
+.galleryBody>.lanes>section {
+  --lane-pad:clamp(9px,1.5vw,20px);
+  min-height:0;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  scrollbar-width:thin;
+  scrollbar-color:#716953 transparent;
+}
+.galleryBody>.lanes>section>* {flex-shrink:0;}
+.galleryBody>.lanes>section>header {
+  position:sticky;
+  top:calc(-1 * var(--lane-pad));
+  z-index:3;
+  margin-top:calc(-1 * var(--lane-pad));
+  padding-block:var(--lane-pad) 7px;
+  background:var(--bg-elevated);
+}
+@media(max-width:767px) {
+  .pageToolbar {grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title create" "navigation navigation";gap:6px;}
+  .pageToolbar>h1 {font-size:clamp(1.35rem,6vw,1.8rem);}
+}
+@media(max-height:520px) {
+  :global(main):has(> .galleryPage)>nav {margin-bottom:4px;}
+  .galleryPage>header>p {display:none;}
+  .galleryPage>header {gap:2px;padding-block:0;}
+}

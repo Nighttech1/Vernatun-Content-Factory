@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
-import { Calendar, ClipboardList, Rocket, Settings, TrendingUp } from "lucide-react";
+import { ClipboardList, Rocket, Settings, TrendingUp } from "lucide-react";
 import {
   MenuVertical,
   type MenuVerticalItem,
@@ -22,11 +22,9 @@ type NavItem = {
   testId?: string;
 };
 
-/** C-136 + S48 — Studio / Schedule / Settings / Ситуационный центр. */
 const NAV_ITEMS: NavItem[] = [
   { href: "/studio", label: "Студия", icon: Rocket, testId: "nav-studio" },
-  { href: "/plan", label: "План", icon: ClipboardList, testId: "nav-plan" },
-  { href: "/schedule", label: "Расписание", icon: Calendar },
+  { href: "/plan", label: "Контент-план", icon: ClipboardList, testId: "nav-plan" },
   {
     href: "/settings",
     label: "Настройки",
@@ -41,7 +39,6 @@ const NAV_ITEMS: NavItem[] = [
 const PREFETCH_HREFS = [
   "/studio",
   "/plan",
-  "/schedule",
   "/settings",
   "/growth",
 ] as const;

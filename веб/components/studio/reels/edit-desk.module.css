@@ -16,8 +16,9 @@
 .left {display:flex;flex-direction:column;height:clamp(470px,calc(100dvh - 220px),720px);min-height:0;}
 .left>section {padding:0;border:0;}
 .right {display:grid;align-content:start;gap:10px;border-inline-start:1px solid var(--desk-line);background:var(--bg-card,#171814);}
-.desk .monitorTitle {display:flex;align-items:center;gap:6px;font-size:15px;}
-.monitorTitle svg {color:var(--desk-gold);flex:none;}
+.modeSwitch {display:flex;flex-wrap:wrap;gap:2px;justify-self:start;max-width:100%;padding:2px;border:1px solid var(--desk-line);border-radius:9px;}
+.desk .modeSwitch button {flex:1 1 auto;min-height:44px;padding:4px 10px;border:0;border-radius:6px;background:transparent;color:var(--desk-muted);font-size:14px;}
+.desk .modeSwitch button[aria-pressed=true] {background:var(--bg-elevated,#343632);color:var(--desk-gold);}
 .desk .currentVersion {font-size:12px;}
 .attach {min-height:0;flex:0 1 auto;overflow:auto;border-block-start:1px solid var(--desk-line);scrollbar-width:thin;}
 .attach summary {display:flex;align-items:center;gap:6px;width:max-content;max-width:100%;color:var(--desk-gold);min-height:42px;font-size:14px;}
@@ -68,6 +69,7 @@
 }
 @container (max-width:440px) {
   .left,.right {padding:8px;}
+  .desk .modeSwitch button {padding:4px;font-size:12px;}
 }
 @media (max-height:630px) {
   .left {height:clamp(320px,72dvh,470px);}

@@ -184,6 +184,7 @@ async function dispatch(req: Request, p: string[]) {
     }
   }
   if (p.length === 1 && p[0] === "catalog" && method === "GET") return json(await store("catalog"));
+  if (method === "GET" && p.length === 2 && p[0] === "analytics" && slug.test(p[1])) return json(await store("formatAnalytics", {format: p[1]}));
   if (p[0] !== "cards") fail("not_found", 404);
   if (p.length === 1) {
     if (method === "GET") return json(await store("cards", { format: new URL(req.url).searchParams.get("format") || "" }));
@@ -203,8 +204,8 @@ async function dispatch(req: Request, p: string[]) {
       const turn = await body(req, z.object({
         requestId: z.string().uuid(), message: z.string().trim().min(1).max(4000),
         assetId: z.string().uuid().optional(), referenceId: z.string().uuid().optional(), jobId: z.string().uuid().optional(),
-        time: z.number().finite().nonnegative().optional(),
-      }).strict().refine(value => [value.assetId, value.referenceId, value.jobId].filter(Boolean).length <= 1));
+        time: z.number().finite().nonnegative().optional(), activeSource: z.enum(["source","result"]).optional(),
+      }).strict().refine(value => !(value.assetId && value.referenceId)));
       return json(await store("sendEditChat", { cardId, ...turn }));
     }
   }

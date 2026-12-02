@@ -10,8 +10,11 @@ export type MonitorSource = {
   assetId?: string; referenceId?: string; jobId?: string;
 };
 
-export function SourceMonitor({source, onTime}: {source?: MonitorSource; onTime: (value: number) => void}) {
+export function SourceMonitor({source, emptyLabel, initialTime, onTime}: {
+  source?: MonitorSource; emptyLabel: string; initialTime: number; onTime: (value: number) => void;
+}) {
   const player = useRef<HTMLVideoElement>(null);
+  const restorePosition = useRef(initialTime);
   const [playing, setPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
   const [position, setPosition] = useState(0);
@@ -36,13 +39,19 @@ export function SourceMonitor({source, onTime}: {source?: MonitorSource; onTime:
   return <div className={styles.monitor} data-testid="reel-source-monitor">
     <div className={styles.monitorScreen}>
       {isNative ? <video ref={player} src={source?.native} preload="metadata" playsInline aria-label={source?.title}
-        onLoadedMetadata={e => { const d = e.currentTarget.duration; setDuration(Number.isFinite(d) ? d : 0); }}
+        onLoadedMetadata={e => {
+          const el = e.currentTarget;
+          if (!Number.isFinite(el.duration)) return;
+          setDuration(el.duration);
+          if (restorePosition.current > 0) el.currentTime = Math.min(restorePosition.current, el.duration);
+          setPosition(el.currentTime);
+        }}
         onDurationChange={e => { const d = e.currentTarget.duration; setDuration(Number.isFinite(d) ? d : 0); }}
         onTimeUpdate={e => { const t = e.currentTarget.currentTime; setPosition(t); onTime(t); }}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
         onError={() => { if (source?.embed) setUseProvider(true); else setMessage("Этот файл не воспроизводится в браузере. Выберите MP4 с кодеком H.264 для предпросмотра."); }}
       /> : source?.embed ? <iframe src={source.embed} title={source.title} loading="lazy" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" /> :
-        <div className={styles.emptyScreen}><Clapperboard size={34} strokeWidth={1.25}/><span>Предпросмотр видео</span></div>}
+        <div className={styles.emptyScreen}><Clapperboard size={34} strokeWidth={1.25}/><span>{emptyLabel}</span></div>}
     </div>
     {isNative && <div className={styles.transport}>
       <div className={styles.times}><output aria-label="Текущее время">{timecode(position)}</output><span>{timecode(duration)}</span></div>

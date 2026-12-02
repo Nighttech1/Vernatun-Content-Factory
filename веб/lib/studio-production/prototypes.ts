@@ -34,6 +34,10 @@ export async function prototypeRoute(req: Request, parts: string[], store: Store
   }
   if (parts.length === 2 && parts[1] === "settings" && req.method === "GET") return store("prototypeSettings");
   const id = parts[1];
+  if (parts.length === 3 && parts[2] === "draft" && req.method === "POST" && z.string().uuid().safeParse(id).success) {
+    await read(req, z.object({}).strict());
+    return store("prototypeOpenDraft", { id });
+  }
   if (parts.length === 3 && parts[2] === "brief" && req.method === "POST" && z.string().uuid().safeParse(id).success) {
     const { reply } = await read(req, z.object({reply: z.string().trim().min(1).max(12000)}).strict());
     return store("prototypeAppendBrief", { id, reply });

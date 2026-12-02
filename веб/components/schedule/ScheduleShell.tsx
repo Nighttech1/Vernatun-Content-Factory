@@ -1,283 +1,173 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
-import { mergeStudioModules } from "@/components/studio/modules";
-import { ScheduleCalendar } from "@/components/schedule/ScheduleCalendar";
-import { ScheduleModuleRail } from "@/components/schedule/ScheduleModuleRail";
-import { listReadyPostsForModule, type ReadyPost } from "@/lib/schedule/ready-posts";
-import {
-  emptyScheduleFile,
-  moveSlotDay,
-  readScheduleFromStorage,
-  removeSlot,
-  upsertSlot,
-  writeScheduleToStorage,
-  type ScheduleFileV1,
-} from "@/lib/schedule/storage";
-import {
-  readPlatformsFromStorage,
-  type PublishPlatform,
-} from "@/lib/settings/platforms";
+import { useEffect, useRef, useState } from "react";
+import { nextWeekKey, moscowWeekKey } from "@/lib/growth-center/workspace-model";
+import { CalendarDays, ChevronRight } from "lucide-react";
+import { ScheduleCalendar, moscowCalendarDate, timeFromIso, toDayKey } from "./ScheduleCalendar";
+import { apiDeleteScheduleSlotByPostId, apiUpsertScheduleSlot } from "@/lib/studio/sprint8-client";
+import { useCarouselDraftsStore } from "@/lib/studio/carousel-drafts-store";
+import { hydrateScheduleFromApi, readScheduleFromStorage, type ScheduleSlotV1 } from "@/lib/schedule/storage";
+import { readPlatformsFromStorage, type PublishPlatform } from "@/lib/settings/platforms";
 import { useStudioStore } from "@/lib/studio-store";
+import { mergeStudioModules } from "@/components/studio/modules";
+import { listReadyPostsForModule } from "@/lib/schedule/ready-posts";
+import styles from "./release-plan.module.css";
 
-function combineLocal(day: Date, time: string): string {
-  const [hRaw, mRaw] = time.split(":");
-  const h = Number.parseInt(hRaw ?? "12", 10);
-  const m = Number.parseInt(mRaw ?? "0", 10);
-  const d = new Date(
-    day.getFullYear(),
-    day.getMonth(),
-    day.getDate(),
-    Number.isFinite(h) ? h : 12,
-    Number.isFinite(m) ? m : 0,
-    0,
-    0,
-  );
-  return d.toISOString();
-}
+export type PlanRelease = {
+  id: string;
+  title: string;
+  date: string | null;
+  time?: string;
+  format: string;
+  status: string;
+  tags: string[];
+  open?: () => void;
+  details?: string[];
+};
 
-const RAIL_WIDTH_KEY = "cf.schedule.rail.width";
-const RAIL_MIN = 240;
-const RAIL_MAX = 480;
-const RAIL_DEFAULT = 352;
+const prettyDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
 
-function clampRail(n: number) {
-  return Math.min(RAIL_MAX, Math.max(RAIL_MIN, Math.round(n)));
-}
-
-export function ScheduleShell() {
-  const customModules = useStudioStore((s) => s.customModules);
-  const hydrateCustomModules = useStudioStore((s) => s.hydrateCustomModules);
-
-  const [file, setFile] = useState<ScheduleFileV1>(emptyScheduleFile);
-  const [hydrated, setHydrated] = useState(false);
-  const [selected, setSelected] = useState<ReadyPost | null>(null);
-  const [railWidth, setRailWidth] = useState(RAIL_DEFAULT);
-  const railDrag = useRef<{ startX: number; startW: number } | null>(null);
-  const [month, setMonth] = useState(() => {
-    const n = new Date();
-    return new Date(n.getFullYear(), n.getMonth(), 1);
-  });
-  const [selectedDay, setSelectedDay] = useState(() => new Date());
-  const [timeValue, setTimeValue] = useState("12:00");
+export function ScheduleShell({ releases = [] }: { releases?: PlanRelease[] }) {
+  const [month, setMonth] = useState(() => moscowCalendarDate(new Date()));
+  const [day, setDay] = useState<Date | null>(null);
+  const [range, setRange] = useState<"month" | "all" | "day" | "week" | "upcoming">("month");
+  const [slots, setSlots] = useState<ScheduleSlotV1[]>([]);
   const [platforms, setPlatforms] = useState<PublishPlatform[]>([]);
+  const [editRequest, setEditRequest] = useState<ScheduleSlotV1 | null>(null);
+  const [draftId, setDraftId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const [error, setError] = useState("");
+  const drafts = useCarouselDraftsStore(state => state.drafts);
+  const customModules = useStudioStore(state => state.customModules);
+  const hydrateModules = useStudioStore(state => state.hydrateCustomModules);
 
   useEffect(() => {
-    void hydrateCustomModules();
-  }, [hydrateCustomModules]);
-
-  useEffect(() => {
-    setFile(readScheduleFromStorage());
+    let alive = true;
+    const read = () => { if (alive) setSlots(readScheduleFromStorage().slots); };
+    read();
+    void hydrateScheduleFromApi().then(read).catch(() => { if (alive) setError("Не удалось обновить слоты студии."); });
+    const onHydrate = (event: Event) => {
+      if ((event as CustomEvent<{source?: string}>).detail?.source === "schedule") read();
+    };
+    window.addEventListener("cf-sprint8-hydrated", onHydrate);
     setPlatforms(readPlatformsFromStorage());
+    void hydrateModules();
+    return () => { alive = false; window.removeEventListener("cf-sprint8-hydrated", onHydrate); };
+  }, [hydrateModules]);
+
+  async function saveSlot(slot: ScheduleSlotV1, remove = false) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
     try {
-      const raw = window.localStorage.getItem(RAIL_WIDTH_KEY);
-      if (raw) setRailWidth(clampRail(Number.parseFloat(raw)));
+      const saved = remove ? await apiDeleteScheduleSlotByPostId(slot.postId) : await apiUpsertScheduleSlot(slot);
+      if (!saved) throw new Error();
+      await hydrateScheduleFromApi();
+      setSlots(readScheduleFromStorage().slots);
+      setDraftId("");
     } catch {
-      /* ignore */
+      setError("Не удалось сохранить слот. Проверь подключение и повтори действие.");
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
     }
-    setHydrated(true);
-  }, []);
-
-  const onRailPointerDown = useCallback(
-    (e: ReactPointerEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      e.currentTarget.setPointerCapture(e.pointerId);
-      railDrag.current = { startX: e.clientX, startW: railWidth };
-    },
-    [railWidth],
-  );
-
-  const onRailPointerMove = useCallback(
-    (e: ReactPointerEvent<HTMLDivElement>) => {
-      if (!railDrag.current) return;
-      const delta = railDrag.current.startX - e.clientX;
-      setRailWidth(clampRail(railDrag.current.startW + delta));
-    },
-    [],
-  );
-
-  const onRailPointerUp = useCallback(
-    (e: ReactPointerEvent<HTMLDivElement>) => {
-      if (!railDrag.current) return;
-      railDrag.current = null;
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {
-        /* ignore */
-      }
-      try {
-        window.localStorage.setItem(RAIL_WIDTH_KEY, String(railWidth));
-      } catch {
-        /* ignore */
-      }
-    },
-    [railWidth],
-  );
-
-  const modules = useMemo(
-    () => mergeStudioModules(customModules),
-    [customModules],
-  );
-
-  const postsByModule = useMemo(() => {
-    const map: Record<string, ReadyPost[]> = {};
-    for (const mod of modules) {
-      map[mod.id] = listReadyPostsForModule(mod.id);
-    }
-    for (const slot of file.slots) {
-      const list = map[slot.moduleId] ?? [];
-      if (!list.some((p) => p.id === slot.postId)) {
-        map[slot.moduleId] = [
-          ...list,
-          {
-            id: slot.postId,
-            moduleId: slot.moduleId,
-            title: "Черновик разбора",
-          },
-        ];
-      }
-    }
-    return map;
-  }, [modules, file.slots]);
-
-  function persist(next: ScheduleFileV1) {
-    setFile(next);
-    writeScheduleToStorage(next);
   }
 
-  function assign(post: ReadyPost, day: Date, time: string) {
-    persist(
-      upsertSlot(file, {
-        postId: post.id,
-        moduleId: post.moduleId,
-        startsAt: combineLocal(day, time),
-      }),
-    );
+  const modules = mergeStudioModules(customModules);
+  const cardById = new Map(releases.map(row => [row.id, row]));
+  const titles = Object.fromEntries(slots.map(slot => {
+    const existing = cardById.get(slot.postId)?.title ?? drafts.find(d => d.id === slot.postId)?.title;
+    // Resolve labels of slots saved by the previous calendar without importing its demo queue.
+    const oldTitle = existing ?? listReadyPostsForModule(slot.moduleId).find(post => post.id === slot.postId)?.title;
+    return [slot.postId, oldTitle ?? slot.postId];
+  }));
+  const rows = new Map(cardById);
+  for (const slot of slots) {
+    const card = rows.get(slot.postId);
+    rows.set(slot.postId, {
+      id: slot.postId, title: titles[slot.postId], date: toDayKey(moscowCalendarDate(slot.startsAt)), time: timeFromIso(slot.startsAt),
+      format: card?.format ?? modules.find(mod => mod.id === slot.moduleId)?.label ?? slot.moduleId,
+      status: card?.status ?? "В расписании", tags: Array.from(new Set([...(card?.tags ?? []),
+        ...platforms.filter(platform => platform.id === slot.platformId).map(platform => platform.label)])),
+      open: card?.open ?? (() => setEditRequest({ ...slot })),
+    });
+  }
+  const counts = new Map<string, number>();
+  const scheduled = new Set(slots.map(slot => slot.postId));
+  for (const row of releases) {
+    if (row.date && !scheduled.has(row.id)) counts.set(row.date, (counts.get(row.date) ?? 0) + 1);
+  }
+  const monthKey = toDayKey(month).slice(0, 7);
+  const weekStart = moscowWeekKey(new Date());
+  const weekEnd = nextWeekKey(weekStart);
+  const visible = [...rows.values()].filter(row => {
+    if (range === "all") return true;
+    if (!row.date) return false;
+    if (range === "day" && day) return row.date === toDayKey(day);
+    if (range === "week") return row.date >= weekStart && row.date < weekEnd;
+    if (range === "upcoming") return row.date >= weekStart;
+    return row.date.startsWith(monthKey);
+  })
+    .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") ||
+      (a.time ?? "24:00").localeCompare(b.time ?? "24:00") || a.title.localeCompare(b.title, "ru"));
+
+  function changeDay(next: Date, dropped?: {postId: string; moduleId: string}) {
+    setDay(next);
+    setRange("day");
+    if (toDayKey(next).slice(0, 7) !== monthKey) setMonth(next);
+    const moved = dropped && slots.find(slot => slot.postId === dropped.postId);
+    if (moved) void saveSlot({ ...moved, startsAt: slotTime(next, timeFromIso(moved.startsAt)) });
   }
 
-  function onSelectDay(
-    day: Date,
-    dropped?: { postId: string; moduleId: string; keepTime?: boolean },
-  ) {
-    setSelectedDay(day);
-    /** C-92 — month only via prev/next arrows, never on day click. */
-
-    /** C-78 — chip date↔date: keep clock time from existing slot. */
-    if (dropped?.keepTime) {
-      persist(moveSlotDay(file, dropped.postId, day));
-      const list = postsByModule[dropped.moduleId] ?? [];
-      const found = list.find((p) => p.id === dropped.postId);
-      if (found) setSelected(found);
-      return;
-    }
-
-    let post = selected;
-    if (dropped) {
-      const list = postsByModule[dropped.moduleId] ?? [];
-      const found = list.find((p) => p.id === dropped.postId);
-      if (found) {
-        post = found;
-        setSelected(found);
-      } else {
-        post = {
-          id: dropped.postId,
-          moduleId: dropped.moduleId,
-          title: "Черновик разбора",
-        };
-        setSelected(post);
-      }
-    }
-    if (post) assign(post, day, timeValue);
+  function slotTime(date: Date, clock: string) {
+    return new Date(toDayKey(date) + "T" + clock + ":00+03:00").toISOString();
   }
 
-  function onTimeChange(value: string) {
-    setTimeValue(value);
-    if (selected) assign(selected, selectedDay, value);
-  }
-
-  return (
-    <div
-      data-testid="schedule-page"
-      className="flex min-h-[calc(100vh-6rem)] flex-col gap-6 pb-16"
-    >
-      <header className="flex max-w-2xl flex-col gap-2">
-        <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] md:text-4xl">
-          Расписание
-        </h1>
-        <p className="text-sm leading-relaxed text-[var(--text-muted)]">
-          Календарь слотов для готовых постов. Назначение даты — только очередь
-          в студии, без публикации в соцсети.
-        </p>
-      </header>
-
-      {!hydrated ? (
-        <p className="text-sm text-[var(--text-muted)]" aria-live="polite">
-          Загрузка…
-        </p>
-      ) : (
-        <div className="relative flex min-h-0 flex-1 flex-col gap-4 lg:flex-row lg:items-stretch">
-          <ScheduleCalendar
-            month={month}
-            onMonthChange={setMonth}
-            selectedDay={selectedDay}
-            onSelectDay={onSelectDay}
-            timeValue={timeValue}
-            onTimeChange={onTimeChange}
-            slots={file.slots}
-            canAssign={Boolean(selected)}
-            postTitles={Object.fromEntries(
-              Object.values(postsByModule)
-                .flat()
-                .map((p) => [p.id, p.title]),
-            )}
-            onSlotTimeChange={(postId, day, time) => {
-              const list = Object.values(postsByModule).flat();
-              const post = list.find((p) => p.id === postId);
-              if (post) assign(post, day, time);
-              setTimeValue(time);
-            }}
-            platforms={platforms}
-            onSlotPlatformChange={(postId, platformId) => {
-              const slot = file.slots.find((s) => s.postId === postId);
-              if (!slot) return;
-              persist(
-                upsertSlot(file, {
-                  ...slot,
-                  platformId,
-                }),
-              );
-            }}
-            onSlotRemove={(postId) => persist(removeSlot(file, postId))}
-          />
-          <div
-            data-testid="schedule-rail-resize"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Ширина модулей студии"
-            onPointerDown={onRailPointerDown}
-            onPointerMove={onRailPointerMove}
-            onPointerUp={onRailPointerUp}
-            onPointerCancel={onRailPointerUp}
-            className="hidden w-1.5 shrink-0 cursor-col-resize touch-none rounded-full bg-transparent hover:bg-[color-mix(in_srgb,var(--accent-blue-bright)_40%,transparent)] lg:block"
-          />
-          <ScheduleModuleRail
-            modules={modules}
-            postsByModule={postsByModule}
-            file={file}
-            selectedPostId={selected?.id ?? null}
-            onSelectPost={setSelected}
-            onClearSlot={(postId) => persist(removeSlot(file, postId))}
-            widthPx={railWidth}
-          />
+  return <section className={styles.planner} aria-label="Календарь выпусков" data-testid="growth-publication-calendar">
+    <div className={styles.layout} data-testid="plan-release-layout">
+      <div className={styles.calendar}>
+        <ScheduleCalendar month={month} onMonthChange={value => { setMonth(value); setDay(null); setRange("month"); }}
+          selectedDay={range === "day" ? day : null} onSelectDay={changeDay} releaseCounts={counts}
+          slots={slots} postTitles={titles}
+          platforms={platforms} editRequest={editRequest}
+          onSlotSave={(slot, date, time, platformId) => { void saveSlot({...slot, startsAt: slotTime(date, time), platformId}); }}
+          onSlotRemove={id => { const slot = slots.find(item => item.postId === id); if (slot) void saveSlot(slot, true); }} />
+        {drafts.length > 0 && <details className={styles.drafts}>
+          <summary>Назначить слот черновику</summary>
+          <label>Черновик<select value={draftId} onChange={event => setDraftId(event.target.value)}>
+            <option value="">Выбрать черновик</option>{drafts.map(draft => <option key={draft.id} value={draft.id}>{draft.title}</option>)}
+          </select></label>
+          <button type="button" disabled={busy || !draftId || !day} onClick={() => day && void saveSlot({
+            postId: draftId, moduleId: "carousel-engine", startsAt: slotTime(day, "12:00"),
+          })}>{day ? "Назначить на " + prettyDate.format(day) : "Выбери день в календаре"}</button>
+        </details>}
+        {error && <p role="alert">{error}</p>}
+      </div>
+      <section className={styles.agenda} data-testid="release-list" aria-label="План выпусков">
+        <header><h2>План выпусков</h2><select aria-label="Период плана выпусков" value={range} onChange={event => setRange(event.target.value as typeof range)}>
+          <option value="month">За месяц</option><option value="week">Текущая неделя</option>
+          <option value="upcoming">С этой недели</option><option value="all">Весь план</option>
+          {day && <option value="day">{prettyDate.format(day)}</option>}
+        </select></header>
+        <div className={styles.list}>
+          {visible.length === 0 && <p className={styles.empty}>На этот период выпусков пока нет.</p>}
+          {visible.map(row => {
+            const body = <>
+              <span className={styles.date}><CalendarDays size={14} aria-hidden />{row.date ? prettyDate.format(new Date(row.date + "T12:00:00")) : "Без даты"}{row.time ? " · " + row.time + " МСК" : ""}</span>
+              <strong>{row.title}</strong><span className={styles.tags}>
+                <span className={styles.format}>{row.format}</span><span className={styles.status}>{row.status}</span>
+                {row.tags.map(tag => <span key={tag}>{tag}</span>)}
+              </span>
+              <ChevronRight className={styles.arrow} size={16} aria-hidden />
+            </>;
+            return row.open ? <button key={row.id} type="button" className={styles.row} onClick={row.open} data-testid={`release-card-${row.id}`}>{body}</button>
+              : <details key={row.id} className={styles.annotation}><summary className={styles.row}>{body}</summary>
+                {row.details?.map((text, i) => <p key={i}>{text}</p>)}</details>;
+          })}
         </div>
-      )}
+      </section>
     </div>
-  );
+  </section>;
 }

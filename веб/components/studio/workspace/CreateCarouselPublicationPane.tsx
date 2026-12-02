@@ -118,7 +118,7 @@ export function CreateCarouselPublicationPane({
       /* local schedule already written; API soft-fail */
     }
     setBusy(false);
-    setOkMsg("Сохранено в Черновиках и в Расписании.");
+    setOkMsg("Сохранено в Черновиках и в контент-плане.");
     onPublished?.();
   }
 
@@ -129,7 +129,7 @@ export function CreateCarouselPublicationPane({
     >
       <p className="text-sm text-[var(--text-primary)]">
         Выберите день, время и площадку. «Опубликовать» ставит карточку в
-        Черновики и слот в Расписании (очередь HITL, без автопубликации в
+        Черновики и слот в контент-плане (очередь HITL, без автопубликации в
         соцсети).
       </p>
       <div

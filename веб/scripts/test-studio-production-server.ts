@@ -66,6 +66,11 @@ async function test() {
     assert.deepEqual(new Set(refs.tags),new Set(["Хук","Монтаж","Музыка"]));
     const linkedCard = "prototype-" + ref.id;
     await ok("POST", "cards", {id:linkedCard, format:"custom-reels", title:"Наша версия", brief:"Правки владельца"});
+    const openDraft = (id:string) => ok("POST", "prototypes/"+id+"/draft", {});
+    const [opened, reopened] = await Promise.all([openDraft(ref.id),openDraft(ref.id)]);
+    assert.deepEqual(opened, {id:linkedCard,title:"Наша версия"});
+    assert.deepEqual(reopened, opened);
+    assert.equal((await ok("GET","cards/"+opened.id)).prototype.url, ref.url);
     const editChat = "cards/" + linkedCard + "/edit-chat";
     assert.deepEqual((await ok("GET", editChat)).turns, []);
     const message = { message: "Как смонтировать начало?", referenceId: ref.id, requestId: randomUUID(), time: 1.25 };

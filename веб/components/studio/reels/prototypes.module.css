@@ -78,3 +78,14 @@
   .rowText {padding:7px;}
   .rowText small {font-size:12px;}
 }
+.panel>.heading {flex-wrap:nowrap;gap:5px;}
+.headingActions {display:flex;gap:4px;margin-inline-start:auto;flex:none;}
+.panel .headingActions button {width:36px;height:36px;min-height:0;padding:0;border-radius:7px;}
+@container (max-width:210px) {
+  .panel>.heading h2 {font-size:clamp(.75rem,8cqi,1rem);}
+  .panel .headingActions {gap:3px;}
+  .panel .headingActions button {width:28px;height:28px;}
+}
+@container (max-width:120px) {
+  .headingActions {flex-direction:column;}
+}

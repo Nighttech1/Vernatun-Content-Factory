@@ -1,11 +1,10 @@
-import { CalendarDays, ChartNoAxesColumnIncreasing, Clapperboard, ListChecks, Settings } from "lucide-react";
+import { ChartNoAxesColumnIncreasing, Clapperboard, ListChecks, Settings } from "lucide-react";
 import Link from "next/link";
 import styles from "./workspace.module.css";
 
 const sections = [
   { href: "/studio", label: "Студия", Icon: Clapperboard },
-  { href: "/plan", label: "План", Icon: ListChecks },
-  { href: "/schedule", label: "Расписание", Icon: CalendarDays },
+  { href: "/plan", label: "Контент-план", Icon: ListChecks },
   { href: "/settings", label: "Настройки", Icon: Settings },
   { href: "/growth", label: "Ситуационный центр", shortLabel: "Ситцентр", Icon: ChartNoAxesColumnIncreasing },
 ];

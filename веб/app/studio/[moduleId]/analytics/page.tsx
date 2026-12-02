@@ -1,18 +1,13 @@
-import { AnalyticsPageClient } from "@/components/analytics/AnalyticsPageClient";
+import { AnalyticsShell } from "@/components/analytics/AnalyticsShell";
+import { displayFormats } from "@/lib/studio-production/display-catalog";
 
-type StudioModuleAnalyticsPageProps = {
-  params: Promise<{ moduleId: string }>;
-};
+export const dynamic = "force-dynamic";
 
-/** C-136 — nested analytics under module; reuses AnalyticsShell. */
-export default async function StudioModuleAnalyticsPage({
-  params,
-}: StudioModuleAnalyticsPageProps) {
-  const { moduleId } = await params;
-
-  return (
-    <div data-testid="studio-module-analytics" data-module-id={moduleId}>
-      <AnalyticsPageClient moduleId={moduleId} />
-    </div>
-  );
+export default async function StudioModuleAnalyticsPage({params}: {params: Promise<{moduleId: string}>}) {
+  const {moduleId} = await params;
+  const formats = await displayFormats();
+  const format = formats.find(f => f.id === moduleId || f.moduleIds.includes(moduleId));
+  return <div data-testid="studio-module-analytics" data-module-id={moduleId}>
+    <AnalyticsShell key={moduleId} moduleId={moduleId} formatId={format?.id} label={format?.label}/>
+  </div>;
 }

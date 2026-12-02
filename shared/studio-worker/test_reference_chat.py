@@ -42,6 +42,8 @@ class ReferenceChatTests(unittest.TestCase):
             studio_prototypes.schema(db)
             db.execute("INSERT INTO reel_prototypes VALUES(?,?,?,?,?,?,?,?,?,?)",
                        (self.ref,"abc","https://www.instagram.com/reel/abc/","Рилс","[]","scout",0,store.stamp(),None,None))
+        repo = patch.object(store, "REPO", WEB.parents[1])
+        repo.start(); self.addCleanup(repo.stop)
         self.queue = Queue(self.root,self.work / "scratch")
 
     def test_chat_retry_followup_and_explicit_removal(self):
@@ -76,7 +78,8 @@ class ReferenceChatTests(unittest.TestCase):
         with self.assertRaises(store.Problem):
             store.run(self.query)
 
-    def test_edit_chat_binds_current_frame_and_project(self):
+    @patch("production.sandbox", return_value=[])
+    def test_edit_chat_binds_current_frame_and_project(self, _offline_probe):
         card, uid = "editor-1", str(uuid4())
         original = self.root / "cards" / card / "assets" / uid / "original"
         original.parent.mkdir(parents=True)
@@ -112,34 +115,90 @@ class ReferenceChatTests(unittest.TestCase):
         output_id = str(uuid4())
         output_dir = self.root / "jobs" / output_id / "output"
         output_dir.mkdir(parents=True)
-        (output_dir / "master.mp4").write_bytes(data)
+        master = output_dir / "master.mp4"
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=red:s=32x48:r=2:d=6",
+                        "-c:v","mpeg4","-f","mp4",str(master)], check=True)
         with store.db_open() as db:
             db.execute("INSERT INTO jobs(id,card,type,notes,created,payload,state) VALUES(?,?,?,?,?,?,?)",
                        (output_id,card,"reel_render","",store.stamp(),"{}","{}"))
         store.atomic_json(self.root / "results" / (output_id + ".json"), {
             "jobId":output_id,"cardId":card,"type":"reel_render","status":"succeeded",
-            "result":{"data":{"masterSha256":hashlib.sha256(data).hexdigest()}},
+            "result":{"data":{"masterSha256":hashlib.sha256(master.read_bytes()).hexdigest()}},
             "artifacts":[{"name":"master.mp4"}]})
         with self.assertRaises(store.Problem):
             store.run({**send,"cardId":"other","assetId":None,"jobId":output_id})
-        with patch.object(store, "REPO", WEB.parents[1]):
-            out_turn = store.run({"op":"sendEditChat","cardId":card,"requestId":str(uuid4()),
-                                  "message":"Сдвинь титр","jobId":output_id,"time":2.5})["turns"][-1]
+        out_turn = store.run({"op":"sendEditChat","cardId":card,"requestId":str(uuid4()),
+                              "message":"Сдвинь титр","jobId":output_id,"time":2.5})["turns"][-1]
         self.assertEqual(out_turn["jobId"],output_id)
+        self.assertEqual(out_turn["assetId"],uid)  # source auto-resolved alongside the selected output
+
+        def compare(_work, prompt, _guard, *, images, **kwargs):
+            packet = json.loads(prompt.split("JSON с полем reply.\n",1)[1])
+            roles = packet["evidenceByVideo"]
+            self.assertEqual(roles["source"]["status"], "frames")
+            self.assertEqual(roles["result"]["status"], "frames")
+            self.assertEqual(roles[packet["activeSource"]]["frameSeconds"],[0,1.5,2.5,3.5])
+            def pixels(role):
+                ids = roles[role]["frameNumbers"]
+                self.assertTrue(ids)
+                return {hashlib.sha256(images[i-1].read_bytes()).hexdigest() for i in ids}
+            self.assertFalse(pixels("source") & pixels("result"), "source and rendered frames must be visually distinct")
+            return {"reply":"Сдвинь титр на полсекунды."}
+
         with (patch("reference_chat.subscription_session",return_value=object()),
-              patch("reference_chat.sandbox",return_value=[]),
-              patch("reference_chat.model_json",return_value={"reply":"Подвинь титр на полсекунды."}) as model):
+              patch("reference_chat.sandbox",return_value=[]),patch("reference_chat.model_json",side_effect=compare)):
             self.queue.attempt(self.root / "queue" / (out_turn["id"]+".json"))
-            packet = json.loads(model.call_args.args[1].split("JSON с полем reply.\n",1)[1])
-            self.assertEqual((packet["sourceKind"],packet["time"]),("edit",2.5))
-            self.assertEqual(len(model.call_args.kwargs["images"]),4)
-        second = store.run({"op":"sendEditChat","cardId":card,"requestId":str(uuid4()),
-                            "message":"Сравни с референсом","referenceId":self.ref})["turns"][-1]
-        job = read_json(self.root / "queue" / (second["id"]+".json"))
+        reply = store.run({"op":"readEditChat","cardId":card})["turns"][-1]
+        self.assertEqual(reply["contextEvidence"],{"source":"frames","result":"frames"})
+
+        ref_send = {"op":"sendEditChat","cardId":card,"requestId":str(uuid4()),
+                    "message":"Сравни с референсом","referenceId":self.ref, "time":2.5}
+        second = store.run(ref_send)["turns"][-1]
+        job_path = self.root / "queue" / (second["id"]+".json")
+        job = read_json(job_path)
         self.assertEqual(job["context"]["links"][0]["url"],"https://www.instagram.com/reel/abc/")
         self.assertEqual(job["context"]["history"][0]["source"],"лето.mp4")
+
+        def linked_video(job, work, guard):
+            # Only provider transport is simulated; the worker decodes the delivered MP4 normally.
+            (work / "inputs" / uid).write_bytes(data)
+            return [{"id":uid,"role":"reference","sha256":hashlib.sha256(data).hexdigest()}], []
+        with (patch("reference_chat.subscription_session",return_value=object()),patch("reference_chat.sandbox",return_value=[]),
+              patch("reference_chat.download_references",side_effect=linked_video),patch("reference_chat.model_json",side_effect=compare)):
+            self.queue.attempt(job_path)
+        reply = store.run({"op":"readEditChat","cardId":card})["turns"][-1]
+        self.assertEqual(reply["contextEvidence"],{"source":"frames","result":"frames"})
+        turn = store.run({**ref_send,"requestId":str(uuid4())})["turns"][-1]
+        with (patch("reference_chat.subscription_session",return_value=object()),patch("reference_chat.sandbox",return_value=[]),
+              patch("reference_chat.download_references",side_effect=Failure("waiting_material")),
+              patch("reference_chat.model_json",return_value={"reply":"Доступны кадры результата."})):
+            self.queue.attempt(self.root / "queue" / (turn["id"]+".json"))
+        reply = store.run({"op":"readEditChat","cardId":card})["turns"][-1]
+        self.assertEqual(reply["contextEvidence"],{"source":"unavailable","result":"frames"})
         with store.db_open() as db:
             self.assertEqual([r["id"] for r in store.jobs_for(db,card)], [output_id])
+
+    def test_open_linked_draft_reuses_card_context_and_prior_reference_conversation(self):
+        old = store.run(self.send)["turns"][0]
+        with (patch("reference_chat.subscription_session",return_value=object()),
+              patch("reference_chat.download_references",side_effect=Failure("waiting_material")),
+              patch("reference_chat.model_json",return_value={"reply":"Добавим хук."})):
+            self.queue.attempt(self.root / "queue" / (old["id"]+".json"))
+        cmd = {"op":"prototypeOpenDraft","id":self.ref}
+        first = store.run(cmd)
+        self.assertEqual(first["id"], "prototype-"+self.ref)
+        self.assertEqual(first,store.run(cmd))
+        card = store.run({"op":"card","cardId":first["id"]})
+        self.assertEqual(card["prototype"], {"id":self.ref,"title":"Рилс","url":"https://www.instagram.com/reel/abc/"})
+        query = {"op":"readEditChat","cardId":card["id"]}
+        self.assertEqual(store.run(query)["turns"][0]["reply"],"Добавим хук.")
+        current = store.run({**query,"op":"sendEditChat","requestId":str(uuid4()),"message":"Что дальше?"})["turns"][-1]
+        ctx = read_json(self.root / "queue" / (current["id"]+".json"))["context"]
+        self.assertEqual(ctx["history"][-1]["text"],"Добавим хук.")
+        self.assertEqual((ctx["referenceId"],ctx["links"][0]["url"]), (self.ref,card["prototype"]["url"]))
+        # Explicitly deleting the library entry does not remove the saved draft or change its video.
+        store.run({"op":"prototypeDelete", "id":self.ref})
+        self.assertEqual(store.run({"op":"card","cardId":card["id"]})["prototype"], card["prototype"])
 
     def test_login_blocks_before_download(self):
         first = store.run(self.send)["turns"][0]

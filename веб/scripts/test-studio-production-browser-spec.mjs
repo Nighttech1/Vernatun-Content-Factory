@@ -319,6 +319,13 @@ async function checkQueueAndMaster({ page, headers, base, cardId, source, storag
   await json(await approved, "approve reviewed master");
   await verifyDriveCover(page, revised.url);
   await page.waitForFunction(url => document.querySelector('[data-testid="reel-source-monitor"] iframe')?.src === url.replace(/\/view$/, "/preview"), revised.url);
+  const mode = page.getByRole("group", {name:"Режим монитора"});
+  await mode.getByRole("button",{name:"Исходник"}).click();
+  assert.equal(await mode.getByRole("button",{name:"Исходник"}).getAttribute("aria-pressed"), "true");
+  await program.locator("video, iframe").first().waitFor();
+  assert.notEqual(await program.locator("video, iframe").first().getAttribute("src"), revised.url.replace(/\/view$/, "/preview"));
+  await mode.getByRole("button",{name:"Результат"}).click();
+  await page.waitForFunction(url => document.querySelector('[data-testid="reel-source-monitor"] iframe')?.src === url.replace(/\/view$/, "/preview"), revised.url);
   assert.equal(await page.locator(`video[src*="${revised.id}"]`).count(), 0);
   assert([403,404,409].includes((await page.request.get(movie + "?download=1")).status()), "rejected version became downloadable");
   assert.equal((await visitor.request.get(movie)).status(), 401);

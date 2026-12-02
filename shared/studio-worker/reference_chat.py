@@ -2,6 +2,7 @@
 import json
 import math
 import re
+import shutil
 
 from drive_files import Drive
 from production import download_references, hydrate_asset, hydrate_master, inspect_video, previous_jobs, sandbox, transcribe
@@ -29,7 +30,10 @@ PROMPT = """Ты собеседница и режиссёр Reels армянск
 
 EDIT_PROMPT = """Ты руководитель отдела Reels армянского клуба «Вернатун». Дай монтажёру конкретные правки по последнему пожеланию
 владельца. Отвечай по-русски, учитывай проект, переписку и текущую версию ролика. Предлагай решения и таймкоды.
-Поле time — позиция указателя воспроизведения в секундах выбранного исходника или референса.
+В evidenceByVideo раздельно описаны исходник/референс (source) и текущий результат монтажа (result).
+frameNumbers — номера приложенных изображений с единицы; frameSeconds — их позиции в этом видео.
+Поле time относится только к activeSource. Сравнивай то, что видно в обеих группах, и указывай,
+какому видео принадлежит таймкод. Если нужную группу получить не удалось, прямо скажи об этом.
 Описывай кадры только при наличии изображений, звук — только в пределах имеющейся расшифровки.
 Если видео недоступно, прямо укажи это при обсуждении его содержания. Сохраняй различие между
 нашими исходниками и чужими референсами. Ты готовишь указания к монтажу: не заявляй, что
@@ -75,6 +79,16 @@ def get_evidence(job, work, guard, *, root=None, playhead=None):
     clip = references[0]
     images, seconds = [], []
     samples = (0, 0.4, 1, 2, 5, 9, 15, 28)
+    if job.get("type") == "reel_edit_chat" and playhead is None:
+        try:
+            _, metadata = inspect_video(work, work / "inputs" / clip["id"], guard)
+        except Failure as exc:
+            if exc.code != "drive_source_invalid":
+                raise
+            return [], [], []
+        duration = metadata.get("duration")
+        if duration:
+            samples = sorted({0, min(1.0, duration/5), *(round(duration*f, 3) for f in (.25,.5,.75,.95))})
     if playhead is not None:
         samples = sorted({0, max(0, playhead - 1), playhead, playhead + 1})
     for t in samples:
@@ -101,6 +115,33 @@ def get_evidence(job, work, guard, *, root=None, playhead=None):
     return images, seconds, transcript
 
 
+def edit_evidence(job, root, work, guard, active, playhead):
+    # The browser toggle only changes the monitor and which timeline owns the playhead.
+    # Distinct per-video directories prevent a frame or a downloaded original being reused for the other.
+    ctx = job["context"]
+    images, groups = [], {}
+    for role in ("source", "result"):
+        output = role == "result"
+        available = ctx.get("jobId") if output else (job["assetIds"] or ctx["links"])
+        frames, times = [], []
+        if available:
+            area = work / role
+            (area / "inputs").mkdir(parents=True)
+            (area / "output").mkdir()
+            selection = {**job, "assetIds":[] if output else job["assetIds"],
+                         "context":{**ctx, "jobId":ctx.get("jobId") if output else None}}
+            try:
+                frames, times, _ = get_evidence(selection, area, guard, root=root, playhead=playhead if role == active else None)
+            finally:
+                # A second large Drive source never competes for staging space with the first.
+                shutil.rmtree(area / "inputs")
+        name = ctx.get("resultName") if output else ctx.get("sourceName")
+        groups[role] = {"name": name, "status":"frames" if frames else ("unavailable" if available else "missing"),
+                        "frameNumbers":list(range(len(images)+1,len(images)+1+len(frames))), "frameSeconds":times}
+        images.extend(frames)
+    return images, groups
+
+
 def respond(job, work, guard, progress, *, root=None):
     ctx = job["context"]
     messages = ctx.get("history")
@@ -119,7 +160,7 @@ def respond(job, work, guard, progress, *, root=None):
             or (assets and (not editing or link or root is None)) or (not editing and not link)):
         raise Failure("invalid_job")
     output = ctx.get("jobId")
-    if output and (not editing or root is None or assets or link or ctx.get("previousJobIds") != [output]):
+    if output and (not editing or root is None or ctx.get("previousJobIds") != [output]):
         raise Failure("invalid_job")
     playhead = ctx.get("time")
     if playhead is not None and (type(playhead) not in (float, int) or not math.isfinite(playhead) or playhead < 0):
@@ -127,7 +168,15 @@ def respond(job, work, guard, progress, *, root=None):
     session = subscription_session(work, guard)
     progress("reference", 15)
     images, timestamps, transcript = [], [], []
-    if ctx.get("observe") or (editing and (link or assets or output)):
+    groups = {}
+    active = ctx.get("activeSource") or ("result" if output else "source")
+    if active not in ("source", "result"):
+        raise Failure("invalid_job")
+    if editing:
+        images, groups = edit_evidence(job, root, work, guard, active, playhead)
+        timestamps = groups[active]["frameSeconds"]
+        evidence = "frames" if images else ("unavailable" if any(g["status"] == "unavailable" for g in groups.values()) else "history")
+    elif ctx.get("observe"):
         images, timestamps, transcript = get_evidence(job, work, guard, root=root, playhead=playhead)
         evidence = "frames" if images else ("speech" if transcript else "unavailable")
     else:
@@ -137,8 +186,8 @@ def respond(job, work, guard, progress, *, root=None):
               "history": messages, "message": ctx["message"], "evidence": evidence,
               "frameSeconds": timestamps, "transcript": json.dumps(transcript, ensure_ascii=False)[:14000]}
     if editing:
-        packet.update(brief=ctx.get("brief"), sourceName=ctx.get("sourceName"), time=playhead,
-                      sourceKind=assets[0].get("role") if assets else ("reference" if link else "edit" if output else None))
+        packet.update(brief=ctx.get("brief"), sourceName=ctx.get("sourceName"), time=playhead, activeSource=active,
+                      evidenceByVideo=groups, sourceKind=assets[0].get("role") if assets else ("reference" if link else None))
     progress("chat", 68)
     result = model_json(work, (EDIT_PROMPT if editing else PROMPT) + json.dumps(packet, ensure_ascii=False), guard, images=images,
                         schema=SCHEMA, requested_model=MODEL, reasoning="high", session=session)
@@ -146,4 +195,5 @@ def respond(job, work, guard, progress, *, root=None):
     if not isinstance(reply, str) or not 0 < len(reply.strip()) <= 20000:
         raise Failure("invalid_result")
     return {"data": {"reply": reply.strip(), "model": MODEL, "reasoning": "high", "evidence": evidence,
-                     "frameSeconds": timestamps, "transcriptAvailable": bool(transcript)}, "artifacts": []}
+                     "frameSeconds": timestamps, "transcriptAvailable": bool(transcript),
+                     **({"contextEvidence": {k:g["status"] for k,g in groups.items()}} if editing else {})}, "artifacts": []}

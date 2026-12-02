@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { FeedPost } from "@/lib/studio/feed-types";
 import { ArrowUpRight, Bookmark, Film, Plus, Tag, Trash2, X } from "lucide-react";
-import { errorText, ProductionError, productionRequest, type Card, type CardSummary } from "../production/client";
+import { errorText, ProductionError, productionRequest, type CardSummary } from "../production/client";
 import { embedUrl } from "./embed";
 import { ReelGalleryCard } from "./ReelGalleryCard";
-import { ReferenceChat } from "./ReferenceChat";
 import { ProductionVideoPicker } from "./ProductionVideoPicker";
 import styles from "./prototypes.module.css";
 
@@ -42,8 +41,8 @@ const scoutLabels: Record<ScoutStatus["status"], string> = {
 
 
 export function PrototypeLibrary({csrf, onCard, feed}: Props) {
-  return <section aria-label="Рилсы-прототипы" className={styles.panel} data-testid="reel-prototypes">
-    <header className={styles.heading}><Film size={21} aria-hidden/><h2>Референсы</h2></header>
+  return <section aria-label="Рилсы-прототипы" className={styles.panel} tabIndex={0} data-testid="reel-prototypes">
+    {!csrf && <header className={styles.heading}><Film size={21} aria-hidden/><h2>Референсы</h2></header>}
     {csrf ? <OwnerLibrary key={csrf} csrf={csrf} onCard={onCard} feed={feed}/> :
       csrf === undefined ? <p role="status">Открываем подборку…</p> :
       <div className={styles.locked}><p>Войдите в производство, чтобы открыть сохранённые рилсы и подборку.</p>
@@ -119,25 +118,13 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
       setSelected(null);
     });
   }
-  async function produce(item: Prototype, reply?: string) {
+  async function openAnalysis(item: Prototype) {
     await change(async () => {
-      const id = `prototype-${item.id}`;
-      let card: Card;
-      const isDrive = embedUrl(item.url)?.startsWith("https://drive.google.com/");
-      const brief = [isDrive ? `Видео-прототип в Google Диске: ${item.url}` : "", reply].filter(Boolean).join("\n\n");
-      if (brief.length > 12000) throw new Error("Ответ превышает лимит задания в 12 000 знаков. Попросите чат сократить его.");
-      try {
-        card = await productionRequest<Card>("/cards", {method: "POST", body: JSON.stringify({id, format:"custom-reels",
-          title: `По мотивам «${item.title}»`.slice(0,200), brief, links:isDrive ? [] : [{url:item.url, comment:"Прототип для разбора и адаптации под Вернатун."}]})}, csrf);
-      } catch (err) {
-        if (!(err instanceof ProductionError && err.status === 409)) throw err;
-        card = await productionRequest<Card>(`/cards/${id}`);
-        if (card.format !== "custom-reels") throw err;
-        if (reply) {
-          await productionRequest(`/prototypes/${item.id}/brief`, {method:"POST", body:JSON.stringify({reply})}, csrf);
-        }
-      }
-      setSelected(null); onCard(card);
+      const card = await productionRequest<CardSummary>(`/prototypes/${encodeURIComponent(item.id)}/draft`, {
+        method: "POST", body: JSON.stringify({}),
+      }, csrf);
+      setSelected(null);
+      onCard(card);
     });
   }
   const all = data?.items || [];
@@ -151,8 +138,15 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
   });
   const detail = all.find(row => row.id === selected);
   return <>
-    <div className={styles.actions}><button className={styles.primary} type="button" disabled={!data || busy} aria-expanded={add} onClick={() => setAdd(v => !v)}><Plus size={16}/>Добавить рилс</button>
-      <button type="button" disabled={!data || busy} aria-expanded={addingTag} onClick={() => {setAddingTag(v => !v); setAddedTag("");}}><Tag size={16}/>Создать тег</button></div>
+    <header className={styles.heading}>
+      <Film size={21} aria-hidden/><h2>Референсы</h2>
+      <div className={styles.headingActions}>
+        <button className={styles.primary} type="button" disabled={!data || busy} aria-expanded={add} aria-label="Добавить рилс" title="Добавить рилс"
+          onClick={() => {setAdd(v => !v); setAddingTag(false);}}><Plus size={17} aria-hidden/></button>
+        <button type="button" disabled={!data || busy} aria-expanded={addingTag} aria-label="Создать тег" title="Создать тег"
+          onClick={() => {setAddingTag(v => !v); setAdd(false); setAddedTag("");}}><Tag size={16} aria-hidden/></button>
+      </div>
+    </header>
     {addingTag && <form className={styles.form} onSubmit={createTag}>
       <label>Новый тег<input value={newTag} maxLength={40} required pattern="[^,]+" placeholder="Армянская кухня" onChange={e => setNewTag(e.target.value)}/></label>
       <div className={styles.actions}><button type="submit" className={styles.primary} disabled={busy || !newTag.trim()}>Сохранить тег</button>
@@ -182,8 +176,8 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
         onOpen={() => {setError(""); setSelected(row.id);}}/>;
     })}
     {!rows.length && <p className={styles.empty}>{!data ? (error ? "Список недоступен" : "Загрузка прототипов…") : all.length ? "По этому фильтру рилсов пока нет." : "Добавьте ссылку на первый рилс. Здесь же появятся рекомендации для клуба."}</p>}</div>
-    {detail && <PrototypeDetail key={detail.id} catalog={tags} item={detail} csrf={csrf} refresh={refresh} busy={busy} error={error} save={fields => save(detail.id,fields)}
-      remove={() => void remove(detail)} produce={reply => void produce(detail,reply)} close={() => {setSelected(null); setError("");}}/>}
+    {detail && <PrototypeDetail key={detail.id} catalog={tags} item={detail} busy={busy} error={error} save={fields => save(detail.id,fields)}
+      remove={() => void remove(detail)} openAnalysis={() => void openAnalysis(detail)} close={() => {setSelected(null); setError("");}}/>}
   </>;
 }
 
@@ -221,11 +215,10 @@ function PrototypeForm({item, catalog, busy, onSave, onCancel}: {item?: Prototyp
   </form>;
 }
 
-function PrototypeDetail({item, catalog, csrf, busy, error, save, remove, produce, close, refresh}: {item: Prototype; catalog:string[]; csrf:string; busy:boolean; error:string; refresh:()=>void;
-  save:(fields:Partial<Pick<Prototype,"tags"|"pinned"|"title">>)=>Promise<boolean>; remove:()=>void; produce:(reply?:string)=>void; close:()=>void}) {
+function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis, close}: {item: Prototype; catalog:string[]; busy:boolean; error:string;
+  save:(fields:Partial<Pick<Prototype,"tags"|"pinned"|"title">>)=>Promise<boolean>; remove:()=>void; openAnalysis:()=>void; close:()=>void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [edit,setEdit] = useState(false);
-  const [chat,setChat] = useState(false);
   const [confirm,setConfirm] = useState(false);
   const src = embedUrl(item.url);
   const isDrive = src?.startsWith("https://drive.google.com/");
@@ -246,9 +239,7 @@ function PrototypeDetail({item, catalog, csrf, busy, error, save, remove, produc
         {item.publishedAt && <small>Ролик опубликован {date.format(new Date(item.publishedAt))}</small>}
         {item.metricsObservedAt && <small>Проверено {moscowTime.format(new Date(item.metricsObservedAt))} МСК</small>}
       </section>}
-      <div className={styles.actions}><button type="button" className={styles.primary} aria-expanded={chat} onClick={() => setChat(v => !v)}>Разобрать в чате</button>
-        <button type="button" disabled={busy} onClick={() => produce()}>Сделать свой Reels</button></div>
-      {chat && <ReferenceChat referenceId={item.id} csrfToken={csrf} onUseReply={produce} onSaved={refresh}/>}
+      <div className={styles.actions}><button type="button" className={styles.primary} disabled={busy} onClick={openAnalysis}>Разобрать в чате</button></div>
       <div className={styles.actions}><button type="button" aria-pressed={item.pinned} disabled={busy} onClick={() => void save({pinned:!item.pinned})}><Bookmark size={15} fill={item.pinned ? "currentColor":"none"}/>{item.pinned ? "Открепить" : "Закрепить"}</button>
         <button type="button" aria-expanded={edit} onClick={() => setEdit(v => !v)}>Название и теги</button>
         <button type="button" aria-expanded={confirm} onClick={() => setConfirm(v => !v)}><Trash2 size={15}/>Удалить</button></div>

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MonitorPlay, Paperclip } from "lucide-react";
+import { Paperclip } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { AssetUpload } from "../production/AssetUpload";
 import { driveUrl, errorText, privateMediaUrl, productionRequest, type Card } from "../production/client";
 import { ReferenceChat } from "./ReferenceChat";
@@ -21,10 +22,15 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) 
   const [references, setReferences] = useState<PrototypeChoice[]>([]);
   const [listError, setListError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [selectedKey, select] = useState("");
+  const search = useSearchParams();
+  const openedForAnalysis = search.get("monitor") === "source";
+  const [sourceKey, setSourceKey] = useState("");
+  const [resultKey, setResultKey] = useState("");
+  const [preferred, setPreferred] = useState<"source" | "result" | null>(openedForAnalysis ? "source" : null);
+  const watchingSource = useRef(openedForAnalysis);
   const [uploadRole, setUploadRole] = useState<"footage" | "reference">("footage");
   const [local, setLocal] = useState<WorkingFile | null>(null);
-  const playhead = useRef(0);
+  const positions = useRef(new Map<string, number>());
   const [view, setView] = useState<"both" | "chat" | "video">("both");
 
   useEffect(() => {
@@ -50,7 +56,11 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) 
   function preview(file: File | null) {
     const video = file && (file.type.startsWith("video/") || /\.(mov|mp4|m4v|mkv|webm)$/i.test(file.name));
     setLocal(video ? {file, url:URL.createObjectURL(file)} : null);
-    if (video) select("local");
+    if (video) {
+      setSourceKey("local");
+      setPreferred("source");
+      watchingSource.current = false;
+    }
   }
   const own: MonitorSource[] = card.assets.flatMap(asset => {
     if (!asset.mime.startsWith("video/") || (local?.assetId === asset.id)) return [];
@@ -70,21 +80,43 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) 
   const newest = results[0]?.key;
   const previousOutput = useRef(newest);
   useEffect(() => {
-    if (newest && newest !== previousOutput.current) select(newest);
+    if (newest && newest !== previousOutput.current) {
+      setResultKey(newest);
+      if (!watchingSource.current) setPreferred("result");
+    }
     previousOutput.current = newest;
   }, [newest]);
-  const refs: MonitorSource[] = references.map(r => ({key:"ref-"+r.id, title:r.title, referenceId:r.id, original:r.url, embed:embedUrl(r.url) || undefined}));
-  const originating = refs.find(r => card.id === "prototype-" + r.referenceId);
-  const selected = [...results, ...own, ...refs].find(s => s.key === selectedKey) || results[0] || own[0] || originating;
-  // A changed source has a new time origin even before metadata or a timeupdate arrives.
+
+  const library = card.prototype
+    ? [card.prototype, ...references.filter(r => r.id !== card.prototype?.id)]
+    : references;
+  const refs: MonitorSource[] = library.map(r => ({
+    key:"ref-"+r.id, title:r.title, referenceId:r.id, original:r.url, embed:embedUrl(r.url) || undefined,
+  }));
+  const originating = refs.find(r => r.referenceId === card.prototype?.id || card.id === "prototype-" + r.referenceId);
+  const source = [...own, ...refs].find(s => s.key === sourceKey) || originating || own[0];
+  const result = results.find(s => s.key === resultKey) || results[0];
+  const mode = preferred || (result ? "result" : "source");
+  const selected = mode === "source" ? source : result;
+
+  function switchMonitor(value: "source" | "result") {
+    watchingSource.current = value === "source";
+    setPreferred(value);
+  }
+  function chooseMaterial(key: string) {
+    const output = results.some(item => item.key === key);
+    if (output) setResultKey(key);
+    else setSourceKey(key);
+    switchMonitor(output ? "result" : "source");
+  }
   const nativeUrl = selected?.native;
-  useEffect(() => { playhead.current = 0; }, [selected?.key, nativeUrl]);
+  const position = () => nativeUrl ? positions.current.get(nativeUrl) || 0 : undefined;
 
   const attachments = <details className={styles.attach}>
     <summary data-testid="reel-edit-uploads"><Paperclip size={16}/> Материалы</summary>
     <div className={styles.sources}>
       <label>Видео в мониторе
-        <select aria-label="Видео в мониторе" value={selected?.key || ""} onChange={e => select(e.currentTarget.value)}>
+        <select aria-label="Видео в мониторе" value={selected?.key || ""} onChange={e => chooseMaterial(e.currentTarget.value)}>
           {!selected && <option value="">Выберите видео</option>}
           {!!results.length && <optgroup label="Версии монтажа">{results.map(s => <option key={s.key} value={s.key}>{s.title}</option>)}</optgroup>}
           {!!own.length && <optgroup label="Файлы карточки">{own.map(s => <option key={s.key} value={s.key}>{s.title}</option>)}</optgroup>}
@@ -111,14 +143,20 @@ export function ReelEditDesk({card, csrf, onExpired, refresh, useReply}: Props) 
     </div>
     <div className={styles.columns} data-view={view}>
       <div className={styles.left}>
-        <ReferenceChat cardId={card.id} csrfToken={csrf} pendingSource={selected?.key === "local" && !local?.assetId}
-          sourceContext={() => ({assetId:selected?.assetId, referenceId:selected?.referenceId, jobId:selected?.jobId,
-            time:nativeUrl ? Math.round(playhead.current * 100) / 100 : undefined})}
+        <ReferenceChat cardId={card.id} csrfToken={csrf} pendingSource={source?.key === "local" && !local?.assetId} suggestAnalysis={!!originating}
+          sourceContext={() => ({assetId:source?.assetId, referenceId:source?.referenceId, jobId:result?.jobId, activeSource:mode,
+            time:position()})}
           onUseReply={useReply} attachments={attachments}/>
       </div>
       <div className={styles.right}>
-        <h3 className={styles.monitorTitle}><MonitorPlay size={16}/>{selected?.assetId || selected?.native?.startsWith("blob:") ? "Исходник" : selected?.referenceId ? "Референс" : "Результат монтажа"}</h3>
-        <SourceMonitor key={selected?.native || selected?.embed || selected?.key || "empty"} source={selected} onTime={t => { playhead.current = t; }}/>
+        <div className={styles.modeSwitch} role="group" aria-label="Режим монитора">
+          <button type="button" aria-pressed={mode === "source"} onClick={() => switchMonitor("source")}>Исходник</button>
+          <button type="button" aria-pressed={mode === "result"} onClick={() => switchMonitor("result")}>Результат</button>
+        </div>
+        <SourceMonitor key={mode + "-" + (selected?.native || selected?.embed || selected?.key || "empty")}
+          source={selected} emptyLabel={mode === "result" ? "Готовой версии пока нет" : "Добавьте исходник или выберите референс в материалах"}
+          initialTime={position() || 0}
+          onTime={t => { if (nativeUrl) positions.current.set(nativeUrl, Math.round(t * 100) / 100); }}/>
         {selected && <small className={styles.currentVersion}>{selected.title}</small>}
       </div>
     </div>

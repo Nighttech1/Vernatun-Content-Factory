@@ -105,19 +105,22 @@ export function mediaReader(host: GraphHost, userId: string, version: string, to
         result.saves = count(native.saved_count);
       } catch { /* Keep exact reposts unknown on unsupported media/permission. */ }
     }
-    const missing = (["views", "saved"] as const).filter(name => (name === "views" ? result.views : result.saves) === null);
+    const missing: string[] = [];
+    if (result.views === null) missing.push("views");
+    if (result.saves === null) missing.push("saved");
+    missing.push("shares");
     const fill = async (names: readonly string[]) => {
       const insights = await get<{ data: Insight[] }>(media.id + "/insights", { metric: names.join(",") });
       for (const item of insights.data ?? []) {
         const value = count(item.values?.[0]?.value ?? item.total_value?.value);
         if (item.name === "views") result.views = value;
         if (item.name === "saved") result.saves = value;
+        if (item.name === "shares") result.shares = value;
       }
     };
-    if (!missing.length) return;
     try { await fill(missing); }
     catch (error) {
-      // Some older posts reject one metric in a list. Retry the two individually
+      // Some older posts reject one metric in a list. Retry the requested metrics individually
       // only for an invalid parameter, never on quota/network/auth errors.
       if (error instanceof GraphError && error.invalidField && missing.length > 1) {
         for (const name of missing) {

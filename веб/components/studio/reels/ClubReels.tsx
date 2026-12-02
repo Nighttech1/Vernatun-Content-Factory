@@ -26,7 +26,7 @@ export function ClubReels({ posts, drafts, loading }: Props) {
   if (sort === "oldest") visiblePosts.reverse();
   if (sort === "likes") visiblePosts.sort((a, b) => b.metrics.likes - a.metrics.likes);
   const visibleDrafts = drafts.filter(card => matches(card.title));
-  return <section aria-label="Наши рилсы" data-testid="carousel-ours" className={styles.club}>
+  return <section aria-label="Наши рилсы" data-testid="carousel-ours" tabIndex={0} className={styles.club}>
     <header className={styles.heading}>
       <h2>Наши</h2>
       <div className={styles.tabs} role="group" aria-label="Наши рилсы">

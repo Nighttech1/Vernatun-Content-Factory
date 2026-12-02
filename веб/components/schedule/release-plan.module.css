@@ -1,0 +1,25 @@
+.planner { margin:1rem 0 2rem; min-width:0; color:#f4f3f7 }
+.layout { display:grid; grid-template-columns:minmax(0,1.12fr) minmax(0,1fr); gap:clamp(.8rem,2vw,1.5rem); align-items:start }
+.calendar,.agenda { min-width:0 }
+.agenda { overflow:hidden; border:1px solid #39404b; border-radius:1.25rem; background:#151920 }
+.agenda header { display:flex; align-items:center; justify-content:space-between; gap:.6rem; flex-wrap:wrap; padding:1rem }
+.agenda h2 { margin:0; font-weight:650; font-size:clamp(1.05rem,2vw,1.35rem) }
+.agenda select,.drafts select,.drafts input,.drafts button { max-width:100%; min-height:2.5rem; padding:.35rem .65rem; color:inherit; color-scheme:dark; background:#20262f; border:1px solid #414854; border-radius:.55rem; font:inherit; font-size:.85rem }
+.drafts { margin-top:.75rem; color:#dce0e7; font-size:.9rem }
+.drafts summary { cursor:pointer; padding:.5rem }
+.drafts form,.drafts > div { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; padding:.65rem .5rem }
+.list { display:grid; gap:1px; max-height:36rem; overflow:auto; scrollbar-color:#535b68 transparent }
+.row { display:grid; position:relative; width:100%; gap:.45rem; padding:.85rem 2.1rem .85rem 1rem; text-align:start; color:inherit; font:inherit; background:#191e26; border:0; border-top:1px solid #343b46; cursor:pointer }
+.row strong { overflow-wrap:anywhere; line-height:1.35 }
+.row:hover { background:#222936 }
+.row:focus-visible,.agenda select:focus-visible,.drafts summary:focus-visible { outline:2px solid #f0b477; outline-offset:-3px }
+.date,.tags { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem }
+.date { font-size:.8rem; color:#bec5cf }
+.tags span { font-size:.72rem; border-radius:.35rem; background:#2b3340; color:#d9e0ed; max-width:100%; overflow-wrap:anywhere; padding:.16rem .43rem }
+.tags .format { color:#d4c6fa; background:#383147 }
+.tags .status { color:#ffd4a6; background:#443728 }
+.arrow { position:absolute; right:.8rem; top:50%; transform:translateY(-50%); color:#adb7c2 }
+.annotation { min-width:0 }
+.annotation p,.empty { padding:.5rem 1rem; color:#bec5cf; font-size:.9rem; overflow-wrap:anywhere }
+@media(max-width:850px) { .layout { grid-template-columns:minmax(0,1fr) } .list { max-height:min(65svh,32rem) } }
+@media(max-width:480px) { .calendar :global([data-testid="schedule-day-cell"]) { min-width:0; min-height:2.4rem } .agenda header { padding:.75rem } }

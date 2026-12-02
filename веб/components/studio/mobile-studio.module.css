@@ -4,7 +4,7 @@
   .shell main { min-width: 0; padding-inline: clamp(12px, 3vw, 28px); }
   .shell nav[aria-label="Разделы фабрики"] {
     display: grid;
-    grid-template-columns: repeat(5,minmax(0,1fr));
+    grid-template-columns: repeat(4,minmax(0,1fr));
     gap: 2px;
     max-width: 100%;
     margin-bottom: 20px;

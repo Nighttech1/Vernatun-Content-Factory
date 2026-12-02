@@ -11,6 +11,7 @@ import {
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Plus } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import { DraftEmptyBlock } from "@/components/studio/workspace/DraftEmptyBlock";
 import type { DraftEmptyMode } from "@/components/studio/workspace/DraftEmptyBlock";
@@ -44,7 +45,6 @@ import type {
   FeedSourceMode,
 } from "@/lib/studio/feed-types";
 import { SCOUT_SNAPSHOT_UPDATED_EVENT } from "@/lib/settings/scout-search-config";
-import { useSessionStore } from "@/lib/session-store";
 import { useStudioStore } from "@/lib/studio-store";
 import { cn } from "@/lib/cn";
 import { isMeshPipelineId } from "@/lib/mesh-roles";
@@ -102,8 +102,11 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
   const [reelDrafts, setReelDrafts] = useState<CardSummary[]>([]);
   const search = useSearchParams();
   const editTarget = moduleId === "custom-reels" ? search.get("edit") : null;
-  const openCard = (card: CardSummary) => router.push("/studio/custom-reels?edit=" + encodeURIComponent(card.id));
-  const role = useSessionStore((s) => s.role);
+  const openCard = (card: CardSummary, showSource = false) => {
+    const query = new URLSearchParams({edit:card.id});
+    if (showSource) query.set("monitor","source");
+    router.push("/studio/custom-reels?" + query);
+  };
   const customModules = useStudioStore((s) => s.customModules);
   const hydrateCustomModules = useStudioStore((s) => s.hydrateCustomModules);
   const setSelectedModuleId = useStudioStore((s) => s.setSelectedModuleId);
@@ -449,34 +452,24 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
         data-testid="studio-module-page"
         data-module-id={moduleId}
         data-capcut-allowed={isReels ? "true" : "false"}
-        className="relative flex flex-col gap-3 pb-0"
+        className={cn("relative flex flex-col gap-3 pb-0", isCustomReels && gallery.galleryPage)}
         initial={false}
         animate={{ opacity: 1, y: 0 }}
         transition={reduceMotion ? { duration: 0 } : SPRING}
       >
         <header className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className={isCustomReels ? gallery.pageToolbar : "flex flex-wrap items-start justify-between gap-4"}>
             <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] md:text-4xl">
               {mod?.label ?? moduleId}
             </h1>
-            {mod && !productionOnly ? (
+            {mod && isCustomReels && format && <Link data-testid="workspace-create-btn" className={gallery.createLink} href="/studio/custom-reels?edit=new">
+              <Plus aria-hidden size={17}/>Создать рилс
+            </Link>}
+            {mod ? (
               <div
                 data-testid="module-top-nav"
                 className="flex flex-wrap items-center justify-end gap-2"
               >
-                {/* C-136 — Mesh + Analytics live on module top bar, not sidebar */}
-                {role === "OWNER" ? (
-                  <Link
-                    href={`/studio/${encodeURIComponent(moduleId)}/mesh`}
-                    data-testid="module-top-mesh"
-                    className={cn(
-                      "inline-flex min-h-11 items-center justify-center rounded-md border border-[var(--border-glass)] bg-[var(--bg-elevated)] px-3.5 py-2 text-sm text-[var(--text-primary)] transition-colors",
-                      "hover:border-[color-mix(in_srgb,var(--accent-blue-bright)_40%,var(--border-glass))] hover:text-[var(--accent-blue-bright)]",
-                    )}
-                  >
-                    Команда выпуска
-                  </Link>
-                ) : null}
                 <Link
                   href={`/studio/${encodeURIComponent(moduleId)}/analytics`}
                   data-testid="module-top-analytics"
@@ -487,16 +480,14 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                 >
                   Аналитика
                 </Link>
-                {isCarouselEngine ? (
+                {productionOnly ? null : isCarouselEngine ? (
                   <GlowButton
                     data-testid="create-carousel-btn"
                     onClick={() => setCreateCarouselOpen(true)}
                   >
                     Создать карусель
                   </GlowButton>
-                ) : isCustomReels && format ? (
-                  <Link data-testid="workspace-create-btn" className={gallery.createLink} href="/studio/custom-reels?edit=new">Создать</Link>
-                ) : (
+                ) : isCustomReels && format ? null : (
                   <GlowButton
                     data-testid="workspace-create-btn"
                     onClick={openDraftEditor}
@@ -545,7 +536,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
               </p>
             ) : null}
 
-            <div className="flex flex-col gap-2">
+            <div className={isCustomReels ? gallery.galleryBody : "flex flex-col gap-2"}>
               {/* S50 CRITICAL: push dual-feed near window bottom — no thick black dead band */}
               <div
                 data-testid="workspace-dual-carousels"
@@ -569,7 +560,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                   openDraftsNonce={openDraftsNonce}
                   onSelectDraft={openDraftPreview}
                 />}
-                {isCustomReels ? <PrototypeLibrary csrf={ownerCsrf} onCard={openCard} feed={competitors}/> : competitorFeed}
+                {isCustomReels ? <PrototypeLibrary csrf={ownerCsrf} onCard={card => openCard(card,true)} feed={competitors}/> : competitorFeed}
               </div>
             </div>
           </>

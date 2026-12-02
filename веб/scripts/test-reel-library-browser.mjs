@@ -82,11 +82,22 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await dialog.waitFor();
     assert.equal(await dialog.locator("iframe").getAttribute("src"),"https://www.instagram.com/reel/VernatunTest1/embed/");
     await dialog.getByRole("button",{name:"Разобрать в чате"}).click();
-    const chat=dialog.getByRole("region",{name:"Чат о рилсе"});
+    const desk = page.getByTestId("reel-edit-desk");
+    const chat = desk.getByRole("region",{name:"Монтажный чат"});
+    await chat.waitFor();
+    const editing = new URL(page.url());
+    assert.match(editing.searchParams.get("edit") || "",/^prototype-/);
+    assert.equal(editing.searchParams.get("monitor"),"source");
+    const modes = desk.getByRole("group",{name:"Режим монитора"});
+    assert.equal(await modes.getByRole("button",{name:"Исходник"}).getAttribute("aria-pressed"),"true");
+    await desk.locator('iframe[src="https://www.instagram.com/reel/VernatunTest1/embed/"]').waitFor();
+    await modes.getByRole("button",{name:"Результат"}).click();
+    await desk.getByText("Готовой версии пока нет",{exact:false}).waitFor();
+    assert.equal(await desk.locator("iframe").count(),0);
+    await modes.getByRole("button",{name:"Исходник"}).click();
     await chat.getByRole("button",{name:"Разобрать рилс"}).click();
     await chat.getByText(/Разбери хук/).first().waitFor();
-    await dialog.getByRole("button",{name:"Закрыть прототип"}).click();
-    await page.reload();
+    await page.goto(origin+"/studio/custom-reels");
     const galleryUrl = page.url();
     await library.getByRole("button",{name:"Мои",exact:true}).click();
     assert.equal(page.url(),galleryUrl);
@@ -96,9 +107,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await library.getByRole("button",{name:new RegExp(name)}).click();
     await dialog.getByRole("button",{name:"Разобрать в чате"}).click();
     await chat.getByText(/Разбери хук/).first().waitFor();
-    await dialog.getByRole("button",{name:"Сделать свой Reels"}).click();
-    await page.getByRole("heading",{name:"По мотивам «"+name+"»",exact:true}).waitFor();
-    await page.waitForURL(url => Boolean(url.searchParams.get("edit")));
+    assert.equal(new URL(page.url()).searchParams.get("edit"),editing.searchParams.get("edit"));
     assert.equal(await library.count(), 0);
     await page.goto(origin+"/settings#settings-reels");
     const retention = page.getByLabel("Хранить подборку");
@@ -129,14 +138,24 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await page.goto(origin+"/growth");
     await page.getByTestId("growth-center-funnel").waitFor();
     assert.equal(await page.locator('[data-testid^="growth-column-"]').count(),0);
-    await page.getByRole("link",{name:"План",exact:true}).filter({visible:true}).first().click();
-    await page.getByRole("heading",{name:"План",exact:true}).waitFor();
+    await page.getByRole("link",{name:"Контент-план",exact:true}).filter({visible:true}).first().click();
+    await page.getByRole("heading",{name:"Контент-план",exact:true}).waitFor();
     await page.locator('[data-testid^="growth-column-"]').first().waitFor();
     assert.equal(new URL(page.url()).pathname,"/plan");
+    await page.goto(origin + "/schedule");
+    await page.waitForURL(url => url.pathname === "/plan");
+    const layout = page.getByTestId("plan-release-layout");
+    const calendar = layout.getByTestId("schedule-calendar");
+    const releases = layout.getByTestId("release-list");
+    await calendar.waitFor();
+    await releases.waitFor();
+    await page.setViewportSize({width:1366,height:900});
+    const [left,right,board] = await Promise.all([calendar.boundingBox(),releases.boundingBox(),page.getByTestId("growth-kanban").boundingBox()]);
+    assert(left.x + left.width <= right.x + 1 && left.y < board.y && right.y < board.y);
     return {scheduledReelsMetrics:true, prototypeLibrary:true, perPrototypeConversation:true, retention:true, planAndStudioNavigation:true};
   } catch (error) {
     const panels = page.getByTestId("reel-prototypes");
-    console.error("QA prototype controls:", await panels.locator("button,select,label").allTextContents());
+    console.error("QA prototype controls:", page.url(), await panels.locator("button,select,label").allTextContents().catch(() => []));
     throw error;
   } finally { await ctx.close(); }
 }

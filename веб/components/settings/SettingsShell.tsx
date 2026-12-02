@@ -63,8 +63,7 @@ export function SettingsShell() {
           Настройки
         </h1>
         <p className="max-w-xl text-sm leading-relaxed text-[var(--text-muted)]">
-          Дизайн, бренд, персонажи, площадки, расписание и рилсы. Разведка и модели
-          агентов — в «Команда выпуска».
+          Дизайн, бренд, персонажи, площадки, расписание и рилсы.
         </p>
       </header>
 

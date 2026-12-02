@@ -40,13 +40,16 @@ export function ContentPlan({ content, initialStage }: { content: ContentEntry[]
 
   return <div className={styles.workspace} data-testid="content-plan">
     <WorkspaceMobileNav current="/plan" />
-    <header className={styles.header}><h1>План</h1></header>
+    <header className={styles.header}><h1>Контент-план</h1></header>
     {error && <div className={styles.error} role="alert">{error} {!view && <button className={styles.textButton}
       onClick={() => { void workspace.refresh().then(workspace.clearError).catch(() => {}); }}>Повторить загрузку</button>}</div>}
     {notice && <p className={styles.notice} role="status">{notice}</p>}
+    {loading && !view && <p role="status" className={styles.loading}>Загружаем контент-план…</p>}
+    {view && <EditorialPlan cards={view.cards.filter(card => activeIds.has(card.id))} plans={planById}
+      editorial={view.editorial} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }} />}
     <section className={styles.boardSection}>
       <div className={styles.sectionHeading}>
-        <h2>Контент</h2>
+        <h2>Канбан разработки</h2>
         <div className={styles.headerActions}>
           <label className={styles.planFilter}>Этап воронки
             <select value={stage} onChange={event => setStage(WORKSPACE_STAGE_IDS.find(id => id === event.target.value) ?? "all")}>
@@ -60,7 +63,6 @@ export function ContentPlan({ content, initialStage }: { content: ContentEntry[]
           </div>
         </div>
       </div>
-      {loading && !view && <p role="status" className={styles.loading}>Загружаем доску…</p>}
       {view && <>
         {cards.length === 0 && <p className={styles.muted} data-testid={mode === "fact" ? "growth-fact-empty" : "growth-catalog-empty"}>
           {mode === "fact" ? "Подтверждённых публикаций пока нет." : view.catalogStatus?.state === "conflict" ? "Каталог требует проверки." : "Утверждённых материалов пока нет."}
@@ -69,7 +71,6 @@ export function ContentPlan({ content, initialStage }: { content: ContentEntry[]
           busy={busy} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }} onMove={move} />
       </>}
     </section>
-    {mode === "plan" && view?.editorial && <EditorialPlan editorial={view.editorial} weekKey={view.weekKey} />}
     {selectedCard && view && <WorkspaceCardDialog key={selectedCard.id} card={selectedCard} plan={planById[selectedCard.id]}
       editorial={editorialById[selectedCard.id]} prepared={view.preparedDetails?.[selectedCard.id]} view={view}
       busy={busy} error={error} run={workspace.run} onClose={() => setSelectedCardId(null)} />}

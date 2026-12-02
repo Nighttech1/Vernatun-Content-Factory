@@ -445,7 +445,7 @@ export function CreateCarouselModal({
         role: "agent",
         text:
           result.reply.trim() ||
-          "Готово — карусель собрана. Превью справа. Замечания пишите сюда; время публикации — на странице Расписание.",
+          "Готово — карусель собрана. Превью справа. Замечания пишите сюда; время публикации — в разделе «Контент-план».",
       });
       setSlides(nextSlides);
       setSlideIndex(0);
@@ -830,8 +830,8 @@ export function CreateCarouselModal({
                       data-testid="create-carousel-draft-hint"
                       className="max-w-[18rem] text-center text-[11px] text-[var(--text-muted)]"
                     >
-                      Черновик сохранён в Studio. Время публикации — на странице
-                      Расписание.
+                      Черновик сохранён в Studio. Время публикации — в разделе
+                      «Контент-план».
                     </p>
                   ) : null}
                 </div>

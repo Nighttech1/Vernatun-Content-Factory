@@ -1,5 +1,5 @@
-import { SchedulePageClient } from "@/components/schedule/SchedulePageClient";
+import { redirect } from "next/navigation";
 
 export default function SchedulePage() {
-  return <SchedulePageClient />;
+  redirect("/plan");
 }

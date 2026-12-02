@@ -51,6 +51,17 @@ jobs:
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
           fi
           op="$(jq -r .operation .github/ops/studio-infrastructure.json)"
+          if [[ "$op" = verify-reel-comparison ]]; then
+            ssh "${ssh_args[@]}" "$host" 'systemctl is-active --quiet vernatun-content-worker.service &&
+              systemd-run --quiet --wait --pipe --collect --unit=vernatun-verify-reel-comparison \
+              --property=User=vernatun-worker --property=Group=vernatun-studio \
+              --property=UMask=0077 --property=NoNewPrivileges=true --property=PrivateTmp=true \
+              --property=RuntimeMaxSec=480 --property=Nice=10 --property=LimitCORE=0 \
+              --property=EnvironmentFile=/etc/vernatun-content-worker.env \
+              --setenv=CODEX_HOME=/var/lib/vernatun-worker-private/codex --setenv=STUDIO_MODEL_TIMEOUT=240 \
+              /usr/bin/python3 -B /opt/vernatun-media/worker/current/shared/studio-worker/verify_reel_comparison.py'
+            exit 0
+          fi
           if [[ "$op" = verify-reel-analysis ]]; then
             ssh "${ssh_args[@]}" "$host" 'python3 -I - --analysis' < scripts/studio/seed-pilot.py
             exit 0

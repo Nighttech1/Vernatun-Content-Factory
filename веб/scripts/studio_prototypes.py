@@ -298,6 +298,23 @@ def run(db, p, require, now=None, cancel_chat=None):
             return {"item": view(row, days)}
         row = db.execute("SELECT * FROM reel_prototypes WHERE id=?", (p["id"],)).fetchone()
         require(row, "not_found", 404)
+        if action == "prototypeOpenDraft":
+            card_id = "prototype-" + row["id"]
+            card = db.execute("SELECT id,title,format FROM cards WHERE id=?", (card_id,)).fetchone()
+            if not card:
+                require(db.execute("SELECT COUNT(*) FROM cards").fetchone()[0] < 2000, "limit_reached", 409)
+                title = f"По мотивам «{row['title']}»"[:200]
+                drive = row["code"].startswith("drive:")
+                links = [] if drive else [{"url":row["url"],"comment":"Прототип для разбора и адаптации под Вернатун."}]
+                brief = "Видео-прототип в Google Диске: " + row["url"] if drive else ""
+                db.execute("INSERT INTO cards VALUES(?,?,?,?,?)", (card_id,"custom-reels",title,brief,json.dumps(links)))
+            else:
+                require(card["format"] == "custom-reels", "id_conflict", 409)
+                title = card["title"]
+            db.execute("INSERT OR REPLACE INTO reel_draft_sources(card,ref,title,url) VALUES(?,?,?,?)",
+                       (card_id,row["id"],row["title"],row["url"]))
+            db.execute("UPDATE reel_prototypes SET pinned=1 WHERE id=?", (row["id"],))
+            return {"id":card_id,"title":title}
         if action == "prototypeAppendBrief":
             card_id = "prototype-" + row["id"]
             card = db.execute("SELECT format,brief FROM cards WHERE id=?", (card_id,)).fetchone()

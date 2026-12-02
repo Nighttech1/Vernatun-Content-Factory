@@ -21,6 +21,7 @@ export type ProductionJob = {
   playbackUrl?: string; downloadUrl?: string; driveVideo?: DriveVideo; coverUrl?: string;
 };
 export type ProductionCard = {
+  prototype?: {id: string; title: string; url: string} | null;
   id: string; format: string; title: string; brief: string; links: ProductionLink[];
   assets: ProductionAsset[]; uploads: ProductionUpload[]; jobs: ProductionJob[];
   approvedScriptJobId: string | null; approvedFinalJobId: string | null;

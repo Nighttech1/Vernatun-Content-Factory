@@ -7,7 +7,7 @@ export type MediaCounts = {
   saves: number | null;
 };
 
-export type MediaResult = MediaCounts & { measuredAt: string; sends?: number | null };
+export type MediaResult = MediaCounts & { measuredAt: string; sends?: number | null; shares?: number | null };
 export type MediaResults = {
   intervalMinutes: InsightsInterval;
   status: "pending" | "ready" | "unconfigured" | "forbidden" | "unavailable";

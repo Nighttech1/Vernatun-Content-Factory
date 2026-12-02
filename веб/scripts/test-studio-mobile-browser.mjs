@@ -39,18 +39,37 @@ export async function acceptMobileStudio({ browser, origin, original, storage })
     assert(modules.includes("/studio/custom-reels"));
     for (const [route, anchor] of [
       ["/studio", "module-card"], ...modules.map(route => [route, "studio-module-page"]),
-      ["/studio/custom-reels/mesh", "release-team-flowchart"], ["/studio/custom-reels/analytics", "analytics-shell"],
+      ["/studio/custom-reels/mesh", "studio-module-page"], ["/admin/mesh", "module-card"],
       ["/studio/cartoon-reels/edit/mobile-qa", "capcut-editor"], ["/studio/heygen-reels/edit/mobile-qa", "capcut-editor"],
       ["/studio/inspect/mobile-qa", "hitl-toolbar"],
     ]) {
       await visit(route, anchor);
+      if (route.endsWith("/mesh")) assert.equal(new URL(page.url()).pathname,route === "/admin/mesh" ? "/studio" : "/studio/custom-reels");
+      assert.equal(await page.locator('a[href$="/mesh"]').count(),0,route + ": вход в команду");
       for (const width of [320, 360, 390]) {
         await page.setViewportSize({ width, height: 800 });
         await withinScreen(page.getByTestId(anchor).first(), route);
       }
     }
 
-    const published = [1,2].map(i => ({
+    for (const moduleId of ["custom-reels", "carousel-engine"]) {
+      await visit("/studio/" + moduleId, "studio-module-page");
+      const url = "/studio/" + moduleId + "/analytics";
+      const link = page.getByTestId("module-top-analytics");
+      assert.equal(await link.getAttribute("href"),url);
+      const response = page.waitForResponse(r => r.url().endsWith("/api/studio-production/analytics/" + moduleId));
+      await link.tap();
+      const analytics = await response;
+      assert(analytics.ok(), moduleId + ": ошибка загрузки аналитики");
+      const snapshot = await analytics.json();
+      const dashboard = page.getByTestId("analytics-dashboard");
+      assert.equal(await dashboard.getAttribute("data-module-id"),moduleId);
+      await dashboard.getByRole("heading",{name:"Запуск этапов"}).waitFor();
+      assert.deepEqual(await dashboard.locator("dd").allTextContents(),[String(snapshot.cards),String(snapshot.assets)]);
+      await withinScreen(dashboard,moduleId + " аналитика");
+    }
+
+    const published = Array.from({length:12},(_,j) => j + 1).map(i => ({
       id:"own-qa-" + i, source:"ours", sourceMode:"live", mediaType:"VIDEO", username:"mosarmclub",
       title:"QA проверка обложки " + i, description:"Описание съёмки для QA " + i,
       thumbUrl:origin + "/qa-mobile-cover.png", metrics:{likes:i,views:1_200},
@@ -66,6 +85,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage })
     const title = "QA монтаж в мобильной Студии";
     await references.getByRole("button",{name:"Добавить рилс"}).waitFor();
     assert.equal(await page.getByTestId("reel-edit-desk").count(), 0);
+    assert.equal(await page.getByTestId("module-top-analytics").getAttribute("href"),"/studio/custom-reels/analytics");
     await page.getByTestId("workspace-create-btn").tap();
     await page.waitForURL(url => url.searchParams.get("edit") === "new");
     await page.getByTestId("production-card-title").fill(title);
@@ -96,6 +116,24 @@ export async function acceptMobileStudio({ browser, origin, original, storage })
       const left = await withinScreen(ours, "Наши");
       const right = await withinScreen(references, "Референсы");
       assert(left.x + left.width <= right.x + 1 && Math.abs(left.y - right.y) < 5, "Ленты не стоят рядом при " + width);
+      for (const label of ["Добавить рилс","Создать тег"]) {
+        const action = await references.getByRole("button",{name:label}).boundingBox();
+        assert(action && Math.abs(action.width - action.height) <= 1 && action.x >= right.x &&
+          action.x + action.width <= right.x + right.width + 1,label + " не помещается в заголовок");
+      }
+      for (const [moving,stationary] of [[ours,references],[references,ours]]) {
+        const start = await stationary.evaluate(el => el.scrollTop);
+        const outer = await page.evaluate(() => window.scrollY);
+        const delta = await moving.evaluate(el => {
+          const before = el.scrollTop;
+          el.scrollTop = before ? 0 : 120;
+          return Math.abs(el.scrollTop - before);
+        });
+        assert(delta > 4,"Колонка не прокручивается при " + width);
+        assert.equal(await stationary.evaluate(el => el.scrollTop),start);
+        assert.equal(await page.evaluate(() => window.scrollY),outer);
+        await moving.evaluate(el => {el.scrollTop=0;});
+      }
       for (const cards of [posts,picks]) {
         const [first, second] = await Promise.all([cards.first().boundingBox(), cards.nth(1).boundingBox()]);
         if (width === 1440) assert(first.x + first.width <= second.x + 1 && Math.abs(first.y - second.y) < 2,
@@ -125,6 +163,10 @@ export async function acceptMobileStudio({ browser, origin, original, storage })
     await desk.getByTestId("production-upload-footage").setInputFiles(original);
     const monitor = desk.getByTestId("reel-source-monitor");
     const timeline = monitor.getByTestId("reel-timeline");
+    const monitorMode = desk.getByRole("group",{name:"Режим монитора"});
+    await monitorMode.getByRole("button",{name:"Результат"}).tap();
+    await monitor.getByText("Готовой версии пока нет",{exact:false}).waitFor();
+    await monitorMode.getByRole("button",{name:"Исходник"}).tap();
     await monitor.getByRole("button", {name: "Воспроизвести"}).tap();
     await monitor.getByRole("button", {name: "Стоп"}).tap();
     const video = monitor.locator("video");

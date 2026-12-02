@@ -8,6 +8,7 @@ import {
   type DragEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import { PlatformCarouselPicker } from "@/components/ui/platform-carousel-picker";
@@ -19,12 +20,18 @@ import {
   type SchedulePopupPos,
 } from "@/lib/schedule/popup-pos";
 import type { ScheduleSlotV1 } from "@/lib/schedule/storage";
-import { formatSlotLabelRu } from "@/lib/schedule/storage";
 import type { PublishPlatform } from "@/lib/settings/platforms";
 
 const ENTER_SPRING = { type: "spring" as const, damping: 26, stiffness: 300 };
 const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"] as const;
 const SLOT_MIME = "application/x-cf-schedule-slot";
+
+function clampPopup(pos: SchedulePopupPos): SchedulePopupPos {
+  return {
+    x: Math.max(8, Math.min(pos.x, window.innerWidth - Math.min(320, window.innerWidth - 32) - 8)),
+    y: Math.max(8, Math.min(pos.y, window.innerHeight - 360)),
+  };
+}
 
 function startOfDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -38,16 +45,20 @@ function sameDay(a: Date, b: Date): boolean {
   );
 }
 
-function toDayKey(d: Date): string {
+export function toDayKey(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function timeFromIso(iso: string): string {
+export function moscowCalendarDate(iso: string | Date): Date {
+  const localDay = new Intl.DateTimeFormat("sv-SE", {timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit"}).format(new Date(iso));
+  return new Date(localDay + "T12:00:00");
+}
+
+export function timeFromIso(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "12:00";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return new Intl.DateTimeFormat("ru-RU", {hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow"}).format(d);
 }
 
 function readDroppedPost(
@@ -105,19 +116,17 @@ function monthGrid(year: number, month: number): Date[] {
 type ScheduleCalendarProps = {
   month: Date;
   onMonthChange: (next: Date) => void;
-  selectedDay: Date;
+  selectedDay: Date | null;
+  releaseCounts?: ReadonlyMap<string, number>;
+  editRequest?: ScheduleSlotV1 | null;
   onSelectDay: (
     day: Date,
     dropped?: { postId: string; moduleId: string; keepTime?: boolean },
   ) => void;
-  timeValue: string;
-  onTimeChange: (value: string) => void;
   slots: ScheduleSlotV1[];
-  canAssign: boolean;
   postTitles?: Record<string, string>;
-  onSlotTimeChange?: (postId: string, day: Date, time: string) => void;
+  onSlotSave: (slot: ScheduleSlotV1, day: Date, time: string, platformId?: string) => void;
   platforms?: PublishPlatform[];
-  onSlotPlatformChange?: (postId: string, platformId: string) => void;
   /** C-92 — clear calendar slot only; post stays in module rail. */
   onSlotRemove?: (postId: string) => void;
 };
@@ -127,16 +136,17 @@ export function ScheduleCalendar({
   month,
   onMonthChange,
   selectedDay,
+  releaseCounts,
+  editRequest,
   onSelectDay,
   slots,
   postTitles = {},
-  onSlotTimeChange,
+  onSlotSave,
   platforms = [],
-  onSlotPlatformChange,
   onSlotRemove,
 }: ScheduleCalendarProps) {
   const reduceMotion = useReducedMotion();
-  const today = startOfDay(new Date());
+  const today = startOfDay(moscowCalendarDate(new Date()));
   const draggingRef = useRef(false);
   const [editor, setEditor] = useState<{
     slot: ScheduleSlotV1;
@@ -171,7 +181,7 @@ export function ScheduleCalendar({
     for (const slot of slots) {
       const d = new Date(slot.startsAt);
       if (Number.isNaN(d.getTime())) continue;
-      const key = toDayKey(d);
+      const key = toDayKey(moscowCalendarDate(d));
       const list = map.get(key) ?? [];
       list.push(slot);
       map.set(key, list);
@@ -192,8 +202,12 @@ export function ScheduleCalendar({
     setDraftPlatformId(slot.platformId);
     // C-126 — restore saved pos; default only if key missing / parse fail.
     const saved = readSchedulePopupPos();
-    setPopupPos(saved ?? defaultSchedulePopupPos());
+    setPopupPos(clampPopup(saved ?? defaultSchedulePopupPos()));
   }
+
+  useEffect(() => {
+    if (editRequest) openEditor(editRequest, moscowCalendarDate(editRequest.startsAt));
+  }, [editRequest]);
 
   function closeEditor() {
     setEditor(null);
@@ -201,10 +215,7 @@ export function ScheduleCalendar({
 
   function saveEditor() {
     if (!editor) return;
-    onSlotTimeChange?.(editor.slot.postId, editor.day, draftTime);
-    if (draftPlatformId) {
-      onSlotPlatformChange?.(editor.slot.postId, draftPlatformId);
-    }
+    onSlotSave(editor.slot, editor.day, draftTime, draftPlatformId);
     closeEditor();
   }
 
@@ -262,7 +273,7 @@ export function ScheduleCalendar({
         <button
           type="button"
           onClick={() => {
-            const now = new Date();
+            const now = today;
             onMonthChange(new Date(now.getFullYear(), now.getMonth(), 1));
             onSelectDay(today);
           }}
@@ -291,7 +302,7 @@ export function ScheduleCalendar({
           >
             {cells.map((d) => {
               const inMonth = d.getMonth() === month.getMonth();
-              const selected = sameDay(d, selectedDay);
+              const selected = selectedDay !== null && sameDay(d, selectedDay);
               const isToday = sameDay(d, today);
               const daySlots = slotsByDay.get(toDayKey(d)) ?? [];
               return (
@@ -301,6 +312,7 @@ export function ScheduleCalendar({
                   inMonth={inMonth}
                   selected={selected}
                   isToday={isToday}
+                  releaseCount={releaseCounts?.get(toDayKey(d)) ?? 0}
                   daySlots={daySlots}
                   postTitles={postTitles}
                   activePostId={editor?.slot.postId}
@@ -317,11 +329,12 @@ export function ScheduleCalendar({
         </AnimatePresence>
       </div>
 
-      {editor ? (
+      {editor ? createPortal(
         <div
+          role="dialog" aria-label="Редактирование слота"
           data-testid="schedule-slot-popup"
           className={cn(
-            "fixed z-[80] w-[min(20rem,calc(100vw-2rem))]",
+            "fixed z-[80] max-h-[calc(100dvh-2rem)] overflow-auto w-[min(20rem,calc(100vw-2rem))]",
             "rounded-xl border border-[var(--border-glass)] p-4",
             "bg-[var(--bg-elevated)] shadow-[0_24px_64px_rgba(0,0,0,0.65)]",
             "opacity-100 backdrop-blur-none",
@@ -346,10 +359,10 @@ export function ScheduleCalendar({
               if (!dragPopupRef.current) return;
               const dx = e.clientX - dragPopupRef.current.startX;
               const dy = e.clientY - dragPopupRef.current.startY;
-              setPopupPos({
-                x: Math.max(8, dragPopupRef.current.origX + dx),
-                y: Math.max(8, dragPopupRef.current.origY + dy),
-              });
+              setPopupPos(clampPopup({
+                x: dragPopupRef.current.origX + dx,
+                y: dragPopupRef.current.origY + dy,
+              }));
             }}
             onPointerUp={(e) => {
               if (dragPopupRef.current) {
@@ -380,7 +393,7 @@ export function ScheduleCalendar({
             </p>
           </div>
           <p className="font-[family-name:var(--font-mono-jb)] text-[10px] text-[var(--text-mono)]">
-            {formatSlotLabelRu(editor.slot.startsAt)}
+            {editor.day.toLocaleDateString("ru-RU")} · {timeFromIso(editor.slot.startsAt)} МСК
           </p>
           <label className="mt-3 flex flex-col gap-1">
             <span className="font-[family-name:var(--font-ui)] text-xs font-semibold text-[var(--accent-blue-bright)]">
@@ -433,7 +446,7 @@ export function ScheduleCalendar({
               </button>
             </div>
           </div>
-        </div>
+        </div>, document.body
       ) : null}
     </motion.section>
   );
@@ -469,6 +482,7 @@ function DayCell({
   selected,
   isToday,
   daySlots,
+  releaseCount,
   postTitles,
   activePostId,
   onSelectDay,
@@ -480,6 +494,7 @@ function DayCell({
   selected: boolean;
   isToday: boolean;
   daySlots: ScheduleSlotV1[];
+  releaseCount: number;
   postTitles: Record<string, string>;
   activePostId?: string;
   onSelectDay: (
@@ -513,14 +528,18 @@ function DayCell({
           "ring-1 ring-[color-mix(in_srgb,var(--accent-gold)_40%,transparent)]",
       )}
     >
-      <span
+      <button type="button"
+        aria-label={`${day.toLocaleDateString("ru-RU", {day: "numeric", month: "long"})}, выпусков: ${releaseCount + daySlots.length}`}
+        aria-pressed={selected}
+        onClick={event => { event.stopPropagation(); onSelectDay(day); }}
         className={cn(
           "self-start font-[family-name:var(--font-mono-jb)] text-[10px] tabular-nums",
           selected ? "font-semibold text-[var(--accent-blue-bright)]" : "",
         )}
       >
         {day.getDate()}
-      </span>
+      </button>
+      {releaseCount > 0 && <span aria-hidden className="self-start rounded bg-[color-mix(in_srgb,var(--accent-gold)_13%,transparent)] px-1 text-[11px] font-semibold text-[var(--accent-gold)]">{releaseCount}</span>}
       <div className="mt-0.5 flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden">
         {daySlots.slice(0, 3).map((slot) => (
           <button
