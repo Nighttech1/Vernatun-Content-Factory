@@ -49,9 +49,17 @@ class WebReceipt:
         self.snippets = {}
         self.opened = set()
 
+    def allowed_domains(self):
+        if "open_web" in self.sources:
+            return None
+        domains={d for key in self.sources for d in DOMAINS.get(key,())}
+        if "creative_center" in self.sources:
+            domains.add("ads.tiktok.com")
+        return sorted(domains)
+
     def _url(self, value):
         url = public_url(value)
-        if url and source_type(url) in self.sources:
+        if url and len(self.urls)<1500 and source_type(url) in self.sources:
             self.urls.add(url)
             return url
 
@@ -63,7 +71,7 @@ class WebReceipt:
             url = self._url(value.get("url"))
             if url:
                 snippets = [value[k][:10000] for k in ("snippet","text","title","content") if isinstance(value.get(k),str)]
-                self.snippets.setdefault(url, []).extend(snippets)
+                self.snippets[url]=(self.snippets.get(url,[])+snippets)[:10]
             for key in ("sources", "results", "items", "content"):
                 if isinstance(value.get(key), (list, dict)):
                     self.results(value[key])
@@ -82,11 +90,16 @@ class WebReceipt:
         if stage not in ("item.started", "item.completed") or not isinstance(ident, str):
             return
         action = item.get("action") or {}
+        if not isinstance(action,dict):
+            return
         kind = action.get("type")
         qs = action.get("queries") or [action.get("query") or item.get("query")]
         if kind in (None, "search") and isinstance(qs,list):
             for q in qs:
                 if isinstance(q,str) and q.strip() and (ident,q) not in self.seen:
+                    included=re.sub(r"-site:[^ ]+", "", q.lower())
+                    if any(domain in included for domain in BLOCKED):
+                        raise Failure("search_source_denied")
                     self.seen.add((ident,q))
                     if len(self.seen) > self.limit:
                         raise Failure("search_budget")
@@ -97,6 +110,9 @@ class WebReceipt:
             self.results(action.get("sources"))
             self.results(item.get("results"))
             if kind in ("open_page", "find_in_page"):
+                raw_url=action.get("url")
+                if isinstance(raw_url,str) and raw_url.startswith(("http:","https:")) and not public_url(raw_url):
+                    raise Failure("search_source_denied")
                 url = self._url(action.get("url"))
                 if url:
                     self.opened.add(url)

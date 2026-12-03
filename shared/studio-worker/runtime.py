@@ -13,6 +13,7 @@ import time
 
 
 MESSAGES = {
+    "search_source_denied":"Поисковый запрос обратился к источнику вне разрешённых публичных площадок.",
     "live_search_unavailable":"Исполнитель не подтвердил использование живого веб-поиска.",
     "search_budget":"Исчерпан лимит поисковых запросов разведки.",
     "no_dictation_speech":"Не удалось разобрать речь. Запишите голос ещё раз.",
@@ -225,6 +226,10 @@ def model_json(work, prompt, guard, *, images=(), schema=None, public_search=Fal
         'forced_login_method="chatgpt"', 'model_provider="openai"', ('web_search="live"' if public_search else 'web_search="disabled"'),
         'shell_environment_policy.inherit="none"', 'mcp_servers={}',
     ]
+    if search_receipt is not None:
+        allowed=search_receipt.allowed_domains()
+        if allowed:
+            config.append("tools.web_search.allowed_domains="+json.dumps(allowed))
     if reasoning:
         config.append(f'model_reasoning_effort="{reasoning}"')
     opts = [arg for item in config for arg in ("-c", item)]

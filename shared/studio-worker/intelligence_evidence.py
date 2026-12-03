@@ -204,8 +204,8 @@ def normalize(candidate, settings, trace, ts, tags):
     wanted = {t.casefold() for t in [*tags,*settings["humor_tags"]]}
     labelset = {t.casefold() for t in labels}
     # Selected production formats are alternatives; independent thematic constraints all apply.
-    all_profile_names = {p["label"].casefold() for p in settings["profiles"]}
-    require((wanted-all_profile_names)<=labelset and (not wanted&all_profile_names or wanted&all_profile_names&labelset),
+    cast_names = {p["label"].casefold() for p in settings["profiles"] if p["id"] in {f"R{i:02}" for i in range(1,8)}}
+    require((wanted-cast_names)<=labelset and (not wanted&cast_names or wanted&cast_names&labelset),
             "Не подходит под выбранные теги")
     if settings["countries"]:
         require(str(c.get("country","")).casefold() in {k.casefold() for k in settings["countries"]}, "Не подтверждена страна")

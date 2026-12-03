@@ -108,7 +108,7 @@ def edition(result, trace, settings, tags, ts, state, previous, excluded):
         i=item.get("intelligence",{})
         parts=[i.get(k) for k in ("author","original_title","original_joke_mechanism")]
         return tuple(str(v).strip().casefold().lstrip("@") for v in parts) if all(parts) else None
-    originals={fingerprint(r):r for r in previous if isinstance(r,dict) and fingerprint(r)}
+    originals={fingerprint(r):r for r in previous if key(r) and fingerprint(r)}
     for candidate in result["candidates"]:
         try:
             item=normalize(candidate,settings,trace,ts,tags)
@@ -191,7 +191,9 @@ def materialize(folder, payload):
     editions.mkdir(mode=0o2750,exist_ok=True)
     atomic_json(editions/(run_id+".json"),{"summary":state,**(data or {})})
     runs=read(folder/"intelligence-runs.json",[])
-    atomic_json(folder/"intelligence-runs.json",[state,*[r for r in runs if r["runId"]!=run_id][:99]])
+    # Detailed receipts remain in the individual edition. Keep the hot history within the web reader's size limit.
+    summary={k:v for k,v in state.items() if k!="attemptHistory"}
+    atomic_json(folder/"intelligence-runs.json",[summary,*[r for r in runs if r["runId"]!=run_id][:99]])
     atomic_json(folder/"status.json",state)
     (folder/".intelligence-active.json").unlink(missing_ok=True)
     (folder/".intelligence-commit.json").unlink(missing_ok=True)
