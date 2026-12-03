@@ -125,6 +125,13 @@ def confirms_time(excerpt, value):
     return date_ok
 
 
+def armenian_context(excerpt):
+    # Ignore channel handles, hashtags and links. A creator's tags alone do not describe a joke.
+    body = re.sub(r"https?://\S+|[#@]\w+", "", clean_text(excerpt))
+    return bool(re.search(r"\b(?:armenian\w*|armenia|yerevan|армян\w*|армени[яиюей]|ереван\w*|հայ(?:աստան|երեն|կական|եր|ոց)\w*|երևան\w*)\b", body)
+                or len(set(re.findall(r"[ա-ֆև]{2,}", body))) >= 3)
+
+
 def normalize(candidate, settings, trace, ts, tags):
     require(isinstance(candidate, dict), "Некорректная карточка")
     c = candidate
@@ -156,6 +163,12 @@ def normalize(candidate, settings, trace, ts, tags):
     embedded = any(e["fact"] == "original_url" and url in e["excerpt"] for e in evidence)
     require(original_seen or embedded, "Нет прослеживаемой ссылки на конкретный оригинал")
     require({"published_at","original_joke_mechanism","author"} <= facts, "Нет источника даты или механизма юмора")
+    original_facts = {e["fact"]:e["excerpt"] for e in evidence
+                      if (video_url(e["source_url"]) or ())[:2] == parsed[:2]}
+    topic = original_facts.get("armenian_context", "")
+    require(topic and armenian_context(topic), "Армянская тема не подтверждена цитатой из оригинала")
+    description = original_facts.get("original_joke_mechanism")
+    require(description, "Описание шутки не подтверждено самим оригиналом")
     require(text(c.get("author"),120) and c["author"].lower().lstrip("@")!="mosarmclub", "Нет автора или свой ролик")
     require(any(e["fact"]=="author" and clean_text(c["author"]).lstrip("@") in clean_text(e["excerpt"]) for e in evidence),
             "Имя автора отсутствует в подтверждённом источнике")
@@ -283,7 +296,7 @@ def normalize(candidate, settings, trace, ts, tags):
         scores={**scores,"virality":{"score":0,"reason":"Подтверждённого замера просмотров нет."}}
     known = {k:v for k,v in c.items() if k in fields+list(constraints)+["props","rights_notes","meme_alternative","meme_insert_count",
              "meme_description","meme_duration_seconds","meme_position","audio_source_url","shooting_steps","original_joke_mechanism","original_actor_count","original_title","country","language","audio_required","camera_operator_required","video_analysis_method","published_at","published_at_precision"]}
-    known.update(trend_samples=list(trend.values()),platform=platform,platform_video_id=code,original_url=url,author=c["author"],evidence=evidence,
+    known.update(armenian_context_excerpt=topic,trend_samples=list(trend.values()),platform=platform,platform_video_id=code,original_url=url,author=c["author"],evidence=evidence,
                  source_urls=list(dict.fromkeys(e["source_url"] for e in evidence)), metric_snapshots=snapshots,
                  search_profile_ids=[p["id"] for p in eligible],tags=labels,virality_status=status,
                  verification_status="original_opened" if any(video_url(u)==parsed for u in trace.get("opened",[])) else "source_link",
@@ -299,6 +312,9 @@ def normalize(candidate, settings, trace, ts, tags):
         require(len(times)>=2 and min(times)==0 and 0<max(times)<=c["duration_seconds"] and times==sorted(times),
                 "Нужен короткий последовательный сценарий с таймкодами в пределах длительности")
     known["age_days"]=round(age,2)
-    return {"url":url,"title":c["adaptation_title"][:150],"caption":c["adaptation_description"],"author":c["author"],
+    title = text(c.get("original_title"),150)
+    if not title or clean_text(title) not in clean_text(original_facts.get("original_title", "")):
+        title = "Рилс @" + c["author"].lstrip("@")
+    return {"url":url,"title":title,"caption":description,"author":c["author"],
             "tags":labels,"publishedAt":c["published_at"],"discoveredAt":iso(ts),"metricsObservedAt":known["metrics_measured_at"],
             "metricSource":"live_web","metricSourceUrl":known["metrics_source_url"], **{k:known[k] for k in METRICS},"intelligence":known}

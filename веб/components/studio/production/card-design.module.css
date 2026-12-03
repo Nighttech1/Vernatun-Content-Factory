@@ -48,3 +48,17 @@
 @keyframes design-rotate-right {from{transform:rotate(-14deg);opacity:0}to{transform:rotate(0);opacity:1}}
 @keyframes design-stretch {from{transform:scaleX(.55);opacity:0}to{transform:scaleX(1);opacity:1}}
 @keyframes design-blur {from{filter:blur(8px);opacity:0}to{filter:blur(0);opacity:1}}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animated[data-animation=typewriter] .swatch {
+    mask-image:var(--typing-mask);
+    mask-size:100% 800%;
+    animation:typing-frames var(--sample-duration) steps(8, jump-none) both;
+  }
+  .animated[data-animation=typewriter] .fallback span {
+    animation:typing-letter 1ms step-end both;
+    animation-delay:calc(var(--sample-duration) * var(--letter) / 8);
+  }
+}
+@keyframes typing-frames {from {mask-position:left top} to {mask-position:left bottom}}
+@keyframes typing-letter {from {opacity:0} to {opacity:1}}

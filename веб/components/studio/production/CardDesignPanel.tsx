@@ -14,7 +14,7 @@ const animations: Record<DesignAnimation, string> = {
   none: "Без анимации", fade: "Проявление", slide: "Сдвиг вверх", pop: "Увеличение",
   "slide-down": "Сдвиг вниз", "slide-left": "Сдвиг влево", "slide-right": "Сдвиг вправо",
   "zoom-out": "Уменьшение", bounce: "Отскок", pulse: "Пульсация",
-  "rotate-left": "Поворот влево", "rotate-right": "Поворот вправо", stretch: "Растяжение", blur: "Из размытия",
+  "rotate-left": "Поворот влево", "rotate-right": "Поворот вправо", stretch: "Растяжение", blur: "Из размытия", typewriter: "Печать по буквам",
 };
 type Props = {card: Card; motion: boolean; busy: boolean; onSave: (patch: {design: CardDesignPatch}) => Promise<boolean>};
 
@@ -31,11 +31,12 @@ function StyleSample({style, duration = 0.3, replay}: {style: TextStyle; duratio
     "--sample-text-size": `${100 * style.size / 540}cqw`,
     "--sample-color": style.color,
     "--sample-duration": `${duration}s`,
+    "--typing-mask": `url("${sampleUrl}?effect=typewriter")`,
     "--swatch-mask": `url("${sampleUrl}")`,
   } as CSSProperties;
   return <div className={styles.sample} style={sampleCss} role="img" aria-label={`Образец шрифта ${fonts[style.font]}, ${style.size} пикселей, ${style.color}`}>
     <div className={styles.animated} data-animation={style.animation} key={`${style.animation}-${duration}-${replay}`}>
-      {failedFont === style.font ? <span className={styles.fallback}>Вернатун</span> : <span className={styles.swatch}>
+      {failedFont === style.font ? <span className={styles.fallback}>{Array.from("Вернатун", (letter, i) => <span key={i} style={{"--letter": i} as CSSProperties}>{letter}</span>)}</span> : <span className={styles.swatch}>
         <img width={560} height={92} src={sampleUrl} alt="" onError={() => setFailedFont(style.font)}/>
       </span>}
     </div>

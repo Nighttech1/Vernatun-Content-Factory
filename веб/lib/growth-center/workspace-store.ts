@@ -1,3 +1,5 @@
+import { scheduleRulesSchema } from "@/lib/settings/schedule-autofill";
+import { reconcileRuleSchedule } from "./rule-schedule";
 import { isStudioScheduledPost, readStudioPlanDrafts, reconcileStudioDrafts, type StudioDraftSnapshot } from "./studio-plan-drafts";
 import { createEditorialSource, type EditorialSource } from "./editorial-source";
 import { createEditorialReconciler, editorialViewData, retiredEditorialCards } from "./editorial-store";
@@ -20,7 +22,7 @@ const sessionSchema = z.object({ id: z.string(), csrfToken: z.string(), expiresA
 const scoutSchema = z.object({ id: z.string(), cardId: z.string(), status: z.enum(["queued", "git_pending", "git_saved"]), createdAt: iso, gitPath: z.string(), commitSha: z.string().nullable() }).strict();
 const outboxSchema = z.object({ id: z.string(), kind: z.enum(["backup", "scout"]), revision: z.number().int(), path: z.string(), payload: z.string(), state: z.enum(["pending", "synced", "error"]), commitSha: z.string().nullable(), error: z.string().nullable(), attempts: z.number().int().nonnegative() }).strict();
 const receiptSchema = z.object({ requestId: z.string(), digest: z.string(), appliedRevision: z.number().int(), scoutRequestId: z.string().optional() }).strict();
-const stateSchema = z.object({ releaseCompletions: z.record(releaseIdSchema, iso).optional(), version: z.literal(1), revision: z.number().int().nonnegative(), createdAt: iso, updatedAt: iso, cards: z.array(workspaceCardSchema), facts: z.array(z.object({ weekKey: z.string(), counts: countsSchema, source: z.string(), createdAt: iso }).strict()), snapshots: z.array(weekSnapshotSchema), scoutRequests: z.array(scoutSchema), outbox: z.array(outboxSchema), receipts: z.array(receiptSchema), sessions: z.array(sessionSchema) }).strict();
+const stateSchema = z.object({ scheduleRules:scheduleRulesSchema.optional(), releaseCompletions: z.record(releaseIdSchema, iso).optional(), version: z.literal(1), revision: z.number().int().nonnegative(), createdAt: iso, updatedAt: iso, cards: z.array(workspaceCardSchema), facts: z.array(z.object({ weekKey: z.string(), counts: countsSchema, source: z.string(), createdAt: iso }).strict()), snapshots: z.array(weekSnapshotSchema), scoutRequests: z.array(scoutSchema), outbox: z.array(outboxSchema), receipts: z.array(receiptSchema), sessions: z.array(sessionSchema) }).strict();
 export type WorkspaceState = z.infer<typeof stateSchema>;
 export type WorkspaceOutboxItem = z.infer<typeof outboxSchema>;
 export type WorkspaceSession = z.infer<typeof sessionSchema>;
@@ -52,7 +54,14 @@ function sealState(state: WorkspaceState, now: Date): boolean {
   return changed;
 }
 function backupPayload(state: WorkspaceState) {
-  return { releaseCompletions: state.releaseCompletions, version: state.version, revision: state.revision, createdAt: state.createdAt, updatedAt: state.updatedAt, cards: state.cards, facts: state.facts, snapshots: state.snapshots, scoutRequests: state.scoutRequests };
+  return { scheduleRules:state.scheduleRules, releaseCompletions: state.releaseCompletions, version: state.version, revision: state.revision, createdAt: state.createdAt, updatedAt: state.updatedAt, cards: state.cards, facts: state.facts, snapshots: state.snapshots, scoutRequests: state.scoutRequests };
+}
+function syncRuleSchedule(state: WorkspaceState, now: Date) {
+  if (!state.scheduleRules) return false;
+  const dates = new Map<string, {date:string | null; time?:string}>();
+  for (const [id, item] of Object.entries(preparedViewData(state).preparedDetails)) dates.set(id, {date:item.brief.plannedDate});
+  for (const unit of editorialViewData(state)?.plan.units ?? []) dates.set(unit.id, {date:unit.date, time:unit.time});
+  return reconcileRuleSchedule(state.cards, state.scheduleRules, state.releaseCompletions ?? {}, now, dates);
 }
 function enqueueBackup(state: WorkspaceState) {
   if (state.outbox.some(item => item.kind === "backup" && item.revision === state.revision)) return;
@@ -119,6 +128,10 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}) {
           state.updatedAt = clock().toISOString();
           await persist(state);
         }
+        if (syncRuleSchedule(state, clock())) {
+          state.revision++; state.updatedAt = clock().toISOString(); enqueueBackup(state);
+          await persist(state);
+        }
         const result = await change(state);
         if (result.changed) await persist(state);
         return result.value;
@@ -129,6 +142,10 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}) {
     const pending = mutex.then(run, run); mutex = pending.catch(() => undefined); return pending;
   }
   const api = {
+    async refreshRuleSchedule() {
+      if (!(await readDisk()).scheduleRules?.length) return;
+      await transaction(() => ({ value:undefined, changed:false }));
+    },
     async read() { return transaction(state => ({ value: state, changed: false }), true); },
     async mutate(command: WorkspaceCommand) {
       const parsed = workspaceCommandSchema.safeParse(command);
@@ -143,6 +160,10 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}) {
         if (command.expectedRevision !== state.revision) throw new WorkspaceError("revision_conflict", 409, state.revision);
         const now = clock(), timestamp = now.toISOString();
         if (command.type === "save_counts" && now.getTime() >= Date.parse(weekCutoff(moscowWeekKey(now)))) throw new WorkspaceError("week_closed", 409, state.revision);
+        if (command.type === "set_schedule_rules") {
+          state.scheduleRules = command.rules;
+          syncRuleSchedule(state, now);
+        }
         if (command.type === "retry_git") {
           for (const item of state.outbox) if (item.state === "error") { item.state = "pending"; item.error = null; }
           state.receipts.push({ requestId: command.requestId, digest: hashCommand(command), appliedRevision: state.revision });
@@ -168,6 +189,7 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}) {
           const peers = state.cards.filter(candidate => candidate.id !== card.id && candidate.column === command.column).sort((a, b) => a.order - b.order);
           let position = peers.length;
           if (command.beforeCardId !== null) { position = peers.findIndex(peer => peer.id === command.beforeCardId); if (position < 0) throw new WorkspaceError("invalid_card_position"); }
+          if (card.scheduleSlot) card.scheduleSlot.manual = true;
           const old = card.column; card.column = command.column; peers.splice(position, 0, card); peers.forEach((peer, i) => { peer.order = i; });
           if (old !== command.column) state.cards.filter(peer => peer.column === old).sort((a, b) => a.order - b.order).forEach((peer, i) => { peer.order = i; });
         }
@@ -178,6 +200,7 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}) {
           if (prepared.activeCardIds.includes(card.id) && command.patch.departmentDecision && JSON.stringify(command.patch.departmentDecision) !== JSON.stringify(card.departmentDecision)) throw new WorkspaceError("prepared_provenance_immutable");
           const today = new Date(now.getTime() + 3 * 3600000).toISOString().slice(0, 10);
           if (command.patch.origin?.observedAt && command.patch.origin.observedAt > today || command.patch.departmentDecision?.at && command.patch.departmentDecision.at > today || command.patch.publication?.publishedAt && command.patch.publication.publishedAt > today) throw new WorkspaceError("future_evidence_date");
+          if (card.scheduleSlot) card.scheduleSlot.manual = true;
           Object.assign(card, command.patch);
         }
         if (command.type === "request_scout") {
@@ -218,13 +241,14 @@ export function workspaceView(state: WorkspaceState, capabilities: WorkspaceCapa
   const retired = retiredEditorialCards(state);
   const activeCardIds = new Set([...prepared.activeCardIds, ...(editorial?.plan.units ?? []).map(unit => unit.id)]);
   for (const card of state.cards) {
+    if (card.scheduleSlot?.inactive) continue;
     if (retired?.has(card.id) && card.plannedDate === undefined) continue;
     const baseline = seedCards.get(card.id);
     const localChange = !baseline || card.publication || card.column !== baseline.column ||
       preparedCardFingerprint(card) !== preparedCardFingerprint(baseline);
-    if (card.studioDraft || card.plannedDate !== undefined || editorial && localChange) activeCardIds.add(card.id);
+    if (card.scheduleSlot || card.studioDraft || card.plannedDate !== undefined || editorial && localChange) activeCardIds.add(card.id);
   }
-  return { releaseCompletions: state.releaseCompletions ?? {}, version: 1, revision: state.revision, weekKey: key, counts: fact?.counts ?? emptyCounts(), countSource: fact?.source ?? "Измерения текущей недели ещё не внесены.", cards: state.cards, snapshots: state.snapshots, scoutRequests: state.scoutRequests, git, capabilities, ...prepared, archivedCardCount: state.cards.length - activeCardIds.size, activeCardIds: [...activeCardIds], ...(incompleteStudioDrafts.has(state) && {studioDraftsIncomplete:true}), ...(editorial ? { editorial } : {}) };
+  return { scheduleRules:state.scheduleRules, releaseCompletions: state.releaseCompletions ?? {}, version: 1, revision: state.revision, weekKey: key, counts: fact?.counts ?? emptyCounts(), countSource: fact?.source ?? "Измерения текущей недели ещё не внесены.", cards: state.cards, snapshots: state.snapshots, scoutRequests: state.scoutRequests, git, capabilities, ...prepared, archivedCardCount: state.cards.length - activeCardIds.size, activeCardIds: [...activeCardIds], ...(incompleteStudioDrafts.has(state) && {studioDraftsIncomplete:true}), ...(editorial ? { editorial } : {}) };
 }
 let defaultStore: WorkspaceStore | undefined;
 export function getWorkspaceStore() {

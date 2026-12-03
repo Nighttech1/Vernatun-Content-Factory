@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { analyticsReport, recordAnalyticsEvents, authorizedEventSource, AnalyticsError } from "../lib/growth-center/analytics-store";
+import { analyticsReport, saveMonthlyFact, recordAnalyticsEvents, authorizedEventSource, AnalyticsError } from "../lib/growth-center/analytics-store";
 
 async function test() {
   const directory = await mkdtemp(path.join(os.tmpdir(), "growth-analytics-"));
@@ -123,6 +123,28 @@ async function test() {
     assert.equal(shortReport.metrics?.shares,6);
     assert.equal(shortReport.weeks[0].metrics?.shares,2);
     await assert.rejects(recordAnalyticsEvents("instagram",[{...reach,period:"day",key:"2026-11-31"}],directory,clock),errorCode("invalid_reach_period"));
+    const submitted = { month: "2026-11", expectedRevision: 0, counts: {
+      awareness: 52, desire: 11, registration: 6, attendance: 3, return: 2, membership: 0,
+    } };
+    const beforeMonthly = await analyticsReport(submitted.month, directory);
+    const repeat = await Promise.all([1, 2].map(() => saveMonthlyFact(submitted, directory, clock)));
+    assert.deepEqual(repeat[0], repeat[1]);
+    assert.equal(repeat[0].revision, 1);
+    const monthly = await analyticsReport(submitted.month, directory);
+    assert.deepEqual(monthly.counts, submitted.counts);
+    assert.deepEqual(monthly.reportedFact, repeat[0]);
+    assert.deepEqual(monthly.weeks, beforeMonthly.weeks);
+    assert.deepEqual(monthly.days, beforeMonthly.days);
+    assert.deepEqual(monthly.impact, beforeMonthly.impact);
+    assert.deepEqual(monthly.reach, beforeMonthly.reach);
+    const following = await analyticsReport("2026-12", directory);
+    assert.deepEqual(following.months.at(-2)?.counts, submitted.counts);
+    assert.equal(following.reportedFact, null);
+    assert.equal((await analyticsReport(submitted.month, directory, "custom-reels", mediaFormats)).reportedFact, null);
+    const correctedMonth = { ...submitted, counts: { ...submitted.counts, awareness: 65 } };
+    await assert.rejects(saveMonthlyFact(correctedMonth, directory, clock), errorCode("monthly_revision_conflict"));
+    assert.equal((await saveMonthlyFact({ ...correctedMonth, expectedRevision: 1 }, directory, clock)).revision, 2);
+    await assert.rejects(saveMonthlyFact({ ...submitted, month: "2027-12" }, directory, clock), errorCode("invalid_monthly_fact"));
     console.log("Growth analytics: retries, concurrent writes, atomic conflicts, Moscow periods, lifetime backfill, reach snapshots, attribution, auth and unknowns passed");
   } finally { await rm(directory, {recursive:true, force:true}); }
 }

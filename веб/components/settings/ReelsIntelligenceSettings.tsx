@@ -4,7 +4,6 @@ import {useEffect, useState, type FormEvent, type ReactNode} from "react";
 import {Radar} from "lucide-react";
 import {errorText, openProductionSession, productionRequest} from "../studio/production/client";
 import {scoutSources, type ScoutProfile, type ScoutSettings} from "@/lib/studio-production/intelligence-types";
-import {IntelOutcomes} from "./IntelOutcomes";
 import styles from "./reels-intelligence-settings.module.css";
 
 type NumberKey = {[K in keyof ScoutSettings]:ScoutSettings[K] extends number ? K : never}[keyof ScoutSettings];
@@ -47,12 +46,10 @@ function Meme({value, onChange}: {value:boolean|null; onChange:(v:boolean|null)=
 
 function Editor({saved, persist}: {saved:ScoutSettings; persist:(s:ScoutSettings)=>Promise<void>}) {
   const [draft,setDraft]=useState(saved);
-  const [selected,setSelected]=useState(saved.profiles[0].id);
   const [busy,setBusy]=useState(false), [feedback,setFeedback]=useState("");
   const [error,setError]=useState("");
-  const profile=draft.profiles.find(p=>p.id===selected)!;
   function update<K extends keyof ScoutSettings>(key:K,value:ScoutSettings[K]){setDraft(prev=>({...prev,[key]:value}));setFeedback("");setError("");}
-  function editProfile(patch:Partial<ScoutProfile>) {update("profiles",draft.profiles.map(p=>p.id===selected?{...p,...patch}:p));}
+  function editProfile(id:string, patch:Partial<ScoutProfile>) {update("profiles",draft.profiles.map(p=>p.id===id?{...p,...patch}:p));}
   function numbers(fields:RangeField[]){return fields.map(([k,label,min,max,step])=><label key={k}>{label}
     <input name={k} required type="number" min={min} max={max} step={step??1} value={Number.isFinite(draft[k])?draft[k]:""}
       onChange={e=>update(k,e.target.valueAsNumber)}/></label>);}
@@ -73,15 +70,15 @@ function Editor({saved, persist}: {saved:ScoutSettings; persist:(s:ScoutSettings
           {draft.profiles.map(p=><label key={p.id}><input type="checkbox" checked={draft.profile_ids.includes(p.id)}
             onChange={()=>update("profile_ids",flip(draft.profile_ids,p.id))}/>{p.label}</label>)}
         </fieldset>
-        <label>Редактировать профиль<select value={selected} onChange={e=>setSelected(e.target.value)}>
-          {draft.profiles.map(p=><option key={p.id} value={p.id}>{p.id} · {p.label}</option>)}</select></label>
-        <label>Название профиля<input required maxLength={80} value={profile.label} onChange={e=>editProfile({label:e.target.value})}/></label>
-        <div className={styles.grid}>{profileFields.map(([k,title,min,max])=><label key={k}>{title}<input type="number" required min={min} max={max}
-          value={Number.isFinite(profile[k])?profile[k]:""} onChange={e=>editProfile({[k]:e.target.valueAsNumber})}/></label>)}
-          <Meme value={profile.meme_insert_required} onChange={v=>editProfile({meme_insert_required:v})}/>
-        </div>
-        <label>Поисковый промпт<textarea rows={5} maxLength={12000} required value={profile.prompt} onChange={e=>editProfile({prompt:e.target.value})}/></label>
-        <Tokens key={profile.id} label="Стартовые запросы, по одному на строку" separator={"\n"} items={profile.queries} onChange={queries=>editProfile({queries})}/>
+        {draft.profiles.filter(p=>draft.profile_ids.includes(p.id)).map(profile=><Group key={profile.id} label={profile.id+" · "+profile.label}>
+          <label>Название профиля<input required maxLength={80} value={profile.label} onChange={e=>editProfile(profile.id,{label:e.target.value})}/></label>
+          <div className={styles.grid}>{profileFields.map(([k,title,min,max])=><label key={k}>{title}<input type="number" required min={min} max={max}
+            value={Number.isFinite(profile[k])?profile[k]:""} onChange={e=>editProfile(profile.id,{[k]:e.target.valueAsNumber})}/></label>)}
+            <Meme value={profile.meme_insert_required} onChange={v=>editProfile(profile.id,{meme_insert_required:v})}/>
+          </div>
+          <label>Поисковый промпт<textarea rows={5} maxLength={12000} required value={profile.prompt} onChange={e=>editProfile(profile.id,{prompt:e.target.value})}/></label>
+          <Tokens key={profile.id} label="Стартовые запросы, по одному на строку" separator={"\n"} items={profile.queries} onChange={queries=>editProfile(profile.id,{queries})}/>
+        </Group>)}
       </Group>
       <Group label="Свежесть и вирусность">
         <fieldset className={styles.days}><legend>Окна поиска, от свежих к резервным</legend>
@@ -143,6 +140,5 @@ export function ReelsIntelligenceSettings(){
     <h2><Radar size={21} aria-hidden/>Разведка рилсов</h2>
     {data&&csrf?<Editor key={generation} saved={data} persist={persist}/>:!error&&<p>Загрузка настроек…</p>}
     {error&&<p role="alert">{error}</p>}{(error||data)&&<button type="button" className={styles.reload} onClick={()=>setAttempt(v=>v+1)}>Загрузить текущие настройки</button>}
-    <IntelOutcomes/>
   </section>;
 }

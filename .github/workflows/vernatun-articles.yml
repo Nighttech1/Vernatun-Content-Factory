@@ -33,7 +33,7 @@ jobs:
       - name: Validate and export
         run: python3 scripts/articles/publish.py
       - name: Deliver approved due articles
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.VERNATUN_ARTICLE_INGEST_URL != ''
         env:
           VERNATUN_ARTICLE_INGEST_URL: ${{ vars.VERNATUN_ARTICLE_INGEST_URL }}
           VERNATUN_ARTICLE_INGEST_SECRET: ${{ secrets.VERNATUN_ARTICLE_INGEST_SECRET }}

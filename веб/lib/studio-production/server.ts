@@ -215,7 +215,8 @@ async function dispatch(req: Request, p: string[]) {
   if (p.length === 2 && p[0] === "design-samples" && method === "GET") {
     const font = z.enum(designFonts).safeParse(p[1]);
     if (!font.success) fail("not_found",404);
-    const sample = path.join("/opt/vernatun-media/fonts/samples",font.data+".png");
+    const suffix = new URL(req.url).searchParams.get("effect") === "typewriter" ? "-typewriter.png" : ".png";
+    const sample = path.join("/opt/vernatun-media/fonts/samples", font.data + suffix);
     const png = await readFile(sample).catch(()=>fail("not_found",404));
     return new Response(new Uint8Array(png),{headers:{"Content-Type":"image/png","Cache-Control":"private, max-age=3600","X-Content-Type-Options":"nosniff"}});
   }

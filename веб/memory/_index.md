@@ -44,3 +44,5 @@
 | C-65 | P0 | CreateCarouselModal «Создать карусель» | implemented | W-2026-10-07-ux-carousel-nav |
 | C-66 | P0 | Команда выпуска + AgentPropertiesPanel | specced | W-2026-10-07-ux-carousel-nav |
 | C-67 | P1 | Schedule UX polish | specced | W-2026-10-07-ux-carousel-nav |
+
+[C-dec03-studio-and-plan](tickets/C-dec03-studio-and-plan/guards.md) — Рилсы, диктовка, монтаж, план выпуска, месячный факт и статьи.

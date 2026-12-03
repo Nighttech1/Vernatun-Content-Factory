@@ -191,7 +191,7 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
   });
   const tags = uniqueTags([...(data?.tags || []), ...enriched.flatMap(row => row.tags)]);
   const activeTag = tags.includes(tag) ? tag : "";
-  const rows = enriched.filter(row => matchesIntel(row.intelligence,extra,row.decision||"active") && matchesReel(query,activeTag,row.tags,row.title,row.caption,row.author,textValue(row.intelligence?.adaptation_description))).sort((a,b) => {
+  const rows = enriched.filter(row => matchesIntel(row.intelligence,extra,row.decision) && matchesReel(query,activeTag,row.tags,row.title,row.caption,row.author,textValue(row.intelligence?.adaptation_description))).sort((a,b) => {
     if (sort === "score" || sort==="growth") {
       const key=sort==="score"?"total_score":"outlier_multiplier";
       return (num(b.intelligence?.[key]) ?? -1)-(num(a.intelligence?.[key]) ?? -1) || b.createdAt.localeCompare(a.createdAt);
@@ -227,10 +227,10 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
         {Object.entries(filterFields).map(([k,title])=><label key={k}>{title}<select value={extra[k]||""} onChange={e=>updateFilter(k,e.target.value)}><option value="">Любые</option>
           {[...new Set(all.map(r=>r.intelligence?.[k]).filter(v=>typeof v==="string"||typeof v==="number").map(String))].sort((a,b)=>a.localeCompare(b,"ru",{numeric:true})).map(v=><option key={v} value={v}>{label(v)}</option>)}</select></label>)}
         <label>Свежесть<select value={extra.freshness||""} onChange={e=>updateFilter("freshness",e.target.value)}><option value="">Любая</option>{[1,3,7,14,30].map(v=><option key={v} value={v}>{v} дн.</option>)}</select></label>
-        <label>Решение<select value={extra.decision||"active"} onChange={e=>updateFilter("decision",e.target.value)}><option value="active">В подборке</option><option value="deferred">Отложенные</option><option value="rejected">Отклонённые</option></select></label>
+        <label>Решение<select value={extra.decision||"active"} onChange={e=>updateFilter("decision",e.target.value)}><option value="active">В подборке</option><option value="unverified">Требуют проверки тематики</option><option value="deferred">Отложенные</option><option value="rejected">Отклонённые</option></select></label>
       </div></details>
     </ReelFilters></div>
-    {(searching || runState || runError) && <p role="status" aria-live="polite" className={styles.statusLine}>{runError || (searching ? (runState==="running"?"Разведка ищет референсы…":runState==="retrying"?"Повторяем поиск…":"Поиск поставлен в очередь") : [label(runState),typeof runs?.status.deliveredCount==="number" && "Новых: "+runs.status.deliveredCount,textValue(runs?.status.reason || runs?.status.shortfall_reason)].filter(Boolean).join(" · "))}</p>}
+    {(searching || (runState && runState !== "empty") || runError) && <p role="status" aria-live="polite" className={styles.statusLine}>{runError || (searching ? (runState==="running"?"Разведка ищет референсы…":runState==="retrying"?"Повторяем поиск…":"Поиск поставлен в очередь") : [label(runState),typeof runs?.status.deliveredCount==="number" && "Новых: "+runs.status.deliveredCount,textValue(runs?.status.reason || runs?.status.shortfall_reason)].filter(Boolean).join(" · "))}</p>}
     {addingTag && <form className={styles.form} onSubmit={createTag}>
       <label>Новый тег<input value={newTag} maxLength={40} required pattern="[^,]+" placeholder="Армянская кухня" onChange={e => setNewTag(e.target.value)}/></label>
       <div className={styles.actions}><button type="submit" className={styles.primary} disabled={busy || !newTag.trim()}>Сохранить тег</button>
@@ -325,7 +325,7 @@ function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis
       {item.intelligence && Array.isArray(item.intelligence.source_urls) && <><ReferenceEvidence intel={item.intelligence}/><div className={styles.actions}>
         <button type="button" disabled={busy} onClick={findSimilar}>Найти похожие</button>
         <button type="button" disabled={busy} onClick={()=>openAnalysis(true)}>{item.intelligence.is_daily_favorite?"Открыть на согласование":"Сценарий"}</button>
-        {(item.decision==="active"?[["deferred","Отложить"],["rejected","Отклонить"]]:[["active","Вернуть в подборку"]]).map(([decision,title])=><button type="button" key={decision} disabled={busy} onClick={async()=>{if(await save({decision}))close();}}>{title}</button>)}
+        {((item.decision==="active"||item.decision==="unverified")?[["deferred","Отложить"],["rejected","Отклонить"]]:[["active","Вернуть в подборку"]]).map(([decision,title])=><button type="button" key={decision} disabled={busy} onClick={async()=>{if(await save({decision}))close();}}>{title}</button>)}
       </div></>}
       <div className={styles.actions}><button type="button" className={styles.primary} disabled={busy} onClick={()=>openAnalysis()}>Разобрать в чате</button></div>
       <div className={styles.actions}><button type="button" aria-pressed={item.pinned} disabled={busy} onClick={() => void save({pinned:!item.pinned})}><Bookmark size={15} fill={item.pinned ? "currentColor":"none"}/>{item.pinned ? "Открепить" : "Закрепить"}</button>

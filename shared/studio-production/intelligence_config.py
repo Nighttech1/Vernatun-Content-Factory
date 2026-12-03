@@ -68,13 +68,42 @@ def versioned(settings):
     return {**settings, "revision": digest(settings), "prompt_version": digest([settings["prompts"], settings["profiles"]])}
 
 
+TOPIC_SCOPE = "Ищи юмор об Армении, армянах, армянском языке, быте и диаспоре. Армянский контекст должен быть в шутке оригинала и подтверждаться цитатой из этого ролика."
+OLD_SCOPE = "Не ограничивай поиск армянской тематикой."
+OLD_R15 = "а также универсальный юмор про изучение языков, двуязычие и культурные различия"
+NEW_R15 = "в которых юмор связан с армянским языком, двуязычием или культурой Армении"
+
+
+def apply_topic_policy(settings):
+    """Upgrade current settings in memory. Historical prompt revisions remain byte-for-byte accessible."""
+    if settings.get("topic_policy") == "armenian_humor_v1":
+        return settings
+    def scope(prompt, limit):
+        prompt = prompt.replace(OLD_SCOPE, "").replace(OLD_R15, NEW_R15).strip()
+        # A full-length custom prompt is kept verbatim; the worker enforces the scope separately.
+        combined = TOPIC_SCOPE + "\n" + prompt
+        return combined if len(combined) <= limit else prompt
+
+    prompts = {**settings["prompts"], "system": scope(settings["prompts"]["system"], 18000)}
+    profiles = []
+    for profile in settings["profiles"]:
+        queries = []
+        for q in profile["queries"]:
+            prefix = "армянский юмор " if re.search("[а-яё]", q, re.I) else "Armenian comedy "
+            if not re.search(r"armen|армян|армени|հայ", q, re.I) and len(prefix + q) <= 220:
+                q = prefix + q
+            queries.append(q)
+        profiles.append({**profile, "prompt":scope(profile["prompt"],12000), "queries":list(dict.fromkeys(queries))})
+    return versioned({**settings, "prompts":prompts, "profiles":profiles, "topic_policy":"armenian_humor_v1"})
+
+
 def load_defaults(repo):
     base = repo / "shared/studio-production/reels-intelligence"
     settings = json.loads((base / "defaults.json").read_bytes())
     settings["prompts"] = {name: (base / (name + ".md")).read_text().strip() for name in ("system", "writer", "director")}
     for profile in settings["profiles"]:
         profile["prompt"] = (base / (profile["id"] + ".md")).read_text().strip()
-    return versioned(settings)
+    return apply_topic_policy(settings)
 
 
 def read_json(path, default=None, *, limit=8 * 1024**2):
@@ -99,11 +128,12 @@ def load_settings(root, repo, revision=None):
         saved = load_defaults(Path(repo))
     if revision is not None:
         check(saved["revision"] == revision, "intelligence_revision_missing", 404)
-    return saved
+    return saved if revision is not None else apply_topic_policy(saved)
 
 
 def validate(settings, defaults):
-    check(set(settings) == set(defaults))
+    check(set(settings) - {"topic_policy"} == set(defaults) - {"topic_policy"})
+    check(settings.get("topic_policy", "armenian_humor_v1") == "armenian_humor_v1")
     for k, (lo, hi) in BOUNDS.items():
         check(integer(settings[k], lo, hi))
     factor = settings["relative_multiplier"]

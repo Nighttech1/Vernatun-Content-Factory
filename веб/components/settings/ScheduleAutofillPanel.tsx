@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AUTOFILL_FREQUENCY_LABELS,
   newAutofillRuleId,
@@ -14,6 +14,7 @@ import {
   readPlatformsFromStorage,
   type PublishPlatform,
 } from "@/lib/settings/platforms";
+import { useGrowthWorkspace } from "@/components/growth-center/useGrowthWorkspace";
 import { CONTENT_TYPE_OPTIONS } from "@/lib/settings/agent-pack-catalog";
 
 const FREQS = Object.keys(AUTOFILL_FREQUENCY_LABELS) as AutofillFrequency[];
@@ -22,18 +23,31 @@ const FREQS = Object.keys(AUTOFILL_FREQUENCY_LABELS) as AutofillFrequency[];
  * C-97 — autofill rules for publisher calendar.
  */
 export function ScheduleAutofillPanel() {
-  const [rules, setRules] = useState<ScheduleAutofillRule[]>([]);
+  const { view, run, busy, error } = useGrowthWorkspace();
+  const [legacyRules, setLegacyRules] = useState<ScheduleAutofillRule[]>([]);
+  const attemptedMigration = useRef(false);
+  const rules = view?.scheduleRules ?? legacyRules;
   const [platforms, setPlatforms] = useState<PublishPlatform[]>([]);
   const [draft, setDraft] = useState<ScheduleAutofillRule | null>(null);
 
   useEffect(() => {
-    setRules(readAutofillFromStorage().rules);
+    setLegacyRules(readAutofillFromStorage().rules);
     setPlatforms(readPlatformsFromStorage());
   }, []);
 
-  function persist(next: ScheduleAutofillRule[]) {
-    setRules(next);
+  useEffect(() => {
+    if (!view?.capabilities.writeEnabled || view.scheduleRules !== undefined || !legacyRules.length || attemptedMigration.current) return;
+    attemptedMigration.current = true;
+    void run({type:"set_schedule_rules", rules: legacyRules.map(rule => ({
+      ...rule, platformLabel: platforms.find(platform => platform.id === rule.platformId)?.label ?? rule.platformLabel,
+    }))});
+  }, [view, legacyRules, platforms, run]);
+
+  async function persist(next: ScheduleAutofillRule[]) {
+    const saved = await run({type:"set_schedule_rules", rules:next});
+    if (!saved) return false;
     writeAutofillToStorage({ version: 1, rules: next });
+    return true;
   }
 
   function startCreate() {
@@ -47,11 +61,10 @@ export function ScheduleAutofillPanel() {
     });
   }
 
-  function saveDraft() {
+  async function saveDraft() {
     if (!draft) return;
     const rest = rules.filter((r) => r.id !== draft.id);
-    persist([...rest, draft]);
-    setDraft(null);
+    if (await persist([...rest, {...draft, platformLabel:platforms.find(p => p.id === draft.platformId)?.label ?? draft.platformLabel}])) setDraft(null);
   }
 
   return (
@@ -66,14 +79,13 @@ export function ScheduleAutofillPanel() {
             Расписание
           </h2>
           <p className="max-w-xl text-xs text-[var(--text-muted)]">
-            Правила автозаполнения календаря публициста. Готовый контент
-            встаёт в слоты по правилам; ручной перенос в календаре важнее
-            правила.
+            По включённым правилам в плане выпуска появляются слоты до конца следующего месяца. Время московское. Вручную изменённые карточки сохраняются.
           </p>
         </div>
         <button
           type="button"
           data-testid="settings-autofill-add"
+          disabled={!view?.capabilities.writeEnabled || busy}
           onClick={startCreate}
           className="rounded-lg border border-[var(--border-glass)] bg-[color-mix(in_srgb,var(--accent-gold)_14%,transparent)] px-3 py-2 text-sm font-semibold text-[var(--accent-gold)]"
         >
@@ -81,6 +93,7 @@ export function ScheduleAutofillPanel() {
         </button>
       </div>
 
+      {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
       <ul className="flex flex-col gap-2">
         {rules.length === 0 ? (
           <li className="text-sm text-[var(--text-muted)]">Правил пока нет.</li>
@@ -98,7 +111,7 @@ export function ScheduleAutofillPanel() {
               >
                 <div>
                   <p className="text-sm font-semibold text-[var(--text-primary)]">
-                    {ctype} → {plat?.label ?? "площадка"} · {r.time}
+                    {ctype} → {plat?.label ?? r.platformLabel ?? r.platformId} · {r.time}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">
                     {AUTOFILL_FREQUENCY_LABELS[r.frequency]}
@@ -108,6 +121,7 @@ export function ScheduleAutofillPanel() {
                 <div className="flex gap-2">
                   <button
                     type="button"
+                    disabled={!view?.capabilities.writeEnabled || busy}
                     onClick={() => setDraft({ ...r })}
                     className="rounded-md border border-[var(--border-glass)] px-2.5 py-1.5 text-xs"
                   >
@@ -115,6 +129,7 @@ export function ScheduleAutofillPanel() {
                   </button>
                   <button
                     type="button"
+                    disabled={!view?.capabilities.writeEnabled || busy}
                     onClick={() => persist(rules.filter((x) => x.id !== r.id))}
                     className="rounded-md border border-[var(--border-glass)] px-2.5 py-1.5 text-xs text-[var(--accent-terracotta)]"
                   >
@@ -161,6 +176,8 @@ export function ScheduleAutofillPanel() {
               }
               className="rounded-lg border border-[var(--border-glass)] bg-[var(--bg-card)] px-3 py-2 text-sm"
             >
+              {draft.platformId && !platforms.some(p => p.id === draft.platformId) &&
+                <option value={draft.platformId}>{draft.platformLabel ?? draft.platformId}</option>}
               {platforms.length === 0 ? (
                 <option value="">Сначала добавьте площадку</option>
               ) : (
@@ -204,10 +221,15 @@ export function ScheduleAutofillPanel() {
               ))}
             </select>
           </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={draft.enabled} onChange={event => setDraft({...draft, enabled:event.target.checked})}/>
+            Правило включено
+          </label>
           <div className="flex gap-2">
             <button
               type="button"
               data-testid="settings-autofill-save"
+              disabled={busy || !draft.time || !draft.platformId}
               onClick={saveDraft}
               className="rounded-lg border border-[var(--border-glass)] bg-[color-mix(in_srgb,var(--accent-blue)_14%,transparent)] px-3 py-2 text-sm font-semibold text-[var(--accent-blue-bright)]"
             >

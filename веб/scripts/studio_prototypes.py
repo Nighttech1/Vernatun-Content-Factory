@@ -323,7 +323,13 @@ def ingest(db, suggestions, cutoff, now):
             previous = db.execute("SELECT payload,checked_at FROM reel_reference_intel WHERE ref=?", (ref_id,)).fetchone()
             if not previous or checked >= previous["checked_at"]:
                 if previous:
-                    snapshots = json.loads(previous["payload"]).get("metric_snapshots") or []
+                    previous_payload = json.loads(previous["payload"])
+                    old_adaptation = previous_payload.get("adaptation_title")
+                    if intel.get("armenian_context_excerpt") and isinstance(old_adaptation, str):
+                        # Repair the old automatic title only if the owner has not renamed the reference.
+                        db.execute("UPDATE reel_prototypes SET title=? WHERE id=? AND source='scout' AND title=?",
+                                   (title.strip()[:240], ref_id, old_adaptation[:150]))
+                    snapshots = previous_payload.get("metric_snapshots") or []
                     for snapshot in intel.get("metric_snapshots") or []:
                         if snapshot not in snapshots:
                             snapshots.append(snapshot)
@@ -379,9 +385,20 @@ def view(row, days, compact=False):
     intel = json.loads(row["intelligence"]) if row["intelligence"] else None
     if intel:
         intel["production_status"] = "На рассмотрении" if row["reviewed"] else "Найден"
-    return {"intelligence":({k:v for k,v in intel.items() if k in SUMMARY} if intel and compact else intel),"decision":row["decision"] or "active","id": row["id"], "url": row["url"], "title": row["title"], "tags": json.loads(row["tags"]),
+    title, caption = row["title"], row["caption"]
+    decision = row["decision"] or "active"
+    if row["source"] == "scout":
+        if not row["pinned"] and decision == "active" and not (intel and intel.get("armenian_context_excerpt")):
+            decision = "unverified"
+        if intel:
+            if title == (intel.get("adaptation_title") or "")[:150]:
+                title = "Рилс @" + (row["author"] or "").lstrip("@") if row["author"] else "Рилс"
+            caption = next((e["excerpt"] for e in intel.get("evidence", []) if isinstance(e, dict)
+                            and e.get("fact") == "original_joke_mechanism" and isinstance(e.get("excerpt"), str)
+                            and canonical(e.get("source_url")) == canonical(row["url"])), None)
+    return {"intelligence":({k:v for k,v in intel.items() if k in SUMMARY} if intel and compact else intel),"decision":decision,"id": row["id"], "url": row["url"], "title": title, "tags": json.loads(row["tags"]),
             "source": row["source"], "pinned": bool(row["pinned"]), "createdAt": row["created_at"],
-            "expiresAt": expires, "author": row["author"], "coverUrl":row["cover_url"], "caption":row["caption"], **stats}
+            "expiresAt": expires, "author": row["author"], "coverUrl":row["cover_url"], "caption":caption, **stats}
 
 
 def run(db, p, require, now=None, cancel_chat=None, job_status=None):

@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 import re
 import shutil
+import unicodedata
 
 from vendor.ffmpeg_skill.platforms import safe_margins_px
 
@@ -20,7 +21,7 @@ FAMILIES = {"mv-weekend": "MV-WEEKEND", "aa-logotyper": "AA Logotyper", "glanz":
 ARMENIAN = ROOT / "веб/public/fonts/noto-sans-armenian.woff2"
 ROLES = ("title", "heading", "body")
 ANIMATIONS = ("none", "fade", "slide", "pop", "slide-down", "slide-left", "slide-right",
-              "zoom-out", "bounce", "pulse", "rotate-left", "rotate-right", "stretch", "blur")
+              "zoom-out", "bounce", "pulse", "rotate-left", "rotate-right", "stretch", "blur", "typewriter")
 SIZES = {"title": 73, "heading": 57, "body": 46}
 
 
@@ -112,6 +113,25 @@ def cue_text(text, armenian, primary):
                    for index, run in enumerate(runs))
 
 
+def typed_text(text, primary, seconds):
+    # Libass lays out the whole cue from the start. Its karaoke tags reveal each
+    # syllable instantly, so centred and wrapped captions stay in place.
+    groups = []
+    for char in text.replace("\r", ""):
+        attached = (unicodedata.category(char).startswith("M") or char == "\u200d"
+                    or 0x1F3FB <= ord(char) <= 0x1F3FF)
+        if groups and (attached or groups[-1].endswith("\u200d")):
+            groups[-1] += char
+        else:
+            groups.append(char)
+    out = []
+    ticks = round(seconds * 100)
+    for i, group in enumerate(groups):
+        step = round((i + 1) * ticks / len(groups)) - round(i * ticks / len(groups))
+        out.append(r"{\2a&HFF&\4a&HFF&\ko" + str(step) + "}" + cue_text(group, FAMILIES["armenian"], primary))
+    return "".join(out)
+
+
 def overlay_filter(edit, tmp, width, height, duration):
     design = edit["design"]
     captions = edit.get("captions", [])
@@ -163,7 +183,13 @@ def overlay_filter(edit, tmp, width, height, duration):
         hook_style = design["hook"]
         animation = hook_style["animation"] if is_hook and hook_style["animation"] != "inherit" else design[role]["animation"]
         seconds = hook_style["duration"] if is_hook else min(.3, (end-start)/2)
-        text = cue_text(text, FAMILIES["armenian"], FAMILIES[design[role]["font"]])
+        primary = FAMILIES[design[role]["font"]]
+        if animation == "typewriter":
+            if not is_hook:
+                seconds = min(len(text) * .075, (end - start) * .75)
+            text = typed_text(text, primary, min(seconds, end - start))
+        else:
+            text = cue_text(text, FAMILIES["armenian"], primary)
         for t0, t1, tags in entrance_segments(animation, x, y_positions[role], width, height, start, end, seconds):
             lines.append(f"Dialogue: 0,{clock(t0)},{clock(t1)},{role},,0,0,0,,{{{tags}}}{text}")
     (tmp / "reel-text.ass").write_text("\n".join(lines) + "\n", encoding="utf-8")

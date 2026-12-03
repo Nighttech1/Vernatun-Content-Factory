@@ -49,6 +49,16 @@ export async function acceptLivePlanning({page,origin,cardId,title}) {
   await releases.getByRole("heading",{name:"План выпуска",exact:true}).waitFor();
   const calendar = page.getByTestId("schedule-calendar");
   await page.getByTestId("plan-add-release").click();
+  const close = page.getByRole("button", {name:"Закрыть выбор черновика и показать весь план"});
+  await close.click();
+  assert.equal(await releases.getByLabel("Период плана выпусков").inputValue(), "all");
+  assert.equal(await close.count(), 0);
+  const nav = page.getByRole("navigation", {name:"Разделы фабрики"});
+  if (await nav.isVisible()) {
+    const box = await nav.boundingBox();
+    assert(Math.abs(box.y + box.height - page.viewportSize().height) < 2, "Меню закреплено снизу");
+  }
+  await page.getByTestId("plan-add-release").click();
   const drafts = page.getByTestId("plan-unscheduled-draft");
   await drafts.selectOption(cardId);
   const days = calendar.getByTestId("schedule-day-cell");

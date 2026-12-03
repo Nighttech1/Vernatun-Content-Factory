@@ -38,3 +38,19 @@
 .check input:focus-visible { outline:2px solid #ffd4a6; outline-offset:3px }
 .timing { color:var(--release-accent); font-size:.78rem; font-weight:600 }
 .entry[data-release-timing="done-undated"] .timing { color:#d6dbe2 }
+
+.picker { position:relative; padding-right:3.4rem }
+.closePicker { position:absolute; right:.3rem; top:.15rem; display:grid; place-items:center; width:44px; height:44px; border-radius:.5rem; color:#ff969c; background:transparent }
+.closePicker:focus-visible { outline:2px solid currentColor }
+
+.planActions {display:flex;align-items:center;gap:.6rem;margin-left:auto}
+@media(max-width:767px) {
+  .planActions {
+    position:fixed;z-index:34;inset:auto 0 calc(49px + env(safe-area-inset-bottom));
+    justify-content:center;padding:4px 8px;background:var(--bg-elevated,#11151c);
+    border-top:1px solid var(--border-glass);
+  }
+  .planActions .addRelease {margin:0;min-width:44px;min-height:44px}
+  .planActions select {min-height:44px;flex:1}
+  :global(main):has(.planner .planActions) {padding-bottom:calc(118px + env(safe-area-inset-bottom)) !important}
+}

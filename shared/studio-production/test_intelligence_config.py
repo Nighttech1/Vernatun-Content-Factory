@@ -8,7 +8,7 @@ import unittest
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from intelligence_config import ConfigError, config_operation, load_defaults, load_settings, remember_worker_settings, versioned, REQUEST, validate
+from intelligence_config import ConfigError, config_operation, load_defaults, load_settings, remember_worker_settings, versioned, REQUEST, validate, TOPIC_SCOPE, OLD_SCOPE
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -61,6 +61,25 @@ class IntelligenceSettingsTests(unittest.TestCase):
         remember_worker_settings(self.root, previous)
         self.assertEqual(load_settings(self.root, REPO, previous["revision"]), previous)
         self.assertEqual(load_settings(self.root, REPO), self.default)
+
+    def test_existing_profiles_are_scoped_without_rewriting_history(self):
+        old = copy.deepcopy(self.default)
+        old.pop("topic_policy")
+        old["prompts"]["system"] = OLD_SCOPE
+        old["profiles"][0].update(prompt="Моя инструкция", queries=["solo actor POV", "армянский юмор"])
+        old = versioned(old)
+        cards = self.root/"cards"
+        cards.mkdir()
+        (cards/".reels-intelligence-settings.json").write_text(json.dumps(old))
+        remember_worker_settings(self.root,old)
+        updated = self.call("ReadSettings")
+        self.assertNotIn(OLD_SCOPE,updated["prompts"]["system"])
+        self.assertIn("Моя инструкция",updated["profiles"][0]["prompt"])
+        self.assertTrue(all(TOPIC_SCOPE in p["prompt"] for p in updated["profiles"]))
+        self.assertEqual(updated["profiles"][0]["queries"],["Armenian comedy solo actor POV", "армянский юмор"])
+        self.assertEqual(load_settings(self.root,REPO,old["revision"]),old)
+        self.call("SaveSettings",expectedRevision=updated["revision"],settings={"target_count":8})
+        self.assertEqual(self.call("ReadSettings")["profiles"],updated["profiles"])
 
     def test_disabled_scraper_and_invalid_filters(self):
         for patch in ({"sources":["apify"]},{"sources":["open_web","https://scraperapi.com"]},

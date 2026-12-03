@@ -20,6 +20,7 @@ def candidate(code="Abc123", *, views=120000, age=86400, measured=True):
     pub=iso(TS-age)
     measurement=iso(TS-60)
     facts={"published_at":"Published "+pub,"original_joke_mechanism":"Each goodbye sets off another question.",
+           "armenian_context":"Saying goodbye to my Armenian family takes another hour.",
            "author":"Posted by clipmaker"}
     if measured:
         facts["measured_at"]="Measured "+measurement
@@ -80,6 +81,20 @@ class Evidence(unittest.TestCase):
                             ("original_url","https://localhost/test"),("duration_seconds",21)):
             with self.subTest(field=field),self.assertRaises(Rejected):
                 self.check({**candidate(),field:value})
+
+    def test_only_the_original_can_prove_the_topic_and_describe_the_video(self):
+        c = candidate()
+        result = normalize(c,self.settings,trace([c]),TS,[])
+        self.assertEqual(result["caption"],"Each goodbye sets off another question.")
+        self.assertNotEqual(result["title"],c["adaptation_title"])
+        proof = next(e for e in c["evidence"] if e["fact"]=="armenian_context")
+        for excerpt in ("Funny skit #Armenian @ArmenianComedy", "General family comedy"):
+            proof["excerpt"] = excerpt
+            with self.assertRaises(Rejected):
+                self.check(c)
+        proof.update(excerpt="My Armenian family",source_url="https://www.instagram.com/reel/Another/")
+        with self.assertRaises(Rejected):
+            self.check(c)
 
     def test_comparable_author_history(self):
         c=candidate(age=2*86400)

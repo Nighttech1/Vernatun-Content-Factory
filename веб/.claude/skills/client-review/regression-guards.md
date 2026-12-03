@@ -531,3 +531,5 @@
 - C-seed-designs-landscapes: presets 01/02/03 + active 01; Landscapes Ануш #1 — `memory/tickets/C-seed-designs-landscapes/guards.md`
 - C-dual-char-smoke: A `in_image` topic 17 ×6 · B `overlay_cutout` topic 13 ×6 · conductor — `memory/tickets/C-dual-char-smoke/guards.md` + wave `memory/waves/2026-10-18-layout-copy-dual-char/guards.md`
 - KEEP S57 layered HTML / Variant A / no remake / shell_freeze
+
+- [C-dec03-studio-and-plan](../../../memory/tickets/C-dec03-studio-and-plan/guards.md) — оригинал Reels, диктовка, печать, месячные слоты и факты, доставка статьи.

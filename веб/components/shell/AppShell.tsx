@@ -17,7 +17,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isStudio = pathname === "/studio" || pathname.startsWith("/studio/");
   const workspaceSection = isStudio ? "/studio" : pathname === "/settings" ? "/settings" : null;
-  const useMobileNav = workspaceSection || pathname === "/marketing" || pathname === "/growth" || pathname === "/plan";
+  const currentSection = workspaceSection || (pathname === "/growth" || pathname === "/plan" ? pathname : null);
+  const useMobileNav = currentSection || pathname === "/marketing";
 
   return (
     <div
@@ -35,6 +36,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onWidthCommit={commitWidth}
       />
       <NavPendingOverlay />
+      {currentSection && <WorkspaceMobileNav current={currentSection} />}
       <div className={useMobileNav ? growthStyles.marketingContent : undefined} style={{ paddingLeft: widthPx }}>
         <motion.main
           className="min-h-screen px-6 py-8 md:px-8"
@@ -42,7 +44,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           animate={{ opacity: 1, y: 0 }}
           transition={reduceMotion ? { duration: 0 } : SPRING}
         >
-          {workspaceSection && <WorkspaceMobileNav current={workspaceSection} />}
+
           {children}
         </motion.main>
       </div>

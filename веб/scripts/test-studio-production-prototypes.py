@@ -259,6 +259,20 @@ class Prototypes(unittest.TestCase):
         self.api("Delete",2,id=ref["id"])
         self.assertEqual([r["id"] for r in self.api("List",2,suggestions=[later])["items"]],[manual["id"]])
 
+    def test_old_recommendations_keep_their_records_without_presenting_adaptations_as_originals(self):
+        date = prototypes.iso(self.day)
+        url = "https://www.instagram.com/reel/Legacy1/"
+        intel=dict(original_url=url, platform="instagram", platform_video_id="Legacy1", source_urls=[url], author="fixture",
+                   evidence=[{"fact":"original_joke_mechanism","source_url":url,"excerpt":"Each goodbye leads to another question."}],
+                   last_checked_at=date, virality_status="confirmed_popular", video_analysis_method="transcript",
+                   adaptation_title="Идея клуба",adaptation_description="Сцена в клубе")
+        entry=dict(url=url,title="Идея клуба",caption="Сцена в клубе",tags=[],metricSource="live_web",discoveredAt=date,intelligence=intel)
+        ref, = self.api("List",suggestions=[entry])["items"]
+        self.assertEqual((ref["decision"],ref["title"],ref["caption"]),("unverified","Рилс @fixture","Each goodbye leads to another question."))
+        self.api("Update",id=ref["id"],title="Моё название",pinned=True)
+        saved, = self.api("List")["items"]
+        self.assertEqual((saved["title"],saved["decision"]),("Моё название","active"))
+
     def test_scout_refresh_preserves_owned_fields(self):
         entry = self.api("List", suggestions=[self.scout()])["items"][0]
         self.api("Update", id=entry["id"], tags=["Субтитры"], title="Наше название")

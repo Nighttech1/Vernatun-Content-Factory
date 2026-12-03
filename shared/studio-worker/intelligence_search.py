@@ -56,7 +56,12 @@ def search(work, guard, ts, settings, tags, excluded):
 Лимит поисковых запросов {settings["max_queries"]}, включая каждую отдельную строку в пакетном запросе.
 Отдай до {min(50, settings["target_count"]+8)} конкретных кандидатов. Старые ID для исключения из новых: {json.dumps(excluded[:120])}.
 При повторной встрече известного оригинала можно вернуть свежий доказанный замер.
-Поля evidence.fact: published_at, original_url, original_joke_mechanism, author и другие подтверждённые факты.
+Во всех поисковых профилях отбирай только юмор об Армении, армянах, армянском языке, быте или диаспоре в самом оригинале.
+Армянская фамилия автора, теги, геометка и возможность местной адаптации сами по себе не подходят.
+Для evidence.fact=armenian_context и original_joke_mechanism приложи цитаты о содержании из подписи или транскрипта
+по прямому адресу этого оригинала. В armenian_context нужна конкретная тематическая реплика или описание шутки.
+Общий каталог с несколькими роликами не подтверждает сюжет. original_title указывай только дословно из оригинала.
+Поля evidence.fact: published_at, original_url, original_title, original_joke_mechanism, armenian_context, author.
 Указывай дословные короткие выдержки исходного текста в evidence и metric_snapshots для каждого числа со словом о метрике.
 Опирайся только на прочитанный текст. analysis_method=transcript, third_party_description либо metadata_only.
 Нельзя утверждать, что просмотрено видео. Если время замера явно не указано источником, measured_at=null даже сегодня.

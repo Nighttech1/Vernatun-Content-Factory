@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { nextWeekKey, moscowWeekKey } from "@/lib/growth-center/workspace-model";
-import { CalendarDays, ChevronRight, Plus } from "lucide-react";
+import { CalendarDays, ChevronRight, Plus, X } from "lucide-react";
 import { ScheduleCalendar, moscowCalendarDate, timeFromIso, toDayKey, type CalendarRelease } from "./ScheduleCalendar";
 import { apiDeleteScheduleSlotByPostId, apiUpsertScheduleSlot } from "@/lib/studio/sprint8-client";
 import { hydrateScheduleFromApi, readScheduleFromStorage, type ScheduleSlotV1 } from "@/lib/schedule/storage";
@@ -50,6 +50,17 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign, produ
   const inFlight = useRef(false);
   const [error, setError] = useState("");
   const [pickingDraft, setPickingDraft] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
+  const agenda = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (pickingDraft && window.matchMedia("(max-width:767px)").matches) picker.current?.scrollIntoView({block:"center"});
+  }, [pickingDraft]);
+  function closeDraftPicker() {
+    setPickingDraft(false); setDraftId(""); setDay(null); setRange("all");
+    addButton.current?.focus({preventScroll:true});
+    if (window.matchMedia("(max-width:767px)").matches) agenda.current?.scrollIntoView({block:"start"});
+  }
   const calendarArea = useRef<HTMLDivElement>(null);
   const catalog = useStudioCatalog(productionModules);
 
@@ -160,7 +171,7 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign, produ
     if (!dropped && pickingDraft && draftId && canWrite && onAssign && !inFlight.current) {
       inFlight.current = true;
       void onAssign(draftId, toDayKey(next)).then(saved => {
-        if (saved) { setPickingDraft(false); setDraftId(""); }
+        if (saved) closeDraftPicker();
       }).finally(() => { inFlight.current = false; });
     }
     const moved = dropped && slots.find(slot => slot.postId === dropped.postId);
@@ -182,15 +193,16 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign, produ
           onSlotRemove={id => { const slot = slots.find(item => item.postId === id); if (slot) void saveSlot(slot, true); }} />
         {error && <p role="alert">{error}</p>}
       </div>
-      <section className={styles.agenda} data-testid="release-list" aria-label="План выпуска">
-        <header><h2>План выпуска</h2>
-          <button type="button" className={styles.addRelease} data-testid="plan-add-release" aria-label="Добавить выпуск" aria-expanded={pickingDraft} onClick={() => { setPickingDraft(!pickingDraft); setDraftId(""); }} disabled={!canWrite || busy}><Plus size={18} /></button>
+      <section ref={agenda} className={styles.agenda} data-testid="release-list" aria-label="План выпуска">
+        <header><h2>План выпуска</h2><div className={styles.planActions}>
+          <button type="button" className={styles.addRelease} ref={addButton} data-testid="plan-add-release" aria-label="Добавить выпуск" aria-expanded={pickingDraft} onClick={() => { if (pickingDraft) closeDraftPicker(); else setPickingDraft(true); }} disabled={!canWrite || busy}><Plus size={18} /></button>
           <select aria-label="Период плана выпусков" value={range} onChange={event => setRange(event.target.value as typeof range)}>
           <option value="month">За месяц</option><option value="week">Текущая неделя</option>
           <option value="upcoming">С этой недели</option><option value="all">Весь план</option>
           {day && <option value="day">{prettyDate.format(day)}</option>}
-        </select></header>
-        {pickingDraft && <div className={styles.picker}>
+        </select></div></header>
+        {pickingDraft && <div ref={picker} className={styles.picker} onKeyDown={event => { if (event.key === "Escape") closeDraftPicker(); }}>
+          <button type="button" className={styles.closePicker} aria-label="Закрыть выбор черновика и показать весь план" onClick={closeDraftPicker}><X size={20}/></button>
           {undated.length ? <label>Черновик без даты<select data-testid="plan-unscheduled-draft" value={draftId} onChange={event => {
             setDraftId(event.target.value);
             if (event.target.value && window.matchMedia("(max-width:850px)").matches) {

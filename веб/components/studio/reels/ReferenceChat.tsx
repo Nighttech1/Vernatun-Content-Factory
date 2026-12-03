@@ -41,6 +41,7 @@ function Conversation({ cardId, csrfToken, onReplyReady, sourceContext, pendingS
   const [readingOlder,setReadingOlder] = useState(false);
   const expanded = useRef(false);
   const [draft, setDraft] = useState("");
+  const [partial, setPartial] = useState("");
   const [dictating,setDictating] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -157,14 +158,14 @@ function Conversation({ cardId, csrfToken, onReplyReady, sourceContext, pendingS
     </ol>
     <form onSubmit={e => { e.preventDefault(); void send(draft); }}>
       <label className={styles.srLabel} htmlFor={"ref-message-" + cardId}>Сообщение</label>
-      <textarea id={"ref-message-" + cardId} rows={2} value={draft} maxLength={4000}
+      <textarea id={"ref-message-" + cardId} rows={2} value={[draft, partial].filter(Boolean).join(" ")} readOnly={dictating} maxLength={4000}
         onChange={e => setDraft(e.target.value)} placeholder="Где укоротить паузу или добавить титр?" />
       {draft.length > 4000 && <small role="status">Сократите сообщение до 4000 знаков перед отправкой.</small>}
       {pendingSource && <small role="status">Чтобы ИИ получил этот файл, нажмите «Загрузить оригинал».</small>}
       <div className={styles.actions}>
         {suggestAnalysis && !turns.length && <button type="button" disabled={disabled} onClick={() => void send(initialPrompt)}>Разобрать рилс</button>}
         <ReelDictation cardId={cardId} csrf={csrfToken} disabled={loading || sending || !csrfToken} onBusy={setDictating}
-          onTranscript={text => setDraft(old => old ? old.trimEnd() + " " + text : text)}/>
+          onPartial={setPartial} onTranscript={text => {setPartial(""); setDraft(old => old ? old.trimEnd() + " " + text : text);}}/>
         <button type="submit" disabled={disabled || !draft.trim() || draft.length > 4000}>Отправить</button>
       </div>
     </form>

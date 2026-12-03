@@ -21,3 +21,23 @@
   }
   .shell h1 { overflow-wrap: anywhere; line-height: 1.12; }
 }
+
+@media (max-width:767px) {
+  .shell :global([data-testid="settings-quick-nav-mobile"]),
+  .shell :global([data-testid="module-top-nav"]):not(:empty),
+  .shell form:has(> :global([data-testid="workspace-create-btn"])) {
+    position:fixed;
+    z-index:34;
+    inset:auto 0 calc(49px + env(safe-area-inset-bottom));
+    width:100%;
+    margin:0;
+    padding:4px 8px;
+    background:var(--bg-elevated,#11151c);
+    border-top:1px solid var(--border-glass);
+  }
+  .shell :global([data-testid="settings-quick-nav-mobile"] button) {min-height:44px;}
+  .shell form:has(> :global([data-testid="workspace-create-btn"])) button {width:100%;}
+  .shell:has(:global([data-testid="settings-quick-nav-mobile"]), :global([data-testid="module-top-nav"]):not(:empty), form > :global([data-testid="workspace-create-btn"])) > div > main {
+    padding-bottom:calc(118px + env(safe-area-inset-bottom)) !important;
+  }
+}

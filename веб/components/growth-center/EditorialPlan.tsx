@@ -27,7 +27,7 @@ export function EditorialPlan({ cards, plans, editorial, onOpen, canWrite, onAss
     const unit = units.get(card.id);
     return {
       moduleId: releaseModuleId(card), id: card.id, title: card.title, date: plans[card.id]?.plannedDate ?? null,
-      manualDate: card.plannedDate !== undefined, editable: !card.publication, time: unit?.time, format: releaseFormatLabel(card), status: card.publication ? "Опубликовано" : COLUMN_LABELS[card.column],
+      manualDate: card.plannedDate !== undefined, editable: !card.publication, time: card.scheduleSlot?.time ?? unit?.time, format: releaseFormatLabel(card), status: card.publication ? "Опубликовано" : COLUMN_LABELS[card.column],
       tags: [...new Set([...(card.studioDraft?.tags ?? []), ...card.channels, ...(unit?.subtype ? [unit.subtype] : []), ...card.stageIds.map(id => funnelLabels[id])])],
       open: () => onOpen(card.id),
     };

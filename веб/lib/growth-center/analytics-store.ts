@@ -2,8 +2,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { z } from "zod";
-import { isAnalyticsMonth, type AnalyticsSource, type GrowthAnalytics } from "./analytics-model";
-import { moscowWeekKey } from "./workspace-model";
+import { currentAnalyticsMonth, isAnalyticsMonth, type AnalyticsSource, type GrowthAnalytics } from "./analytics-model";
+import { countsSchema, moscowWeekKey } from "./workspace-model";
 
 export class AnalyticsError extends Error {
   constructor(public code: string, public status = 400) { super(code); }
@@ -63,7 +63,7 @@ function storage<T>(operation: object, directory?: string): Promise<T> {
       if (error) { reject(new AnalyticsError("analytics_unavailable", 503)); return; }
       try {
         const data = JSON.parse(stdout);
-        if (data.error === "idempotency_conflict") reject(new AnalyticsError(data.error, 409));
+        if (data.error === "idempotency_conflict" || data.error === "monthly_revision_conflict") reject(new AnalyticsError(data.error, 409));
         else resolve(data);
       } catch { reject(new AnalyticsError("analytics_unavailable", 503)); }
     });
@@ -104,6 +104,25 @@ export async function recordAnalyticsEvents(source: AnalyticsSource, events: rea
     { op: "write", source, received: now.toISOString(), events: records }, directory
   );
   if (!directory && result.accepted) recentReports.clear();
+  return result;
+}
+
+const monthlyFact = z.object({
+  month: z.string().refine(isAnalyticsMonth),
+  counts: countsSchema.refine(counts => Object.values(counts).every(value => value !== null)),
+  expectedRevision: z.number().int().nonnegative().safe(),
+}).strict();
+
+/** Club-wide reported totals, stored independently of attributable events. */
+export async function saveMonthlyFact(input: unknown, directory?: string, now = new Date()) {
+  const parsed = monthlyFact.safeParse(input);
+  if (!parsed.success || parsed.data.month > currentAnalyticsMonth(now)) {
+    throw new AnalyticsError("invalid_monthly_fact", 422);
+  }
+  const result = await storage<{ revision: number; recordedAt: string }>(
+    { op: "monthlyFact", ...parsed.data, received: now.toISOString() }, directory,
+  );
+  if (!directory) recentReports.clear();
   return result;
 }
 

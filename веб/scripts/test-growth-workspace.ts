@@ -23,6 +23,43 @@ async function main() {
   const mutate = async (command: Omit<WorkspaceCommand, "expectedRevision" | "requestId">, requestId = `request-${count}-${Date.now()}`) => store.mutate({ ...command, expectedRevision: (await store.read()).revision, requestId } as WorkspaceCommand);
   try {
     await test("seed preserves 24 production IDs and all counts unknown", async () => { const state = await store.read(); assert.equal(state.cards.length, 24); assert.equal(new Set(state.cards.map(card => card.id)).size, 24); assert.deepEqual(workspaceView(state, caps, now).counts, emptyCounts()); assert(state.cards.every(card => card.script === null && card.origin.evidence === "unverified" && card.publication === null)); });
+    await test("monthly schedule follows Moscow rules across restarts and preserves manual releases", async () => {
+      let instant = new Date("2026-12-31T20:59:00Z");
+      const options = {directory:path.join(root, "rule-schedule"), now:() => instant};
+      const a = createWorkspaceStore(options), b = createWorkspaceStore(options);
+      const rules = [{id:"weekly", contentTypeId:"custom-reels", platformId:"ig-main",
+        platformLabel:"Instagram", time:"19:30", frequency:"every_friday" as const, enabled:true}];
+      const first = await a.mutate({type:"set_schedule_rules", rules, requestId:"rules",
+        expectedRevision:(await a.read()).revision});
+      const jan = first.state.cards.filter(c => c.scheduleSlot);
+      assert.equal(jan.length, 5);
+      assert.equal(jan[0].scheduleSlot?.date,"2027-01-01");
+      assert.equal((await b.read()).revision,first.state.revision);
+      await b.mutate({type:"update_card",cardId:jan[0].id,patch:{title:"Свой рилс", plannedDate:"2027-01-09"},
+        expectedRevision:first.state.revision,requestId:"reschedule"});
+      instant = new Date("2026-12-31T21:01:00Z");
+      await b.refreshRuleSchedule();
+      const persisted = JSON.parse(await fs.readFile(path.join(options.directory,"state.json"), "utf8"));
+      assert(persisted.cards.some((card: {scheduleSlot?: {date:string}}) => card.scheduleSlot?.date === "2027-02-05"));
+      const rolled = await b.read();
+      assert.equal(rolled.cards.filter(c=>c.scheduleSlot).length,9);
+      assert.equal((await a.read()).revision,rolled.revision);
+      const adjusted = await a.mutate({type:"set_schedule_rules", rules:[], requestId:"clear-rules", expectedRevision:rolled.revision});
+      const visible = workspaceView(await b.read(),caps).activeCardIds.filter(id => id.startsWith("rule-slot-"));
+      assert.deepEqual(visible,[jan[0].id]);
+      assert.equal(adjusted.state.cards.find(c=>c.id===jan[0].id)?.title,"Свой рилс");
+      assert.equal(adjusted.state.cards.find(c=>c.id===jan[0].id)?.plannedDate,"2027-01-09");
+    });
+    await test("existing scheduled Reels fill the rule slot before generating an extra card", async () => {
+      const now = () => new Date("2027-01-01T07:00:00Z");
+      const drafts = [{id:"club-reel",title:"Рилс клуба",moduleId:"custom-reels",format:"Рилс",slotDate:"2027-01-01"}];
+      const store = createWorkspaceStore({directory:path.join(root,"booked-rule"),now,
+        studioDrafts:async()=>({drafts,incomplete:false})});
+      const result = await store.mutate({type:"set_schedule_rules",expectedRevision:(await store.read()).revision,requestId:"booked",
+        rules:[{id:"release",contentTypeId:"custom-reels",platformId:"ig-main",time:"19:00",frequency:"every_friday",enabled:true}]});
+      assert(!result.state.cards.some(card=>card.scheduleSlot?.date==="2027-01-01"));
+      assert(result.state.cards.some(card=>card.scheduleSlot?.date==="2027-01-08"));
+    });
     await test("release deadlines use the scheduled Moscow minute or the end of its local day", () => {
       const timed = releaseDeadline("2026-12-03","10:00");
       const midnight = Date.parse("2026-12-03T21:00:00Z");

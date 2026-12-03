@@ -29,6 +29,10 @@ def initialize(db):
         grain TEXT, bucket TEXT, published_day TEXT,
         PRIMARY KEY(source,event_id,name)
     )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS monthly_funnel_facts (
+        month TEXT PRIMARY KEY, counts_json TEXT NOT NULL, revision INTEGER NOT NULL,
+        recorded_at TEXT NOT NULL
+    )""")
     db.execute("CREATE TABLE IF NOT EXISTS observed_formats (card TEXT PRIMARY KEY, format TEXT NOT NULL)")
     db.execute("CREATE INDEX IF NOT EXISTS media_history ON media_observations(card,source,name,at) WHERE grain IS NULL")
     db.execute("CREATE INDEX IF NOT EXISTS media_period ON media_observations(grain,bucket)")
@@ -72,6 +76,22 @@ def ingest(db, request):
         if digest != params[2]:
             raise ValueError("idempotency_conflict")
     return {"accepted": inserted, "replayed": len(request["events"]) - inserted}
+
+
+def save_monthly_fact(db, request):
+    month = request["month"]
+    counts = json.dumps(request["counts"], sort_keys=True, separators=(",", ":"))
+    row = db.execute("SELECT counts_json,revision,recorded_at FROM monthly_funnel_facts WHERE month=?", (month,)).fetchone()
+    revision = row[1] if row else 0
+    if row and row[0] == counts:
+        return {"revision": revision, "recordedAt": row[2]}
+    if revision != request["expectedRevision"]:
+        raise ValueError("monthly_revision_conflict")
+    db.execute("""INSERT INTO monthly_funnel_facts VALUES(?,?,?,?)
+        ON CONFLICT(month) DO UPDATE SET counts_json=excluded.counts_json,
+          revision=excluded.revision, recorded_at=excluded.recorded_at""",
+        (month, counts, revision + 1, request["received"]))
+    return {"revision": revision + 1, "recordedAt": request["received"]}
 
 
 def empty_counts():
@@ -275,6 +295,13 @@ def report(db, month, module, formats, aliases):
         return scoped_periods(db, grain, keys, module)
 
     months = measured_periods("month", months_ending_at(month))
+    if module == "all":
+        by_month = {bucket["key"]: bucket for bucket in months}
+        for key, counts_json, revision, recorded_at in db.execute(
+                "SELECT month,counts_json,revision,recorded_at FROM monthly_funnel_facts WHERE month BETWEEN ? AND ?",
+                (months[0]["key"], month)):
+            by_month[key]["counts"] = json.loads(counts_json)
+            by_month[key]["reportedFact"] = {"revision": revision, "recordedAt": recorded_at}
     weeks = measured_periods("week", list(weeks_intersecting(month)))
     days = measured_periods("day", days_in_month(month))
     media_periods(db, "day", days, module)
@@ -295,9 +322,13 @@ def report(db, month, module, formats, aliases):
     sources = dict.fromkeys(SOURCES)
     for source, received in db.execute("SELECT source,MAX(received) FROM events GROUP BY source"):
         sources[source] = received
-    return {"module": module, "metrics": months[-1]["metrics"], "impactMetrics": impact_metrics, "comparison": comparison, "month": month, "counts": months[-1]["counts"], "reach": months[-1]["reach"],
+    latest_updates = [value for value in sources.values() if value]
+    reported_fact = months[-1].get("reportedFact")
+    if reported_fact:
+        latest_updates.append(reported_fact["recordedAt"])
+    return {"reportedFact": reported_fact, "module": module, "metrics": months[-1]["metrics"], "impactMetrics": impact_metrics, "comparison": comparison, "month": month, "counts": months[-1]["counts"], "reach": months[-1]["reach"],
             "months": months, "weeks": weeks, "days": days, "impact": impact, "sources": sources,
-            "updatedAt": max((value for value in sources.values() if value), default=None)}
+            "updatedAt": max(latest_updates, default=None)}
 
 
 def week_old_reels(db, publications):
@@ -328,6 +359,9 @@ def main():
         if request["op"] == "write":
             db.execute("BEGIN IMMEDIATE")
             result = ingest(db, request)
+        elif request["op"] == "monthlyFact":
+            db.execute("BEGIN IMMEDIATE")
+            result = save_monthly_fact(db, request)
         elif request["op"] == "weekOldReels":
             db.execute("BEGIN")
             result = week_old_reels(db, request["publications"])
@@ -341,6 +375,6 @@ if __name__ == "__main__":
     try:
         print(json.dumps(main(), separators=(",", ":")))
     except ValueError as exc:
-        if str(exc) != "idempotency_conflict":
+        if str(exc) not in ("idempotency_conflict", "monthly_revision_conflict"):
             raise
         print(json.dumps({"error": str(exc)}))

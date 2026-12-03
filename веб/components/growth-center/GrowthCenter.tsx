@@ -9,7 +9,6 @@ import { ClubReviews } from "./ClubReviews";
 import { isAnalyticsMonth } from "@/lib/growth-center/analytics-model";
 import type { WorkspaceStageId } from "@/lib/growth-center/workspace-model";
 import { useGrowthWorkspace } from "./useGrowthWorkspace";
-import { WorkspaceMobileNav } from "./WorkspaceMobileNav";
 import { motion, useReducedMotion } from "framer-motion";
 import { MonthSelector } from "./MonthSelector";
 import { GrowthDynamics } from "./GrowthDynamics";
@@ -57,7 +56,6 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
   }
   const reduce = useReducedMotion();
   return <div className={styles.workspace} data-testid="growth-center">
-    <WorkspaceMobileNav current="/growth" />
     <header className={analyticsStyles.growthHeading}>
       <h1>Ситуационный центр</h1>
       <MonthSelector month={month} onChange={period => choose(moduleId,period)} />
@@ -72,7 +70,7 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
     <section className={`${styles.funnel} ${stages.length === 5 ? analyticsStyles.funnelFive : ""}`} aria-label="Этапы пути участника" data-testid="growth-center-funnel">
       {stages.map(({id, title, definition, series}) => (
         <motion.button type="button" key={id} className={styles.stage} data-testid={`growth-stage-${id}`}
-          aria-pressed={selectedStage === id} title={definition}
+          aria-pressed={selectedStage === id} title={analytics.data?.reportedFact ? "Месячный итог по учёту клуба" : definition}
           whileHover={reduce ? undefined : { y: -2 }} whileTap={reduce ? undefined : { scale: 0.98 }}
           transition={{ duration: 0.14 }} onClick={() => setSelectedStage(id)}>
           <span className={analyticsStyles.stageSwatch} style={{ background: stageColors[id] }} aria-hidden />
@@ -86,7 +84,7 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
               </strong>
             </span>;
           })}
-          {series.length === 1 && <small>{id === "awareness" && moduleId === "all" ? "Суммарный охват" :
+          {series.length === 1 && <small>{analytics.data?.reportedFact ? "По учёту клуба" : id === "awareness" && moduleId === "all" ? "Суммарный охват" :
             moduleId !== "all" && (id === "desire" || id === "awareness") ? "За месяц" : "Человек за месяц"}</small>}
         </motion.button>
       ))}

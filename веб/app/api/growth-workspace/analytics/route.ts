@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
-import { analyticsReport, AnalyticsError } from "@/lib/growth-center/analytics-store";
+import { analyticsReport, AnalyticsError, saveMonthlyFact } from "@/lib/growth-center/analytics-store";
 import { currentAnalyticsMonth } from "@/lib/growth-center/analytics-model";
 
+import { readWorkspaceJson, requireWorkspaceMutation } from "@/lib/growth-center/workspace-auth";
+import { WorkspaceError } from "@/lib/growth-center/workspace-store";
 import { analyticsFormats } from "@/lib/growth-center/analytics-formats";
 
 export const dynamic = "force-dynamic";
@@ -20,5 +22,17 @@ export async function GET(request: Request) {
   } catch (error) {
     const { code, status } = error instanceof AnalyticsError ? error : new AnalyticsError("analytics_unavailable", 503);
     return NextResponse.json({ error: code }, { status, headers });
+  }
+}
+
+export async function PUT(request: Request) {
+  try {
+    await requireWorkspaceMutation(request);
+    const result = await saveMonthlyFact(await readWorkspaceJson(request));
+    return NextResponse.json(result, { headers });
+  } catch (error) {
+    const failure = error instanceof AnalyticsError || error instanceof WorkspaceError
+      ? error : new AnalyticsError("analytics_unavailable", 503);
+    return NextResponse.json({ error: failure.code }, { status: failure.status, headers });
   }
 }

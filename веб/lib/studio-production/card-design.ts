@@ -1,7 +1,7 @@
 export const designFonts = ["mv-weekend", "aa-logotyper", "glanz", "noto-serif"] as const;
 export const designAnimations = [
   "none", "fade", "slide", "pop", "slide-down", "slide-left", "slide-right",
-  "zoom-out", "bounce", "pulse", "rotate-left", "rotate-right", "stretch", "blur",
+  "zoom-out", "bounce", "pulse", "rotate-left", "rotate-right", "stretch", "blur", "typewriter",
 ] as const;
 export const designRoles = ["title", "heading", "body"] as const;
 export type DesignRole = typeof designRoles[number];

@@ -34,13 +34,14 @@ def validate(article):
     require(set(article) == {'schema_version', 'content', 'release'}, 'Unknown envelope fields')
     require(article['schema_version'] == 1, 'Unknown schema')
     c, r = article['content'], article['release']
-    require(set(c) == {'id', 'job_id', 'revision', 'slug', 'title', 'description', 'author', 'category', 'publish_at', 'updated_at', 'blocks', 'sources', 'telegram', 'cta'}, 'Content fields mismatch')
+    require(set(c) - {'dzen'} == {'id', 'job_id', 'revision', 'slug', 'title', 'description', 'author', 'category', 'publish_at', 'updated_at', 'blocks', 'sources', 'telegram', 'cta'}, 'Content fields mismatch')
     require(re.fullmatch(r'V-\d{6}-[A-Z]+-\d+', c['id']) is not None, 'Invalid id')
     require(c['id'] == c['job_id'], 'Job id mismatch')
     require(type(c['revision']) is int and c['revision'] > 0, 'Invalid revision')
     require(re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', c['slug']) is not None, 'Invalid slug')
     for key in ['title', 'description', 'author', 'category']:
         require(isinstance(c[key], str) and bool(c[key].strip()), 'Missing '+key)
+    require('dzen' not in c or type(c['dzen']) is bool, 'Invalid Dzen opt-in')
     timestamp(c['publish_at'])
     timestamp(c['updated_at'])
     require(isinstance(c['blocks'], list) and bool(c['blocks']), 'Empty article')

@@ -7,7 +7,6 @@ import { WORKSPACE_STAGE_IDS, getStageCards, type BoardColumn, type WorkspaceSta
 import { EditorialPlan } from "./EditorialPlan";
 import { WorkspaceBoard } from "./WorkspaceBoard";
 import { WorkspaceCardDialog } from "./WorkspaceCardDialog";
-import { WorkspaceMobileNav } from "./WorkspaceMobileNav";
 import { funnelLabels } from "./funnel-display";
 import { useGrowthWorkspace } from "./useGrowthWorkspace";
 import styles from "./workspace.module.css";
@@ -32,8 +31,8 @@ export function ContentPlan({ content, initialStage, productionModules }: { cont
     ...Object.fromEntries(units.map(unit => [unit.id, { product: unit.product, plannedDate: unit.date, shootingDate: unit.shooting_date }])),
   };
   for (const card of view?.cards ?? []) {
-    if (card.plannedDate !== undefined || card.studioDraft?.slotDate) {
-      planById[card.id] = {...planById[card.id], product:planById[card.id]?.product ?? "", plannedDate: card.plannedDate !== undefined ? card.plannedDate : card.studioDraft?.slotDate ?? null};
+    if (card.plannedDate !== undefined || card.studioDraft?.slotDate || card.scheduleSlot) {
+      planById[card.id] = {...planById[card.id], product:planById[card.id]?.product ?? "", plannedDate: card.plannedDate !== undefined ? card.plannedDate : card.studioDraft?.slotDate ?? card.scheduleSlot?.date ?? null};
     }
   }
   async function assignDate(cardId: string, plannedDate: string) {
@@ -55,7 +54,6 @@ export function ContentPlan({ content, initialStage, productionModules }: { cont
   }
 
   return <div className={styles.workspace} data-testid="content-plan">
-    <WorkspaceMobileNav current="/plan" />
     <header className={styles.header}><h1>Контент-план</h1></header>
     {error && <div className={styles.error} role="alert">{error} {!view && <button className={styles.textButton}
       onClick={() => { void workspace.refresh().then(workspace.clearError).catch(() => {}); }}>Повторить загрузку</button>}</div>}

@@ -3,9 +3,11 @@ import type { Counts } from "./workspace-model";
 export type AnalyticsSource = "site" | "instagram" | "bot" | "telegram" | "youtube";
 export type ReachBreakdown = { site: number | null; instagram: number | null };
 export type MediaFunnelMetrics = Record<"views" | "likes" | "shares" | "saves" | "comments" | "averageWatchSeconds", number | null>;
-export type AnalyticsPeriod = { key: string; metrics?: MediaFunnelMetrics; counts: Counts; reach: ReachBreakdown };
+type ReportedMonth = { revision: number; recordedAt: string };
+export type AnalyticsPeriod = { key: string; reportedFact?: ReportedMonth; metrics?: MediaFunnelMetrics; counts: Counts; reach: ReachBreakdown };
 
 export type GrowthAnalytics = {
+  reportedFact?: ReportedMonth | null;
   module?: string;
   metrics?: MediaFunnelMetrics;
   impactMetrics?: Record<string, MediaFunnelMetrics>;

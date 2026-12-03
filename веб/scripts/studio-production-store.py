@@ -1046,7 +1046,8 @@ def dictation(db, c, p):
     target = row_by_id(db,"jobs",card,jid)
     require(target["type"] == "reel_dictation","not_found",404)
     current = status(target)
-    return {"id":jid,"status":current["status"], "text":review_data(current).get("text"),"error":current.get("message")}
+    return {"id":jid,"status":current["status"], "text":review_data(current).get("text"),
+            "error":current.get("message"), "errorCode":current.get("errorCode")}
 
 
 def generated_shoot_plan(db, card_id):

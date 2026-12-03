@@ -28,6 +28,8 @@ import {
   DEFAULT_REELS_PAGE_SIZE,
   readReelsPageSizeFromStorage,
 } from "@/lib/settings/reels-display";
+import { ArticleChannels } from "./ArticleChannels";
+import type { SitePublications } from "@/lib/articles/site-publications";
 import { GlowButton } from "@/components/ui/glow-button";
 import { ClubReels } from "./reels/ClubReels";
 import gallery from "./reels/gallery.module.css";
@@ -86,6 +88,7 @@ export type StudioModuleWorkspaceProps = {
   format?: Format;
   fallback?: StudioModule;
   catalogUnavailable?: boolean;
+  articlePublications?: SitePublications;
   moduleId: string;
 };
 
@@ -115,7 +118,7 @@ function CreateReelButton({moduleId}: {moduleId: string}) {
   </form>;
 }
 
-export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnavailable }: StudioModuleWorkspaceProps) {
+export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnavailable, articlePublications }: StudioModuleWorkspaceProps) {
   const reduceMotion = useReducedMotion();
   const router = useRouter();
   const [ownerCsrf, setOwnerCsrf] = useState<string | null>();
@@ -180,7 +183,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
 
   const existingModule = findStudioModule(moduleId, customModules);
   const mod = existingModule || fallback;
-  const productionOnly = isShorts || (!!format && !existingModule && !isMeshPipelineId(format.id));
+  const productionOnly = moduleId === "site-articles" || isShorts || (!!format && !existingModule && !isMeshPipelineId(format.id));
 
   useEffect(() => {
     if (mod) setSelectedModuleId(moduleId);
@@ -522,6 +525,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
         </header>
 
         {catalogUnavailable && <p role="status">Производственная карточка недоступна. Серверу нужен каталог форматов из STUDIO_REPO_ROOT.</p>}
+        {moduleId === "site-articles" && <ArticleChannels publications={articlePublications}/>}
         {!reelEditor && productionPanel}
         {isShorts && <ClubReels csrf={ownerCsrf} posts={[]} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={false} shorts/>}
 

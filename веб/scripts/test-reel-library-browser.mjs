@@ -59,7 +59,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     assert(await sync.isDisabled());
     const checked=new Date().toISOString(), url="https://www.youtube.com/shorts/QAVideoTest", title="QA · новый Shorts из разведки";
     const fresh={title,url,author:"fixture",tags:["Юмор"],discoveredAt:checked,metricSource:"live_web",
-      intelligence:{platform:"youtube", platform_video_id:"QAVideoTest",original_url:url,author:"fixture",last_checked_at:checked,
+      intelligence:{armenian_context_excerpt:"Шутка про армянское застолье",platform:"youtube", platform_video_id:"QAVideoTest",original_url:url,author:"fixture",last_checked_at:checked,
         virality_status:"confirmed_popular",video_analysis_method:"transcript",source_urls:[url],evidence:[{source_url:url,excerpt:"QA"}],
         metrics_source_url:url,views:234567,likes:null,metrics_measured_at:null,is_daily_favorite:true}};
     const result={...receipt,runId:receipt.requestId,status:"partial",reason:"Подтверждён один оригинал",deliveredCount:1,targetCount:5,lastAttemptAt:checked,lastSuccessAt:checked};
@@ -80,6 +80,9 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await searchPanel.getByRole("button",{name:"Закрыть поиск"}).click();
     const ink = await library.getByRole("button",{name:"Добавить рилс"}).locator("svg").evaluate(el => getComputedStyle(el).color);
     assert(ink.match(/\d+/g)?.slice(0,3).every(value => Number(value) < 50),"Плюс должен быть тёмным: " + ink);
+    assert.equal(await library.getByRole("button",{name:/QA · армянский рилс/}).count(),0);
+    await library.getByText("Параметры референсов",{exact:true}).click();
+    await library.getByLabel("Решение").selectOption("unverified");
     await library.getByRole("button",{name:/QA · армянский рилс/}).first().waitFor();
     if (publicDevelopment) {
       assert.equal(await page.getByTestId("production-secret").count(), 0);
@@ -103,6 +106,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await stats.getByText("0",{exact:true}).waitFor();
     assert.equal(await stats.getByText("Нет данных",{exact:true}).count(),2);
     await statsDialog.getByRole("button",{name:"Закрыть прототип"}).click();
+    await library.getByLabel("Решение").selectOption("active");
     const exclusions = path.join(storage,"cards",".prototype-exclusions.json");
     assert.deepEqual(JSON.parse(await readFile(exclusions, "utf8")).filter(code => code.startsWith("QASchedule")),
       ["QASchedule1","QASchedule2","QASchedule3"]);
@@ -158,8 +162,11 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     const intelligence = page.getByTestId("settings-reels-intelligence");
     await intelligence.getByLabel("Новых референсов в день").fill("4");
     await intelligence.getByText("Поисковые профили", {exact:true}).click();
-    await intelligence.getByLabel("Редактировать профиль").selectOption("R15");
-    assert((await intelligence.getByLabel("Поисковый промпт").inputValue()).length > 60);
+    assert.equal(await intelligence.getByLabel("Редактировать профиль").count(),0);
+    assert.equal(await intelligence.getByText("Результаты собственных рилсов",{exact:true}).count(),0);
+    const selectedProfile=intelligence.locator("details").filter({has:page.locator("summary", {hasText:/^R15 ·/})}).last();
+    await selectedProfile.locator("summary").first().click();
+    assert.match(await selectedProfile.getByLabel("Поисковый промпт").inputValue(),/армян/i);
     await intelligence.getByText("Поисковые профили", {exact:true}).click();
     await intelligence.getByRole("button", {name:"Сохранить настройки"}).click();
     await intelligence.getByText("Настройки сохранены", {exact:true}).waitFor();

@@ -39,7 +39,7 @@ export function intelSummary(i: Intel) {
   return items.filter(Boolean).join(" · ");
 }
 const groups: [string, Record<string,string>][] = [
-  ["Проверка оригинала",{virality_status:"Статус",verification_status:"Доступность оригинала",video_analysis_method:"Метод анализа",original_joke_mechanism:"Механизм юмора",source_urls:"Источники",baseline_views:"База просмотров",outlier_multiplier:"Рост относительно базы",evidence:"Доказательства"}],
+  ["Проверка оригинала",{virality_status:"Статус",verification_status:"Доступность оригинала",video_analysis_method:"Метод анализа",original_joke_mechanism:"Механизм юмора",armenian_context_excerpt:"Армянский контекст в оригинале",source_urls:"Источники",baseline_views:"База просмотров",outlier_multiplier:"Рост относительно базы",evidence:"Доказательства"}],
   ["Адаптация для клуба",{production_status:"Этап производства",adaptation_title:"Название",adaptation_description:"Замысел",hook:"Хук",shooting_steps:"План съёмки",share_reason:"Причина пересылки",original_actor_count:"Актёров в оригинале",adaptation_actor_count:"Актёров для пересъёмки",camera_operator_required:"Нужен оператор",total_crew_count:"Вся команда",shooting_minutes:"Съёмка, мин",duration_seconds:"Хронометраж, с",cuts_count:"Склейки",meme_insert_count:"Мем-вставки",meme_alternative:"Альтернатива мем-вставке",meme_insert:"План вставки",props:"Реквизит",location_type:"Локация",difficulty:"Сложность из 5",difficulty_reason:"Обоснование сложности",audio_required:"Нужно аудио",audio_url:"Ссылка на аудио",rights_notes:"Права на материалы"}],
 
 ];

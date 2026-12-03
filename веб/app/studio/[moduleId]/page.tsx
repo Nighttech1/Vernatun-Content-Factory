@@ -1,3 +1,4 @@
+import { sitePublications } from "@/lib/articles/site-publications";
 import { notFound } from "next/navigation";
 import { isArchivedModule, isReservedStudioSegment } from "@/components/studio/modules";
 import { StudioModulePageClient } from "@/components/studio/StudioModulePageClient";
@@ -21,5 +22,6 @@ export default async function StudioModulePage({
 
   const formats = await displayFormats().catch(() => null);
   const format = formats?.find(f => f.id === moduleId || f.moduleIds.includes(moduleId));
-  return <StudioModulePageClient moduleId={moduleId} catalogUnavailable={!formats} format={format} fallback={format && formatTile(format)} />;
+  const publications = moduleId === "site-articles" ? await sitePublications() : undefined;
+  return <StudioModulePageClient articlePublications={publications} moduleId={moduleId} catalogUnavailable={!formats} format={format} fallback={format && formatTile(format)} />;
 }

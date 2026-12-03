@@ -134,3 +134,5 @@
 
 .planFilter{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--text-muted);font-size:13px}
 .planFilter select{min-height:44px;max-width:100%;padding:6px 12px;background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border-glass);border-radius:7px}
+
+.dialogHeader button[aria-label="Закрыть окно"] {color:#ff969c;min-width:44px;min-height:44px;flex-shrink:0}

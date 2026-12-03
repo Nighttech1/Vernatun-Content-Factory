@@ -192,6 +192,19 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     }
     await reviews.getByText("Сбор ещё не подключён",{exact:false}).waitFor();
 
+    // Provide enough active, topic-verified references for the independent scrolling scenario.
+    const scoutFile = path.join(storage,"scout","reel-prototypes.json");
+    const scoutItems = JSON.parse(await readFile(scoutFile,"utf8"));
+    const seenAt = new Date(Date.now()-60_000).toISOString();
+    const verified = Array.from({length:12},(_,j)=>{
+      const code = "QATopicScroll"+j, url = "https://www.instagram.com/reel/"+code+"/";
+      const excerpt = "An Armenian family joke about staying for another coffee.";
+      return {title:"QA прокрутка "+j,url,tags:[],author:"fixture",discoveredAt:seenAt,metricSource:"live_web",
+        intelligence:{platform:"instagram",platform_video_id:code,original_url:url,author:"fixture",last_checked_at:seenAt,
+          virality_status:"confirmed_popular",video_analysis_method:"transcript",source_urls:[url],armenian_context_excerpt:excerpt,
+          evidence:[{source_url:url,fact:"armenian_context",excerpt},{source_url:url,fact:"original_joke_mechanism",excerpt}]}};
+    });
+    await writeFile(scoutFile,JSON.stringify([...scoutItems,...verified]));
     const published = Array.from({length:12},(_,j) => j + 1).map(i => ({
       id:"own-qa-" + i, source:"ours", sourceMode:"live", mediaType:"VIDEO", username:"mosarmclub",
       title:"QA проверка обложки " + i, description:"Описание съёмки для QA " + i + (i % 2 ? " #Танцы" : " #Кухня"),
@@ -339,9 +352,9 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     const options = select => select.locator("option").evaluateAll(entries => entries.map(entry=>entry.value));
     const effects = await options(animation);
     const legacy = ["none","fade","slide","pop"];
-    assert.equal(new Set(effects).size,14,"Десять новых анимаций, три прежних и выключение");
+    assert.equal(new Set(effects).size,15);
     for (const value of legacy) assert(effects.includes(value),value);
-    const newEffects = ["slide-down","slide-left","slide-right","zoom-out","bounce","pulse","rotate-left","rotate-right","stretch","blur"];
+    const newEffects = ["slide-down","slide-left","slide-right","zoom-out","bounce","pulse","rotate-left","rotate-right","stretch","blur","typewriter"];
     assert.deepEqual(new Set(effects),new Set([...legacy,...newEffects]));
     assert.deepEqual(new Set(await options(hookAnimation)),new Set(["inherit",...effects]));
     for (const role of ["title","heading","body"]) {
@@ -360,7 +373,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     const setNumber = (field,value) => change(async () => {await field.fill(String(value)); await field.press("Tab");});
     assert.equal(await font.evaluate(el => getComputedStyle(el).colorScheme),"dark");
     const nextFont = (await font.inputValue()) === "glanz" ? "mv-weekend" : "glanz";
-    const nextAnimation = newEffects[0], nextHook = newEffects[1];
+    const nextAnimation = "typewriter", nextHook = newEffects[1];
     await change(()=>font.selectOption(nextFont));
     await change(()=>animation.selectOption(nextAnimation));
     const nextSize = (await size.inputValue()) === "87" ? 70 : 87;
@@ -446,24 +459,49 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await desk.getByTestId("production-drive-url-footage").waitFor();
     await tab("Чат");
     const mic = chat.getByTestId("reel-dictation");
+    // Force the Studio worker path, including on Chromium builds exposing on-device speech.
+    await page.evaluate(() => { window.SpeechRecognition = undefined; window.webkitSpeechRecognition = undefined; });
+    const firstPhrase = page.waitForResponse(r => r.url().includes("/dictation/") && r.request().method() === "POST");
     await mic.tap();
     await chat.getByRole("button",{name:"Остановить диктовку"}).waitFor();
-    // Record a tick of Chromium's synthetic microphone through the real MediaRecorder.
-    await page.waitForTimeout(700);
-    const recorded = page.waitForResponse(r => r.url().includes("/dictation/") && r.request().method() === "POST");
-    await mic.tap();
-    const audio = await recorded;
-    assert(audio.ok(),"Запись микрофона: HTTP " + audio.status());
-    assert(audio.request().postDataBuffer().length > 100);
-    const recordingId = new URL(audio.url()).pathname.split("/").pop();
-    const resultPath = path.join(storage,"results",recordingId + ".json");
+    async function finishDictation(audio, spoken) {
+      assert(audio.ok(), "Запись микрофона: HTTP " + audio.status());
+      const recordingId = new URL(audio.url()).pathname.split("/").pop();
+      const queued = JSON.parse(await readFile(path.join(storage,"queue",recordingId + ".json"),"utf8"));
+      assert(Buffer.from(queued.context.audio,"base64").length > 100);
+      const resultPath = path.join(storage,"results",recordingId + ".json");
+      await mkdir(path.dirname(resultPath),{recursive:true});
+      await writeFile(resultPath + ".tmp",JSON.stringify({jobId:recordingId,cardId,type:"reel_dictation",
+        status:"succeeded",result:{data:{text:spoken}},artifacts:[]}));
+      await rename(resultPath + ".tmp",resultPath);
+    }
     const spoken = "Сделай титр крупнее";
-    await mkdir(path.dirname(resultPath),{recursive:true});
-    await writeFile(resultPath + ".tmp",JSON.stringify({jobId:recordingId,cardId,type:"reel_dictation",
-      status:"succeeded",result:{data:{text:spoken}},artifacts:[]}));
-    await rename(resultPath + ".tmp",resultPath);
+    await finishDictation(await firstPhrase, spoken);
+    await page.waitForFunction(text => document.querySelector('textarea[id^="ref-message-"]').value === text, spoken);
+    assert(await chat.getByRole("button",{name:"Остановить диктовку"}).isVisible(), "Фраза появилась во время записи");
+    const lastPhrase = page.waitForResponse(r => r.url().includes("/dictation/") && r.request().method() === "POST");
+    await mic.tap();
+    await finishDictation(await lastPhrase, "пожалуйста");
     await chat.getByText("Расшифровка добавлена в сообщение").waitFor();
-    assert.equal(await chat.getByRole("textbox",{name:"Сообщение"}).inputValue(),spoken);
+    assert.equal(await composer.inputValue(), spoken + " пожалуйста");
+    // On-device interim hypotheses replace one another without duplicating the typed prefix.
+    await page.evaluate(() => {
+      window.SpeechRecognition = class {
+        processLocally = false;
+        start() { if (!this.processLocally) throw Error("network recognition disabled"); window.studioSpeechTest = this; }
+        stop() { this.onend(); }
+        abort() {}
+      };
+    });
+    await mic.tap();
+    await chat.getByRole("button",{name:"Остановить диктовку"}).waitFor();
+    for (const [phrase, final] of [["ещё",false],["ещё чуть",false],["ещё чуть выше",true]]) {
+      await page.evaluate(([text, isFinal]) => window.studioSpeechTest.onresult({results:[Object.assign([{transcript:text}],{isFinal})]}), [phrase, final]);
+      assert.equal(await composer.inputValue(), spoken + " пожалуйста " + phrase);
+    }
+    await mic.tap();
+    await chat.getByText("Расшифровка добавлена в сообщение").waitFor();
+    assert.equal(await composer.inputValue(), spoken + " пожалуйста ещё чуть выше");
     await tab("Исходники");
     const source = desk.getByLabel("Видео в мониторе");
     for (const width of [320,390,1440]) {

@@ -79,9 +79,10 @@ function RunHistory({run}:{run:Intel}) {
     {(["reserve_candidates","hypotheses"] as const).map((k,n)=><section key={k}><h4>{n?"Гипотезы":"Резерв"} · {objects(data[k]).length || Number(n?run.hypothesisCount||0:run.reserveCount||0)}</h4>
       {objects(data[k]).map((v,j)=>{
         const info=(v.intelligence && typeof v.intelligence==="object"?v.intelligence:v) as Intel;
-        const url=safeLink(v.url || info.original_url),title=textValue(v.title || info.adaptation_title || info.original_title) || "Кандидат";
+        const url=safeLink(v.url || info.original_url),title=textValue(info.original_title || (v.title!==info.adaptation_title ? v.title : "") || info.author) || "Кандидат";
         return <details key={j}><summary>{title}</summary>{url && <a href={url} target="_blank" rel="noopener noreferrer">Открыть оригинал</a>}
-          <p><Value value={info.adaptation_description || v.reason || info.virality_status}/></p><Value value={info.evidence}/></details>;
+          <p><Value value={info.original_joke_mechanism || v.reason || info.virality_status}/></p>
+          {info.adaptation_description!=null && <p>Идея для клуба · <Value value={info.adaptation_description}/></p>}<Value value={info.evidence}/></details>;
       })}</section>)}
     {([["Проверка источников", data.source_checks || run.sourceChecks],["Поисковые запросы",data.search_queries || run.queries],["Причины отклонений",data.rejections || data.rejected_candidates || run.rejections]] as const).map(([title,v])=>
       Array.isArray(v)&&v.length>0?<details key={title}><summary>{title}</summary><Value value={v}/></details>:null)}

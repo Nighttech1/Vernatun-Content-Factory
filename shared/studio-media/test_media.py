@@ -204,6 +204,28 @@ class StudioMediaTest(unittest.TestCase):
             self.assertGreater(difference(name,3), 7)
         self.assertLess(abs(difference("none",2)), 2)
 
+    def test_rendered_typewriter_reveals_letters_without_recentering(self):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=c=black:s=360x640:r=30:d=2", "-threads", "1", self.src], check=True)
+        self.manifest()
+        style = {"font": "glanz", "animation": "typewriter", "size": 98}
+        edit = {"width": 360, "height": 640, "clips": [{"assetId": "shot", "start": 0, "end": 2}],
+                "design": {**dict.fromkeys(("title", "heading", "body"), style),
+                           "hook": {"intro": True, "animation": "inherit", "duration": 1.2}},
+                "hook": {"text": "Вернатун", "start": 0, "end": 2}}
+        master, _ = self.render_edit(edit, "typewriter")
+        left, right = [], []
+        for time in (.04, .5, 1.3, 1.8):
+            frame = self.frame(master, time)
+            lit = [i % 360 for i, value in enumerate(frame) if value > 85]
+            self.assertTrue(lit)
+            left.append(min(lit))
+            right.append(max(lit))
+        self.assertLessEqual(max(left) - min(left), 1)
+        self.assertLess(right[0] + 8, right[1])
+        self.assertLess(right[1] + 8, right[2])
+        self.assertLessEqual(abs(right[2] - right[3]), 1)
+
     def test_legacy_and_invalid_designs(self):
         base = {role:{"font":"glanz","animation":"none"} for role in ("title","heading","body")}
         stored = verified_design(base)
