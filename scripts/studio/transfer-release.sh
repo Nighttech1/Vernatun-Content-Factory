@@ -113,9 +113,9 @@ case "$font_source" in
 esac
 
 # Leave the rest of the activation job for backup, installation and verification.
-upload_deadline=$((SECONDS + 600))
+upload_deadline=$((SECONDS + 720))
 upload_file() {
-  local source=$1 name=${1##*/} block=$((4 * 1024 * 1024)) size whole checksum offset index attempt write remaining
+  local source=$1 name=${1##*/} block=$((1024 * 1024)) size whole checksum offset index attempt write remaining
   # Names enter a remote shell command. Only simple basenames from our package are valid.
   [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]
   size=$(stat -c %s -- "$source")
@@ -132,7 +132,7 @@ upload_file() {
     if ((offset + block >= size)); then
       write+="; printf '%s  %s\n' '$whole' '$name' | sha256sum --check --status"
     fi
-    for attempt in 1 2 3; do
+    for attempt in 1 2 3 4 5; do
       remaining=$((upload_deadline - SECONDS))
       if ((remaining <= 0)); then echo "Studio upload deadline exceeded" >&2; return 1; fi
       if ((remaining > 60)); then remaining=60; fi
@@ -140,8 +140,8 @@ upload_file() {
         printf 'Studio upload verified: %s %s/%s bytes\n' "$name" "$((size < offset+block ? size : offset+block))" "$size"
         break
       fi
-      printf 'Studio upload failed: %s offset=%s attempt=%s/3\n' "$name" "$offset" "$attempt" >&2
-      if ((attempt == 3)); then return 1; fi
+      printf 'Studio upload failed: %s offset=%s attempt=%s/5\n' "$name" "$offset" "$attempt" >&2
+      if ((attempt == 5)); then return 1; fi
     done
   done
 }
