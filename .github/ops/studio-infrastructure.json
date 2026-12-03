@@ -1,1 +1,4 @@
-{"operation":"inventory","attempt":1}
+{
+  "operation": "storage-audit",
+  "attempt": 3
+}
