@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { createWorkspaceStore, WorkspaceError, workspaceView } from "../lib/growth-center/workspace-store";
+import { releaseDeadline, releaseTiming } from "../lib/schedule/release-deadline";
 import { isLegacyPlanFixture } from "../lib/growth-center/studio-plan-drafts";
 import type { DraftApi } from "../lib/db/sprint8-mappers";
 import { emptyCounts, getWeeklySeries, moscowWeekKey, validateWorkspaceCommand, weekCutoff, type WorkspaceCapabilities, type WorkspaceCommand } from "../lib/growth-center/workspace-model";
@@ -22,6 +23,45 @@ async function main() {
   const mutate = async (command: Omit<WorkspaceCommand, "expectedRevision" | "requestId">, requestId = `request-${count}-${Date.now()}`) => store.mutate({ ...command, expectedRevision: (await store.read()).revision, requestId } as WorkspaceCommand);
   try {
     await test("seed preserves 24 production IDs and all counts unknown", async () => { const state = await store.read(); assert.equal(state.cards.length, 24); assert.equal(new Set(state.cards.map(card => card.id)).size, 24); assert.deepEqual(workspaceView(state, caps, now).counts, emptyCounts()); assert(state.cards.every(card => card.script === null && card.origin.evidence === "unverified" && card.publication === null)); });
+    await test("release deadlines use the scheduled Moscow minute or the end of its local day", () => {
+      const timed = releaseDeadline("2026-12-03","10:00");
+      const midnight = Date.parse("2026-12-03T21:00:00Z");
+      const dayEnd = releaseDeadline("2026-12-03");
+      assert.equal(timed, Date.parse("2026-12-03T07:00:00Z"));
+      assert.equal(dayEnd, midnight - 1);
+      assert.equal(releaseTiming(dayEnd, undefined, midnight - 1), "pending");
+      assert.equal(releaseTiming(dayEnd, undefined, midnight), "overdue");
+      assert.equal(releaseTiming(timed,"2026-12-03T07:00:00.000Z",midnight), "on-time");
+      assert.equal(releaseTiming(timed,"2026-12-03T07:00:00.001Z",midnight), "late");
+      assert.equal(releaseTiming(null, undefined, midnight), "pending");
+      assert.equal(releaseTiming(null, now.toISOString(), midnight), "done-undated");
+    });
+    await test("release checkmarks retain the server time through retries, another device, and an edit", async () => {
+      let instant = new Date("2026-12-03T06:59:57Z");
+      const opts = {directory:path.join(root,"completions"), now:()=>instant, hasScheduledPost:async(id:string)=>id==="slot-only"};
+      const a = createWorkspaceStore(opts), b = createWorkspaceStore(opts);
+      const initial = await a.read(), id=initial.cards[0].id;
+      const request = {type:"set_release_completed", releaseId:id, completed:true, expectedRevision:initial.revision, requestId:"done"} as const;
+      const saved = await a.mutate(request);
+      const checked = instant.toISOString();
+      instant = new Date("2026-12-03T07:00:03Z");
+      assert.equal((await b.mutate(request)).state.releaseCompletions?.[id], checked);
+      await reject(b.mutate({...request,requestId:"stale",completed:false}), "revision_conflict");
+      const again = await b.mutate({...request,requestId:"again",expectedRevision:saved.state.revision});
+      assert.equal(again.state.releaseCompletions?.[id], checked);
+      const edited = await a.mutate({type:"update_card", cardId:id, patch:{plannedDate:"2026-12-02"},
+        requestId:"edit-date", expectedRevision:again.state.revision});
+      assert.equal(edited.state.cards.find(c => c.id === id)?.publication,initial.cards[0].publication);
+      const loaded = workspaceView(await b.read(), caps);
+      assert.equal(loaded.releaseCompletions?.[id], checked);
+      assert.equal(releaseTiming(releaseDeadline("2026-12-02"), loaded.releaseCompletions?.[id],instant.getTime()), "late");
+      const clear = await a.mutate({...request,requestId:"clear",completed:false,expectedRevision:loaded.revision});
+      assert.equal(clear.state.releaseCompletions?.[id], undefined);
+      assert.equal(releaseTiming(releaseDeadline("2026-12-02"), undefined, instant.getTime()), "overdue");
+      await reject(a.mutate({...request,requestId:"unknown",releaseId:"missing",expectedRevision:clear.state.revision}),"card_not_found");
+      const slot = await a.mutate({...request,requestId:"slot",releaseId:"slot-only",expectedRevision:clear.state.revision});
+      assert.equal(slot.state.releaseCompletions?.["slot-only"],instant.toISOString());
+    });
     await test("only proven untouched historical demo outputs are hidden from the plan", async () => {
       const createdAt = "2026-10-16T12:00:00Z";
       const row: DraftApi = {id:"draft-s54-a", title:"Армянский алфавит", moduleId:"carousel-engine",

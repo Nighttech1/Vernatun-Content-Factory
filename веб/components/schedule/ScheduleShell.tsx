@@ -11,6 +11,7 @@ import { useStudioCatalog } from "@/components/studio/useStudioCatalog";
 import { StudioModuleIcon } from "@/components/studio/StudioModuleIcon";
 import type { StudioModule } from "@/components/studio/modules";
 import { releaseModuleId } from "@/lib/growth-center/release-format";
+import { releaseDeadline, releaseTiming } from "@/lib/schedule/release-deadline";
 import { listReadyPostsForModule } from "@/lib/schedule/ready-posts";
 import styles from "./release-plan.module.css";
 
@@ -21,6 +22,7 @@ export type PlanRelease = {
   manualDate?: boolean;
   editable?: boolean;
   time?: string;
+  startsAt?: string;
   moduleId: string;
   format: string;
   status: string;
@@ -31,8 +33,13 @@ export type PlanRelease = {
 
 const prettyDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
 
-export function ScheduleShell({ releases = [], canWrite = false, onAssign, productionModules }: { productionModules?: StudioModule[]; releases?: PlanRelease[]; canWrite?: boolean; onAssign?: (id: string, date: string) => Promise<boolean> }) {
+function rowDeadline(row: PlanRelease) {
+  return row.startsAt ? Date.parse(row.startsAt) : releaseDeadline(row.date, row.time);
+}
+
+export function ScheduleShell({ releases = [], canWrite = false, onAssign, productionModules, completions = {}, onComplete }: { productionModules?: StudioModule[]; releases?: PlanRelease[]; completions?: Record<string,string>; onComplete?: (id: string, completed: boolean) => Promise<void>; canWrite?: boolean; onAssign?: (id: string, date: string) => Promise<boolean> }) {
   const [month, setMonth] = useState(() => moscowCalendarDate(new Date()));
+  const [now, setNow] = useState<number | null>(null);
   const [day, setDay] = useState<Date | null>(null);
   const [range, setRange] = useState<"month" | "all" | "day" | "week" | "upcoming">("month");
   const [slots, setSlots] = useState<ScheduleSlotV1[]>([]);
@@ -93,7 +100,7 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign, produ
     const card = rows.get(slot.postId);
     const moduleId = card?.moduleId ?? releaseModuleId({format:slot.moduleId});
     rows.set(slot.postId, {
-      id: slot.postId, title: titles[slot.postId], date: toDayKey(moscowCalendarDate(slot.startsAt)), time: timeFromIso(slot.startsAt),
+      id: slot.postId, title: titles[slot.postId], startsAt: slot.startsAt, date: toDayKey(moscowCalendarDate(slot.startsAt)), time: timeFromIso(slot.startsAt),
       moduleId,
       format: card?.format ?? modules.get(moduleId)?.label ?? slot.moduleId,
       status: card?.status ?? "В расписании", tags: Array.from(new Set([...(card?.tags ?? []),
@@ -125,6 +132,26 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign, produ
   })
     .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") ||
       (a.time ?? "24:00").localeCompare(b.time ?? "24:00") || a.title.localeCompare(b.title, "ru"));
+
+  // Sleep until a displayed card changes state. Updating the full calendar once per second is unnecessary.
+  const nextDeadline = visible.reduce((next, row) => {
+    const deadline = rowDeadline(row);
+    return !Object.hasOwn(completions, row.id) && deadline !== null && deadline >= (now ?? Infinity) ? Math.min(next, deadline) : next;
+  }, Infinity);
+  useEffect(() => {
+    let timer: number | undefined;
+    function updateClock() {
+      window.clearTimeout(timer);
+      const current = Date.now();
+      setNow(current);
+      if (Number.isFinite(nextDeadline) && current <= nextDeadline) {
+        timer = window.setTimeout(updateClock, Math.min(nextDeadline - current + 1, 2_147_000_000));
+      }
+    }
+    updateClock();
+    window.addEventListener("focus", updateClock);
+    return () => { window.clearTimeout(timer); window.removeEventListener("focus", updateClock); };
+  }, [nextDeadline]);
 
   function changeDay(next: Date, dropped?: {postId: string; moduleId: string}) {
     setDay(next);
@@ -179,17 +206,29 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign, produ
           {visible.length === 0 && <p className={styles.empty}>На этот период выпусков пока нет.</p>}
           {visible.map(row => {
             const mod = modules.get(row.moduleId);
+            const completedAt = Object.hasOwn(completions, row.id) ? completions[row.id] : undefined;
+            const deadline = rowDeadline(row);
+            const timing = releaseTiming(deadline, completedAt, now);
+            const label = {pending:"", overdue:"Просрочено", late:"Выполнено с опозданием", "on-time":"Выполнено в срок", "done-undated":"Выполнено · без срока"}[timing];
             const body = <>
               <span className={styles.date}><CalendarDays size={14} aria-hidden />{row.date ? prettyDate.format(new Date(row.date + "T12:00:00")) : "Без даты"}{row.time ? " · " + row.time + " МСК" : ""}</span>
+              {label && <span className={styles.timing}>{label}</span>}
               <strong>{row.title}</strong><span className={styles.tags}>
                 <span className={styles.format}><StudioModuleIcon moduleId={row.moduleId} icon={mod?.icon} size={14}/>{mod?.label ?? row.format}</span><span className={styles.status}>{row.status}</span>
                 {row.tags.map(tag => <span key={tag}>{tag}</span>)}
               </span>
               <ChevronRight className={styles.arrow} size={16} aria-hidden />
             </>;
-            return row.open ? <button key={row.id} type="button" className={styles.row} onClick={row.open} data-testid={`release-card-${row.id}`}>{body}</button>
-              : <details key={row.id} className={styles.annotation}><summary className={styles.row}>{body}</summary>
-                {row.details?.map((text, i) => <p key={i}>{text}</p>)}</details>;
+            return <div key={row.id} className={styles.entry} data-release-timing={timing}>
+              {row.open ? <button type="button" className={styles.row} onClick={row.open} data-testid={`release-card-${row.id}`}>{body}</button>
+              : <details className={styles.annotation}><summary className={styles.row}>{body}</summary>
+                {row.details?.map((text, i) => <p key={i}>{text}</p>)}</details>}
+              {onComplete && <label className={styles.check}>
+                <input type="checkbox" aria-label={`Выполнение: ${row.title}`}
+                  checked={Boolean(completedAt)} disabled={!canWrite || busy}
+                  onChange={event => { void onComplete(row.id, event.currentTarget.checked); }} />
+              </label>}
+            </div>;
           })}
         </div>
       </section>

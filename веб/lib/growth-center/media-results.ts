@@ -7,7 +7,7 @@ export type MediaCounts = {
   saves: number | null;
 };
 
-export type MediaResult = MediaCounts & { measuredAt: string; publishedDay?: string; observedFormat?: "custom-reels" | "carousel-engine"; sends?: number | null; shares?: number | null };
+export type MediaResult = MediaCounts & { measuredAt: string; publishedDay?: string; observedFormat?: "custom-reels" | "carousel-engine"; reach?: number | null; sends?: number | null; shares?: number | null };
 export type MediaResults = {
   intervalMinutes: InsightsInterval;
   status: "pending" | "ready" | "unconfigured" | "forbidden" | "unavailable";

@@ -8,7 +8,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
   const ctx = await browser.newContext({ignoreHTTPSErrors:true, viewport:{width:1366,height:900}});
   const page = await ctx.newPage();
   try {
-    await ctx.route(/^https:\/\/(www\.instagram\.com|drive\.google\.com)\//, route =>
+    await ctx.route(/^https:\/\/(www\.instagram\.com|drive\.google\.com|www\.youtube-nocookie\.com)\//, route =>
       route.fulfill({status:200, contentType:"text/html", body:"<body>Player fixture</body>"}));
     const scout = path.join(storage, "scout");
     const seen = new Date(Date.now() - 60_000).toISOString();
@@ -49,9 +49,35 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     const sync = library.getByRole("button", {name:"Обновить подборку"});
     await sync.waitFor();
     await library.locator('time[datetime="' + seen + '"]').waitFor();
-    const refreshing = page.waitForResponse(r => r.url().endsWith("/api/studio-production/prototypes") && r.request().method() === "GET");
+    const refreshing = page.waitForResponse(r => r.url().endsWith("/api/studio-production/intelligence/runs") && r.request().method() === "POST");
     await sync.click();
-    assert((await refreshing).ok());
+    const queued=await refreshing;
+    assert(queued.ok());
+    const receipt=await queued.json();
+    assert.equal(receipt.state,"queued");
+    await library.getByText("Поиск поставлен в очередь",{exact:true}).waitFor();
+    assert(await sync.isDisabled());
+    const checked=new Date().toISOString(), url="https://www.youtube.com/shorts/QAVideoTest", title="QA · новый Shorts из разведки";
+    const fresh={title,url,author:"fixture",tags:["Юмор"],discoveredAt:checked,metricSource:"live_web",
+      intelligence:{platform:"youtube", platform_video_id:"QAVideoTest",original_url:url,author:"fixture",last_checked_at:checked,
+        virality_status:"confirmed_popular",video_analysis_method:"transcript",source_urls:[url],evidence:[{source_url:url,excerpt:"QA"}],
+        metrics_source_url:url,views:234567,likes:null,metrics_measured_at:null,is_daily_favorite:true}};
+    const result={...receipt,runId:receipt.requestId,status:"partial",reason:"Подтверждён один оригинал",deliveredCount:1,targetCount:5,lastAttemptAt:checked,lastSuccessAt:checked};
+    await writeFile(path.join(scout,"reel-prototypes.json"),JSON.stringify([fresh,...sample,...rejected]));
+    await writeFile(path.join(scout,"intelligence-runs.json"),JSON.stringify([result]));
+    await writeFile(path.join(scout,"status.json"),JSON.stringify(result));
+    await library.getByRole("button",{name:title,exact:true}).waitFor();
+    assert.equal(await library.locator("article button").first().getAttribute("aria-label"),title);
+    await library.getByRole("button",{name:title,exact:true}).click();
+    const proof=page.getByRole("dialog",{name:title});
+    await proof.getByText("Фаворит подборки",{exact:false}).waitFor();
+    await proof.getByRole("button",{name:"Отложить"}).click();
+    await proof.waitFor({state:"detached"});
+    assert.equal(await library.getByRole("button",{name:title,exact:true}).count(),0);
+    await library.getByRole("button",{name:"Найти Reels",exact:true}).click();
+    const searchPanel=page.getByRole("dialog",{name:"Найти Reels"});
+    await searchPanel.getByText(/Профили · выбрано/).waitFor();
+    await searchPanel.getByRole("button",{name:"Закрыть поиск"}).click();
     const ink = await library.getByRole("button",{name:"Добавить рилс"}).locator("svg").evaluate(el => getComputedStyle(el).color);
     assert(ink.match(/\d+/g)?.slice(0,3).every(value => Number(value) < 50),"Плюс должен быть тёмным: " + ink);
     await library.getByRole("button",{name:/QA · армянский рилс/}).first().waitFor();
@@ -115,7 +141,8 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await chat.getByText(/Разбери хук/).first().waitFor();
     await page.goto(origin+"/studio/custom-reels");
     const galleryUrl = page.url();
-    await library.getByRole("button",{name:"Мои",exact:true}).click();
+    assert.equal(await library.getByRole("button",{name:"Мои",exact:true}).count(),0);
+    await library.getByLabel("Поиск референсов").fill(name);
     assert.equal(page.url(),galleryUrl);
     assert.equal(await library.getByRole("button",{name:/QA · армянский рилс/}).count(),0);
     await library.getByLabel("Тег",{exact:true}).selectOption("QA-жанр");
@@ -128,11 +155,33 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await page.goto(origin+"/settings#settings-reels");
     const retention = page.getByLabel("Хранить подборку");
     await page.waitForFunction(() => document.querySelector('[data-testid="settings-reel-retention"]')?.value === "30");
+    const intelligence = page.getByTestId("settings-reels-intelligence");
+    await intelligence.getByLabel("Новых референсов в день").fill("4");
+    await intelligence.getByText("Поисковые профили", {exact:true}).click();
+    await intelligence.getByLabel("Редактировать профиль").selectOption("R15");
+    assert((await intelligence.getByLabel("Поисковый промпт").inputValue()).length > 60);
+    await intelligence.getByText("Поисковые профили", {exact:true}).click();
+    await intelligence.getByRole("button", {name:"Сохранить настройки"}).click();
+    await intelligence.getByText("Настройки сохранены", {exact:true}).waitFor();
+    const tagsPanel = page.getByTestId("settings-reel-tags");
+    await tagsPanel.getByLabel("Название нового тега").fill("QA новый тег");
+    await tagsPanel.getByRole("button",{name:"Создать тег",exact:true}).click();
+    await tagsPanel.getByRole("button",{name:"Удалить тег «QA новый тег»"}).click();
+    await tagsPanel.getByRole("button",{name:"Удалить",exact:true}).click();
+    await tagsPanel.getByText("Тег удалён",{exact:true}).waitFor();
+    await tagsPanel.getByRole("button",{name:"Переименовать тег «QA-жанр»"}).click();
+    await tagsPanel.getByLabel("Новое название тега").fill("QA кино");
+    await tagsPanel.getByRole("button",{name:"Сохранить название"}).click();
+    await tagsPanel.getByRole("button",{name:"Переименовать тег «QA кино»"}).waitFor();
+    const savedDraft = await (await ctx.request.get(origin+"/api/studio-production/cards/"+editing.searchParams.get("edit"))).json();
+    assert(savedDraft.tags.includes("QA кино") && !savedDraft.tags.includes("QA-жанр"));
     const updated = page.waitForResponse(r => r.url().endsWith("/api/studio-production/prototypes") && r.request().method() === "PATCH");
     await retention.selectOption("60");
     assert((await updated).ok());
     await page.reload();
     await page.waitForFunction(() => document.querySelector('[data-testid="settings-reel-retention"]')?.value === "60");
+    await intelligence.getByLabel("Новых референсов в день").waitFor();
+    assert.equal(await intelligence.getByLabel("Новых референсов в день").inputValue(), "4");
     await page.goto(origin+"/studio/custom-reels");
     await library.getByRole("button",{name:new RegExp(name)}).click();
     await dialog.getByRole("button",{name:"Удалить",exact:true}).click();

@@ -21,6 +21,11 @@ import time
 from urllib.parse import quote
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import studio_reel_story as story
+
+
 ROOT = Path(os.environ.get("STUDIO_PRODUCTION_ROOT", "/var/lib/vernatun-content")).resolve()
 REPO = Path(os.environ.get("STUDIO_REPO_ROOT", Path.cwd().parent))
 CHUNK = 768 * 1024
@@ -92,6 +97,7 @@ def db_open():
     CREATE INDEX IF NOT EXISTS jobs_card ON jobs(card,created);
     CREATE TABLE IF NOT EXISTS requests(card TEXT NOT NULL,id TEXT NOT NULL,signature TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(card,id));
     """)
+    story.schema(db)
     return db
 
 
@@ -405,7 +411,7 @@ def status(job):
 
 
 def jobs_for(db, card):
-    return db.execute("SELECT * FROM jobs WHERE card=? AND type NOT IN ('drive_asset_archive','drive_asset_import','drive_folder_scan','reel_edit_chat','reel_dictation') ORDER BY created,id", (card,)).fetchall()
+    return db.execute("SELECT * FROM jobs WHERE card=? AND type NOT IN ('drive_asset_archive','drive_asset_import','drive_folder_scan','reel_edit_chat','reel_dictation','intel_script','intel_director') ORDER BY created,id", (card,)).fetchall()
 
 
 def stage_spec(c, type):
@@ -465,9 +471,16 @@ def card_design(db, card_id):
 
 
 def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None):
+    managed = story.source(db,c["id"])
+    if managed:
+        signing = story.approved_version(db,c["id"])
+        require(signing and story.version(db,c["id"],signing)["director"],"job_not_ready",409)
     spec = stage_spec(c, kind)
     require(spec.get("availability") != "planning-only", "engine_unavailable", 409)
     old = jobs_for(db, c["id"])
+    if managed:
+        require(not any(status(row)["status"] not in TERMINAL and row["type"] != "full" for row in old),"job_already_active",409)
+        old = [row for row in old if json.loads(row["payload"])["context"].get("storyRevision") == signing]
     all_jobs = [with_signoff(db,status(row)) for row in old]
     # An earlier mutable gate cannot be invalidated while another stage is working.
     require(not any(j["type"] != "full" and j["status"] not in TERMINAL for j in all_jobs), "job_already_active", 409)
@@ -508,6 +521,11 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None):
         if c["format"] in REEL_EDITOR_FORMATS and kind.startswith("reel_"):
             ctx["shootingPlan"] = get_shoot_plan(db,c["id"])
         payload = {"assetIds": [a["id"] for a in assets], "context": ctx}
+    if managed:
+        require(ctx.get("storyRevision",signing) == signing,"job_not_ready",409)
+        ctx["storyRevision"] = signing
+        ctx["storyDirector"] = json.loads(story.version(db,c["id"],signing)["director"])
+        ctx["intelReference"] = json.loads(managed["context"])
     if kind == "reel_delivery":
         if review["playbackConfirmed"]:
             ctx["playbackApproval"] = {"reviewJobId":review["id"],"renderJobId":master["id"],"masterSha256":review_data(master)["masterSha256"],"confirmed":True}
@@ -523,6 +541,11 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None):
 def pump_full(db, row, c):
     s = json.loads(row["state"])
     if s["status"] in TERMINAL:
+        return
+    revision = json.loads(row["payload"])["context"].get("storyRevision")
+    if revision and revision != story.approved_version(db,c["id"]):
+        s.update(status="cancelled", message="Сценарий изменился. Запустите сборку после нового согласования.")
+        db.execute("UPDATE jobs SET state=? WHERE id=?", (encoded(s),row["id"]))
         return
     steps, i = s["steps"], s["cursor"]
     while i < len(steps):
@@ -801,6 +824,12 @@ def pump(db, card_id=None):
 
 def full_job(db, c, notes):
     spec = format_spec(c["format"], historical=True)
+    ctx = card_design(db,c["id"])
+    managed = story.source(db,c["id"])
+    if managed:
+        signing = story.approved_version(db,c["id"])
+        require(signing and story.version(db,c["id"],signing)["director"],"job_not_ready",409)
+        ctx["storyRevision"] = signing
     steps = list(spec["fullStages"])
     require(spec["fullMode"] and steps)
     rows = jobs_for(db, c["id"])
@@ -808,12 +837,12 @@ def full_job(db, c, notes):
     require(all(status(j)["status"] in TERMINAL for j in rows), "job_already_active", 409)
     if c["format"] in REEL_EDITOR_FORMATS:
         refs = db.execute("SELECT 1 FROM assets WHERE card=? AND digest IS NOT NULL AND json_extract(info,'$.role')='reference'",(c["id"],)).fetchone()
-        if refs or json.loads(c["links"]):
+        if refs or (not managed and json.loads(c["links"])):
             steps.insert(0, "reel_reference_analysis")
     id = str(uuid4())
     state = {"status":"running", "steps":steps, "cursor":0, "progress":0, "stage":steps[0]}
     db.execute("INSERT INTO jobs(id,card,type,notes,created,payload,state) VALUES(?,?,?,?,?,?,?)",
-               (id,c["id"],"full",notes,stamp(),encoded({"context":card_design(db,c["id"])}),encoded(state)))
+               (id,c["id"],"full",notes,stamp(),encoded({"context":ctx}),encoded(state)))
     return id
 
 
@@ -837,9 +866,12 @@ def command(db, c, p):
             id = create_job(db,c,p["type"],p["notes"],active["id"] if active else None,base_job=p.get("baseJobId"))
     else:
         row = row_by_id(db, "jobs", c["id"],p["id"])
-        require(row["type"] not in {"drive_asset_import","drive_asset_archive","drive_folder_scan","reel_edit_chat","reel_dictation"}, "not_found",404)
+        require(row["type"] not in {"drive_asset_import","drive_asset_archive","drive_folder_scan","reel_edit_chat","reel_dictation","intel_script","intel_director"}, "not_found",404)
         view = with_signoff(db,status(row))
         action, id = p["action"], row["id"]
+        if action != "cancel" and story.source(db,c["id"]):
+            signing = story.approved_version(db,c["id"])
+            require(signing and json.loads(row["payload"])["context"].get("storyRevision") == signing,"job_not_ready",409)
         if action == "cancel":
             require(view["status"] not in TERMINAL)
             targets = [row]
@@ -1048,6 +1080,10 @@ def generated_shoot_plan(db, card_id):
 
 def get_shoot_plan(db, card_id, generated=False):
     saved = db.execute("SELECT revision,script,shots FROM reel_shoot_plans WHERE card=?",(card_id,)).fetchone()
+    if story.source(db,card_id):
+        generated = False
+        if not saved:
+            return {"revision":0,"script":"","shots":[]}
     if generated or not saved:
         plan = generated_shoot_plan(db,card_id)
         if saved:
@@ -1057,6 +1093,15 @@ def get_shoot_plan(db, card_id, generated=False):
 
 
 def write_shoot_plan(db, card_id, plan):
+    if story.source(db,card_id):
+        existing = get_shoot_plan(db,card_id)
+        if existing["script"] != plan["script"]:
+            require(bool(plan["script"].strip()),"invalid_parameters",422)
+            story.save_script(db,card_id,plan["script"].strip())
+            return
+        marks = {s["id"]:s["done"] for s in plan["shots"]}
+        plan = {**existing,"revision":plan["revision"],
+                "shots":[{**s,"done":marks.get(s["id"],s["done"])} for s in existing["shots"]]}
     db.execute("""INSERT INTO reel_shoot_plans(card,revision,script,shots) VALUES(?,?,?,?)
                   ON CONFLICT(card) DO UPDATE SET revision=excluded.revision,script=excluded.script,shots=excluded.shots""",
                (card_id,plan["revision"],plan["script"],encoded(plan["shots"])))
@@ -1075,6 +1120,11 @@ def apply_chat_plan(db, job, proposal):
     if (not isinstance(proposal,dict) or not isinstance(proposal.get("script"),str) or len(proposal["script"]) > 12000
             or not isinstance(proposal.get("shots"),list) or len(proposal["shots"]) > 100):
         return "invalid"
+    if story.source(db,job["card"]):
+        if not proposal["script"].strip():
+            return "invalid"
+        story.save_script(db,job["card"],proposal["script"].strip())
+        return "applied"
     previous = {shot["id"]:shot for shot in current["shots"]}
     shots = []
     for i, shot in enumerate(proposal["shots"]):
@@ -1144,7 +1194,7 @@ def shoot_plan(db, c, p):
     current["revision"] += 1
     write_shoot_plan(db,c["id"],current)
     db.commit()
-    return current
+    return get_shoot_plan(db,c["id"])
 
 
 def edit_chat(db, c, p):
@@ -1233,6 +1283,10 @@ def edit_chat(db, c, p):
                "assetId":source_id, "referenceId":ref_id, "jobId":output_id, "previousJobIds":[output_id] if output_id else []}
         sync_chat_plans(db,c["id"])
         ctx.update(card_design(db,c["id"]))
+        reference = story.source(db,c["id"])
+        if reference:
+            ctx["intelReference"] = json.loads(reference["context"])
+            ctx["approvedStoryRevision"] = story.approved_version(db,c["id"])
         ctx["applyShootingPlan"] = True
         ctx["shootingPlan"] = get_shoot_plan(db,c["id"])
         payload = {"jobId":jid, "type":"reel_edit_chat", "cardId":c["id"],
@@ -1307,11 +1361,24 @@ def reference_chat(db, p):
 
 def run(p):
     op = p["op"]
+    if op in {"intelligenceReadSettings", "intelligenceSaveSettings", "intelligenceReadRuns", "intelligenceReadEdition", "intelligenceStart"}:
+        sys.path.insert(0, str(REPO / "shared/studio-production"))
+        from intelligence_config import config_operation, ConfigError
+        try:
+            if op == "intelligenceStart":
+                from studio_prototypes import resolve_filter_tags
+                with contextlib.closing(db_open()) as tag_db:
+                    return config_operation(p, ROOT, REPO, lambda tags: resolve_filter_tags(tag_db, tags))
+            return config_operation(p, ROOT, REPO)
+        except ConfigError as exc:
+            raise Problem(exc.code, exc.status) from exc
     if op == "catalog":
         data = catalog()
         return {"schemaVersion":data["schemaVersion"],"formats":data["formats"]}
     db = db_open()
     try:
+        if op in {"publishedStories", "linkPublishedStory"}:
+            return story.published_stories(db, p, require)
         if op in {"readReferenceChat","sendReferenceChat"}:
             return reference_chat(db, p)
         if op in {"addSession","findSession","revokeSession"}:
@@ -1330,8 +1397,8 @@ def run(p):
             return {"ok":True}
         if op.startswith("prototype"):
             from studio_prototypes import run as run_prototypes
-            result = run_prototypes(db, p, require, cancel_chat=cancel_reference_chat)
-            if op in {"prototypeSettings", "prototypeTags", "prototypeCreateTag", "prototypeOpenDraft"}:
+            result = run_prototypes(db, p, require, cancel_chat=cancel_reference_chat, job_status=status)
+            if op in {"prototypeDetail", "prototypeSettings", "prototypeTags", "prototypeCreateTag", "prototypeRenameTag", "prototypeDeleteTag", "prototypeResolveTags", "prototypeOpenDraft"}:
                 return result
             # Serialize the projection of committed data with other exports. The worker reads
             # only public Instagram shortcodes and has no access to the Studio database.
@@ -1340,7 +1407,8 @@ def run(p):
                 path = ROOT / "cards" / ".prototype-exclusions.json"
                 codes = [row[0] for row in db.execute("""
                     SELECT p.code FROM reel_prototypes p LEFT JOIN reel_prototype_metrics m ON m.ref=p.id
-                    WHERE p.code NOT LIKE 'drive:%' AND (p.source='manual' OR p.pinned=1 OR json_extract(m.payload,'$.comparison.version')=1)
+                    LEFT JOIN reel_reference_intel i ON i.ref=p.id
+                    WHERE p.code NOT LIKE 'drive:%' AND (p.source='manual' OR p.pinned=1 OR i.ref IS NOT NULL OR json_extract(m.payload,'$.comparison.version')=1)
                     UNION SELECT code FROM reel_prototype_hidden WHERE code NOT LIKE 'drive:%'
                     ORDER BY code""")]
                 payload = encoded(codes).encode()
@@ -1414,8 +1482,16 @@ def run(p):
                         "master_not_approved",403)
             return {"relative":str(Path("jobs")/id/"output"/art["name"]), "name":art["name"],"mime":art["mimeType"]}
         db.execute("BEGIN IMMEDIATE")
-        if op in {"readShootPlan","readShootPlanMarkdown","saveShootPlan","checkShot","readEditChat","sendEditChat","job","action"} and c["format"] in REEL_EDITOR_FORMATS:
+        if op in {"readStory","changeStory","readShootPlan","readShootPlanMarkdown","saveShootPlan","checkShot","readEditChat","sendEditChat","job","action"} and c["format"] in REEL_EDITOR_FORMATS:
             sync_chat_plans(db,c["id"])
+            if story.source(db,c["id"]):
+                story.reconcile(db,c["id"],status)
+        if op in {"readStory","changeStory"}:
+            result = story.command(db,c,p,ROOT,REPO,status,require,card_design(db,c["id"])["design"])
+            if op == "changeStory":
+                pump(db,c["id"])
+            db.commit()
+            return result
         if op in {"readShootPlan","readShootPlanMarkdown","saveShootPlan","checkShot"}:
             result = shoot_plan(db,c,p)
             db.commit()

@@ -52,7 +52,7 @@ def verify_analysis(row, csrf):
 
 cli = argparse.ArgumentParser(description=__doc__)
 cli.add_argument("--library-only", action="store_true", help="Initialize the owner's prototype exclusions before the worker starts.")
-cli.add_argument("--delivery", action="store_true", help="Read the scheduled items from the owner API, including recorded public counters.")
+cli.add_argument("--delivery", action="store_true", help="Check the current manual or scheduled intelligence edition against visible cards and its metric evidence.")
 cli.add_argument("--analysis", action="store_true", help="Exercise the first selected Reel's production conversation.")
 args = cli.parse_args()
 
@@ -84,42 +84,59 @@ try:
             chat = api("references-chat/" + library["items"][0]["id"])
             assert isinstance(chat.get("turns"), list)
         print("STUDIO_PASSWORDLESS_VISITOR_OK items=" + str(len(library["items"])))
-    status = library["scout"]["status"]
-    assert status in {"waiting", "running", "ready", "empty", "auth_required", "quota", "unavailable", "partial"}
-    print(f"STUDIO_OWNER_PROTOTYPES_OK items={len(library['items'])} retention={library['retentionDays']} scout={status}")
+    settings = api("intelligence/settings")
+    assert len(settings["profiles"]) == 15 and settings["timezone"] == "Europe/Moscow", "Intelligence settings unavailable"
+    print(f"STUDIO_OWNER_PROTOTYPES_OK items={len(library['items'])} retention={library['retentionDays']}")
     if args.delivery or args.analysis:
-        path = Path("/var/lib/vernatun-content/scout/status.json")
+        index = api("intelligence/runs")
+        state = index.get("status") or {}
+        run_id = (index.get("pending") or {}).get("requestId") or state.get("runId")
+        if not run_id and index["runs"]:
+            run_id = index["runs"][0]["runId"]
+        if not run_id:
+            raise SystemExit("STUDIO_SCOUT_NO_RUN next=" + str(state.get("nextRunAt")))
+        # Keep polling this request even if a new edition starts during verification.
         deadline = time.monotonic() + 18 * 60
-        state = json.loads(path.read_text())
-        while state.get("status") == "running" and time.monotonic() < deadline:
+        while True:
+            state = next((r for r in index["runs"] if r["runId"] == run_id), None)
+            if state:
+                break
+            if time.monotonic() >= deadline:
+                raise SystemExit("STUDIO_SCOUT_VERIFICATION_TIMEOUT")
             time.sleep(10)
-            state = json.loads(path.read_text())
-        library = api("prototypes")
-        keys = ("status", "slotAt", "deliveredCount", "nextRunAt", "lastAttemptAt", "lastSuccessAt")
+            index = api("intelligence/runs")
+        keys = ("runId", "status", "slotAt", "targetCount", "deliveredCount", "updatedCount", "reserveCount", "hypothesisCount")
         print("STUDIO_SCOUT_DELIVERY", json.dumps({key: state.get(key) for key in keys}, sort_keys=True))
-        raw = Path("/var/lib/vernatun-content/scout/reel-prototypes.json")
-        rows = json.loads(raw.read_text()) if raw.is_file() else []
-        urls = {r["url"] for r in rows if state.get("slotAt") and r.get("slotAt") == state["slotAt"]}
-        items = [r for r in library["items"] if r.get("source") == "scout" and r.get("url") in urls and r.get("comparison")]
-        assert len(items) <= 3
-        for row in items:
-            assert re.fullmatch(r"https://www\.instagram\.com/reel/[A-Za-z0-9_-]{1,64}/", row["url"])
-            metrics = {key: row[key] for key in ("views", "likes", "comments", "shares", "saves")
-                       if type(row.get(key)) is int and row[key] >= 0}
-            comparison = row["comparison"]
-            assert 5 <= comparison["sampleSize"] <= 12
-            assert comparison["author"] == row["author"].lower()
-            assert 0 < 2 * comparison["medianViews"] <= metrics["views"]
-            assert 0 < 2 * comparison["medianLikes"] <= metrics["likes"]
-            chat = api("references-chat/" + row["id"])
-            assert isinstance(chat.get("turns"), list)
-            print("STUDIO_SCOUT_REEL", row["url"], json.dumps(metrics, sort_keys=True), json.dumps(comparison, sort_keys=True), "chat=accessible")
-        outcome = "complete" if len(items) == 3 else "partial" if items else "empty"
-        print(f"STUDIO_SCOUT_DELIVERY_VISIBLE count={len(items)} target=3 result={outcome}", flush=True)
+        if state["status"] not in {"ready", "partial", "empty"}:
+            raise SystemExit("STUDIO_SCOUT_SEARCH_INCOMPLETE status=" + str(state["status"]))
+        edition = api("intelligence/runs/" + run_id)
+        references, target = edition["references"], state["targetCount"]
+        assert edition["search_queries"] and edition["source_checks"], "Missing live search receipt"
+        assert 0 <= len(references) == state["deliveredCount"] <= target and target > 0
+        assert (len(references) == target) == (state["status"] == "ready")
+        assert (len(references) == 0) == (state["status"] == "empty")
+        assert len({r["url"] for r in references}) == len(references)
+        library_rows = {row["url"]:row for row in api("prototypes")["items"]}
+        items = []
+        for ref in references:
+            row = library_rows.get(ref["url"])
+            assert row, "Delivered reference no longer visible: " + ref["url"]
+            intelligence = row.get("intelligence") or {}
+            original = ref["intelligence"]
+            assert intelligence.get("reference_id") == original["reference_id"]
+            assert original["platform"] in {"instagram", "youtube", "tiktok"} and original["original_url"] == ref["url"]
+            assert original["virality_status"] in {"confirmed_viral", "confirmed_popular"}
+            metrics = {k:original[k] for k in ("views", "likes", "comments", "shares") if original.get(k) is not None}
+            assert type(metrics.get("views")) is int and all(type(v) is int and v >= 0 for v in metrics.values())
+            assert original["metrics_source_url"] and original["metrics_measured_at"] and original["evidence"]
+            assert isinstance(api("references-chat/" + row["id"]).get("turns"), list)
+            print("STUDIO_SCOUT_REEL", row["url"], json.dumps(metrics, sort_keys=True), "chat=accessible")
+            items.append(row)
+        print(f"STUDIO_SCOUT_DELIVERY_VISIBLE count={len(items)} target={target} result={state['status']}", flush=True)
         if args.analysis:
             if items:
                 verify_analysis(items[0], csrf)
             else:
-                print("STUDIO_REEL_ANALYSIS_SKIPPED no_scheduled_reels")
+                print("STUDIO_REEL_ANALYSIS_SKIPPED no_new_references")
 finally:
     if csrf: api("session","DELETE",{},csrf)

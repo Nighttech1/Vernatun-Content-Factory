@@ -2,19 +2,22 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { FeedPost } from "@/lib/studio/feed-types";
-import { ArrowUpRight, Bookmark, Film, RefreshCw, Plus, Tag, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Bookmark, Film, RefreshCw, Search, Plus, Tag, Trash2, X } from "lucide-react";
 import { errorText, ProductionError, productionRequest, type CardSummary } from "../production/client";
 import { embedUrl } from "./embed";
-import { ReelFilters, matchesReel, reelTags, uniqueTags, type ReelSort } from "./ReelFilters";
+import { ReelFilters, matchesReel, uniqueTags, type ReelSort } from "./ReelFilters";
 import { ReelGalleryCard } from "./ReelGalleryCard";
 import { ProductionVideoPicker } from "./ProductionVideoPicker";
+import { FindReels, type Launch, type Runs } from "./FindReels";
+import { type Intel, ReferenceEvidence, filterFields, type GalleryFilters, intelSummary, label, matchesIntel, num, objects, safeLink, textValue } from "./ReferenceEvidence";
 import styles from "./prototypes.module.css";
 
 const metrics = {views: "Просмотры", likes: "Лайки", comments: "Комментарии", shares: "Репосты", saves: "Сохранения"};
-const sourceLabels = {instagram: "Instagram", picmany: "PicMany", imginn: "Imginn", legacy: "Архив ленты Студии"};
+const sourceLabels = {live_web:"Открытый источник", instagram: "Instagram", picmany: "PicMany", imginn: "Imginn", legacy: "Архив ленты Студии"};
 type Metric = keyof typeof metrics;
 type Prototype = Record<Metric, number | null> & {
   id: string; title: string; url: string; coverUrl?: string; caption?: string; sends?: number | null; tags: string[]; source: "manual" | "scout";
+  intelligence?: Intel | null; decision: string;
   comparison?: {medianViews: number; medianLikes: number; sampleSize: number} | null;
   pinned: boolean; createdAt: string; expiresAt: string | null; author: string | null; metricsObservedAt: string | null; publishedAt: string | null;
   metricSource: keyof typeof sourceLabels | null; metricSourceUrl: string | null;
@@ -24,7 +27,7 @@ type ScoutStatus = {
   lastSuccessAt: string | null; nextRunAt: string | null; slotAt: string | null; deliveredCount: number | null;
 };
 type Library = {items: Prototype[]; retentionDays: number; tags: string[]; scout?: ScoutStatus};
-type Props = {csrf: string | null | undefined; onCard: (card: CardSummary) => void; feed: FeedPost[]};
+type Props = {csrf: string | null | undefined; onCard: (card: CardSummary, monitor?: "source" | "script") => void; feed: FeedPost[]};
 const date = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", timeZone: "Europe/Moscow"});
 const moscowTime = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", year:"numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow"});
 const metricKeys = Object.keys(metrics) as Metric[];
@@ -33,7 +36,6 @@ function splitTags(text: string) {
   const values = text.split(",").map(t => t.trim().replace(/^#+/, "").trim()).filter(Boolean);
   return values.filter((tag, index) => values.findIndex(t => t.toLocaleLowerCase() === tag.toLocaleLowerCase()) === index);
 }
-const sourceFilters = {all: "Все", manual: "Мои", scout: "Подборка", pinned: "Закреплённые"};
 export function PrototypeLibrary({csrf, onCard, feed}: Props) {
   return <section aria-label="Рилсы-прототипы" className={styles.panel} tabIndex={0} data-testid="reel-prototypes">
     {!csrf && <header className={styles.heading}><Film size={21} aria-hidden/><h2>Референсы</h2></header>}
@@ -53,10 +55,26 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
   const [newTag, setNewTag] = useState("");
   const [addedTag, setAddedTag] = useState("");
   const [query, setQuery] = useState("");
-  const [source, setSource] = useState<keyof typeof sourceFilters>("all");
+  const toolbar=useRef<HTMLDivElement>(null);
+  const showNew=useRef(false);
+  const [runs,setRuns] = useState<Runs|null>(null);
+  const [find,setFind] = useState(false);
+  const [similar,setSimilar] = useState<Intel|null>(null);
+  const [extra,setExtra] = useState<GalleryFilters>({});
+  const [runError,setRunError] = useState("");
+  const terminalSignature=useRef("");
+  const runSequence=useRef(0);
   const [sort, setSort] = useState<ReelSort>("recent");
   const [tag, setTag] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [full,setFull]=useState<Prototype|null>(null);
+  useEffect(()=>{
+    setFull(null);
+    if(!selected)return;
+    const ac=new AbortController();
+    productionRequest<{item:Prototype}>(`/prototypes/${selected}/review`,{method:"POST",body:"{}",signal:ac.signal},csrf).then(({item})=>{if(!ac.signal.aborted)setFull(item);}).catch(e=>{if(!ac.signal.aborted)setError(errorText(e));});
+    return ()=>ac.abort();
+  },[selected,csrf]);
   const requestSeq = useRef(0);
   const locked = useRef(false);
   const report = useCallback((err: unknown) => {
@@ -79,6 +97,41 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
     return () => {controller.abort(); clearInterval(timer); document.removeEventListener("visibilitychange", activeRefresh);};
   }, [refresh]);
 
+  const runState=textValue(runs?.status.status);
+  const searching=Boolean(runs?.pending || ["queued","running","retrying"].includes(runState));
+  const poll=useCallback(async (signal?:AbortSignal) => {
+    const sequence=++runSequence.current;
+    try {
+      const r=await productionRequest<Runs>("/intelligence/runs",{signal});
+      if(signal?.aborted || runSequence.current!==sequence)return;
+      setRuns(r);setRunError("");
+      const receipt=[r.status.runId,r.status.lastAttemptAt,r.status.status,r.status.deliveredCount].join("/");
+      if(terminalSignature.current && receipt!==terminalSignature.current && !r.pending && !["running","queued","retrying"].includes(textValue(r.status.status))) {
+        await refresh(signal);
+        if(!signal?.aborted && showNew.current){
+          showNew.current=false;
+          requestAnimationFrame(()=>toolbar.current?.closest("section")?.scrollTo({top:0}));
+        }
+      }
+      terminalSignature.current=receipt;
+    } catch(e) {if(!signal?.aborted && runSequence.current===sequence)setRunError(errorText(e));}
+  },[refresh]);
+  useEffect(()=>{
+    const ac=new AbortController();void poll(ac.signal);
+    const timer=window.setInterval(()=>{if(!document.hidden)void poll(ac.signal);},searching?3000:60000);
+    return ()=>{ac.abort();clearInterval(timer);};
+  },[poll,searching]);
+  async function launch(options:Launch={}) {
+    return change(async()=>{
+      const receipt=await productionRequest<{requestId:string;requestedAt:string}>("/intelligence/runs",{method:"POST",body:JSON.stringify({requestId:crypto.randomUUID(),...options})},csrf);
+      showNew.current=true;
+      terminalSignature.current="queued/"+receipt.requestId;
+      ++runSequence.current;
+      setRuns(old=>({status:old?.status||{},runs:old?.runs||[],pending:receipt}));
+      setSort("recent");setExtra({});setQuery("");setTag("");
+      void poll();
+    });
+  }
   async function change(action: () => Promise<void>) {
     if (locked.current) return false;
     locked.current = true; ++requestSeq.current; setBusy(true); setError("");
@@ -86,13 +139,14 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
     catch (err) { report(err); return false; }
     finally { locked.current = false; setBusy(false); }
   }
-  async function save(id: string | null, fields: Partial<Pick<Prototype, "url" | "tags" | "title" | "pinned">>) {
+  async function save(id: string | null, fields: Partial<Pick<Prototype, "url" | "tags" | "title" | "pinned" | "decision">>) {
     return change(async () => {
       const {item} = await productionRequest<{item: Prototype}>(id ? `/prototypes/${id}` : "/prototypes",
         {method: id ? "PATCH" : "POST", body: JSON.stringify(fields)}, csrf);
       setData(prev => prev && {...prev, tags:[...new Set([...(prev.tags || []), ...item.tags])], items:[item, ...prev.items.filter(row => row.id !== item.id)]});
+      if(selected===item.id)setFull(item);
       window.dispatchEvent(new Event("studio-reel-prototypes-changed"));
-      if (!id) {setAdd(false); setTag(""); setSource("all"); setSelected(item.id);}
+      if (!id) {setAdd(false); setTag(""); setSelected(item.id);}
     });
   }
   async function createTag(e: FormEvent) {
@@ -112,13 +166,14 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
       setSelected(null);
     });
   }
-  async function openAnalysis(item: Prototype) {
+  async function openAnalysis(item: Prototype, script=false) {
     await change(async () => {
       const card = await productionRequest<CardSummary>(`/prototypes/${encodeURIComponent(item.id)}/draft`, {
         method: "POST", body: JSON.stringify({}),
       }, csrf);
+      if(script) await productionRequest(`/cards/${card.id}/story`,{method:"POST",body:JSON.stringify({action:"generate",requestId:crypto.randomUUID()})},csrf);
       setSelected(null);
-      onCard(card);
+      onCard(card,script ? "script" : "source");
     });
   }
   const all = data?.items || [];
@@ -130,24 +185,34 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
     const sourceUrl = embedUrl(row.url);
     const post = sourceUrl ? feedByUrl.get(sourceUrl) : undefined;
     const caption = row.caption || post?.description;
-    return {...row, sourceUrl, caption, coverUrl: row.coverUrl || post?.thumbUrl, tags: reelTags(row.tags, row.title, caption)};
+    return {...row, sourceUrl, caption, coverUrl: row.coverUrl || post?.thumbUrl, tags: row.tags};
   });
   const tags = uniqueTags([...(data?.tags || []), ...enriched.flatMap(row => row.tags)]);
   const activeTag = tags.includes(tag) ? tag : "";
-  const rows = enriched.filter(row => (row.source === "manual" || row.comparison || source === "pinned") && (source === "all" || (source === "pinned" ? row.pinned : row.source === source)) && matchesReel(query, activeTag, row.tags, row.title, row.caption, row.author)).sort((a,b) => {
+  const rows = enriched.filter(row => matchesIntel(row.intelligence,extra,row.decision||"active") && matchesReel(query,activeTag,row.tags,row.title,row.caption,row.author,textValue(row.intelligence?.adaptation_description))).sort((a,b) => {
+    if (sort === "score" || sort==="growth") {
+      const key=sort==="score"?"total_score":"outlier_multiplier";
+      return (num(b.intelligence?.[key]) ?? -1)-(num(a.intelligence?.[key]) ?? -1) || b.createdAt.localeCompare(a.createdAt);
+    }
+    if (sort==="freshness") return (b.publishedAt||"").localeCompare(a.publishedAt||"") || b.createdAt.localeCompare(a.createdAt);
     if (sort === "title") return a.title.localeCompare(b.title,"ru");
     if (sort === "views" || sort === "likes") return (b[sort] ?? -1) - (a[sort] ?? -1) || b.createdAt.localeCompare(a.createdAt);
     if (sort === "tags") return Number(!a.tags.length) - Number(!b.tags.length) || (a.tags[0] || "").localeCompare(b.tags[0] || "","ru") || b.createdAt.localeCompare(a.createdAt);
-    return sort === "oldest" ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt);
+    if(sort === "oldest") return a.createdAt.localeCompare(b.createdAt);
+    return b.createdAt.localeCompare(a.createdAt)
+      || Number(Boolean(b.intelligence?.is_daily_favorite))-Number(Boolean(a.intelligence?.is_daily_favorite))
+      || (num(b.intelligence?.total_score) ?? -1)-(num(a.intelligence?.total_score) ?? -1);
   });
-  const detail = all.find(row => row.id === selected);
+  const detail = full?.id===selected ? full : all.find(row => row.id===selected);
+  function updateFilter(k:string,value:string){setExtra(v=>({...v,[k]:value}));}
   return <>
-    <header className={styles.heading}>
+    <div ref={toolbar} data-reel-toolbar><header className={styles.heading}>
       <Film size={21} aria-hidden/><h2>Референсы</h2>
       <div className={styles.headingActions}>
         <button className={styles.primary} type="button" disabled={!data || busy} aria-expanded={add} aria-label="Добавить рилс" title="Добавить рилс"
           onClick={() => {setAdd(v => !v); setAddingTag(false);}}><Plus size={17} aria-hidden/></button>
-        <button type="button" disabled={busy} aria-label="Обновить подборку" title="Обновить подборку" onClick={() => void change(() => refresh())}><RefreshCw size={16} aria-hidden/></button>
+        <button type="button" disabled={busy || searching} aria-label="Обновить подборку" title="Запустить новый поиск" onClick={() => void launch()}><RefreshCw size={16} aria-hidden/></button>
+        <button type="button" aria-label="Найти Reels" title="Настроить поиск и посмотреть историю" onClick={()=>{setSimilar(null);setFind(true);}}><Search size={16} aria-hidden/></button>
         <button type="button" disabled={!data || busy} aria-expanded={addingTag} aria-label="Создать тег" title="Создать тег"
           onClick={() => {setAddingTag(v => !v); setAdd(false); setAddedTag("");}}><Tag size={16} aria-hidden/></button>
       </div>
@@ -155,28 +220,34 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
         {data?.scout?.lastSuccessAt ? <time dateTime={data.scout.lastSuccessAt}>{moscowTime.format(new Date(data.scout.lastSuccessAt))} МСК</time> : data ? "Ещё не обновлялась" : "Загрузка…"}
       </small>
     </header>
+    <ReelFilters query={query} setQuery={setQuery} tag={activeTag} setTag={setTag} tags={tags} sort={sort} setSort={setSort} active={Object.values(extra).some(Boolean)}>
+      <details className={styles.extraFilters}><summary>Параметры референсов</summary><div className={styles.selects}>
+        {Object.entries(filterFields).map(([k,title])=><label key={k}>{title}<select value={extra[k]||""} onChange={e=>updateFilter(k,e.target.value)}><option value="">Любые</option>
+          {[...new Set(all.map(r=>r.intelligence?.[k]).filter(v=>typeof v==="string"||typeof v==="number").map(String))].sort((a,b)=>a.localeCompare(b,"ru",{numeric:true})).map(v=><option key={v} value={v}>{label(v)}</option>)}</select></label>)}
+        <label>Свежесть<select value={extra.freshness||""} onChange={e=>updateFilter("freshness",e.target.value)}><option value="">Любая</option>{[1,3,7,14,30].map(v=><option key={v} value={v}>{v} дн.</option>)}</select></label>
+        <label>Решение<select value={extra.decision||"active"} onChange={e=>updateFilter("decision",e.target.value)}><option value="active">В подборке</option><option value="deferred">Отложенные</option><option value="rejected">Отклонённые</option></select></label>
+      </div></details>
+    </ReelFilters></div>
+    {(searching || runState || runError) && <p role="status" aria-live="polite" className={styles.statusLine}>{runError || (searching ? (runState==="running"?"Разведка ищет референсы…":runState==="retrying"?"Повторяем поиск…":"Поиск поставлен в очередь") : [label(runState),typeof runs?.status.deliveredCount==="number" && "Новых: "+runs.status.deliveredCount,textValue(runs?.status.reason || runs?.status.shortfall_reason)].filter(Boolean).join(" · "))}</p>}
     {addingTag && <form className={styles.form} onSubmit={createTag}>
       <label>Новый тег<input value={newTag} maxLength={40} required pattern="[^,]+" placeholder="Армянская кухня" onChange={e => setNewTag(e.target.value)}/></label>
       <div className={styles.actions}><button type="submit" className={styles.primary} disabled={busy || !newTag.trim()}>Сохранить тег</button>
         <button type="button" onClick={() => setAddingTag(false)}>Отмена</button></div></form>}
     {addedTag && <small role="status">Тег «{addedTag}» доступен для рилсов.</small>}
     {add && <PrototypeForm catalog={tags} busy={busy} onSave={fields => save(null, fields)} onCancel={() => setAdd(false)}/>}
-    <ReelFilters query={query} setQuery={setQuery} tag={activeTag} setTag={setTag} tags={tags} sort={sort} setSort={setSort} active={source !== "all"}>
-      <div aria-label="Источник прототипов" className={styles.segments}>{Object.entries(sourceFilters).map(([value,label]) =>
-        <button type="button" aria-pressed={source === value} key={value} onClick={() => setSource(value as keyof typeof sourceFilters)}>{label}</button>)}</div>
-    </ReelFilters>
     {error && !detail && <div role="alert" className={styles.error}>{error} <button type="button" onClick={() => void refresh()}>Обновить</button></div>}
     <div className={styles.rows}>{rows.map(row => {
       const driveId = row.sourceUrl?.match(/^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/preview$/)?.[1];
       const cover = row.coverUrl || (driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w480` : undefined);
       return <ReelGalleryCard key={row.id} title={row.title} description={row.caption} cover={cover}
-        pinned={row.pinned} tags={row.tags} byline={[row.author && "@" + row.author.replace(/^@/, ""), row.comparison && liftLabel(row)].filter(Boolean).join(" · ")}
+        pinned={row.pinned} tags={row.tags} byline={[row.intelligence && intelSummary(row.intelligence), row.intelligence && row.publishedAt && date.format(new Date(row.publishedAt)), row.author && "@" + row.author.replace(/^@/, ""), row.comparison && liftLabel(row)].filter(Boolean).join(" · ")}
         counts={driveId ? undefined : {likes: row.likes, views: row.views, sends: row.sends}}
         onOpen={() => {setError(""); setSelected(row.id);}}/>;
     })}
     {!rows.length && <p className={styles.empty}>{!data ? (error ? "Список недоступен" : "Загрузка прототипов…") : all.length ? "По этому фильтру рилсов пока нет." : "Добавьте ссылку на первый рилс. Здесь же появятся рекомендации для клуба."}</p>}</div>
     {detail && <PrototypeDetail key={detail.id} catalog={tags} item={detail} busy={busy} error={error} save={fields => save(detail.id,fields)}
-      remove={() => void remove(detail)} openAnalysis={() => void openAnalysis(detail)} close={() => {setSelected(null); setError("");}}/>}
+      remove={() => void remove(detail)} openAnalysis={script => void openAnalysis(detail,script)} findSimilar={()=>{setSimilar(detail.intelligence||null);setSelected(null);setFind(true);}} close={() => {setSelected(null); setError("");}}/>}
+    {find && <FindReels tags={tags} runs={runs} similar={similar} busy={busy||searching} error={error} launch={launch} close={()=>setFind(false)}/>}
   </>;
 }
 
@@ -199,7 +270,7 @@ function PrototypeForm({item, catalog, busy, onSave, onCancel}: {item?: Prototyp
     if (await onSave(fields)) onCancel();
   }
   return <form className={styles.form} onSubmit={submit}>
-    {!item && <label>Ссылка на Instagram или видео в Google Диске<input type="url" required maxLength={2000} value={url} onChange={e => setUrl(e.target.value)} placeholder="https://www.instagram.com/reel/…"/></label>}
+    {!item && <label>Ссылка на Instagram, TikTok, YouTube Shorts или Google Диск<input type="url" required maxLength={2000} value={url} onChange={e => setUrl(e.target.value)} placeholder="https://www.instagram.com/reel/…"/></label>}
     {!item && <><button type="button" aria-expanded={picker} onClick={() => setPicker(v => !v)}>Выбрать видео из производства</button>
       {picker && <ProductionVideoPicker pick={choice => {setUrl(choice.url); setTitle(v => v || choice.title.slice(0,160)); setPicker(false);}}/>}</>}
     <label>Название<input value={title} maxLength={160} onChange={e => setTitle(e.target.value)} placeholder="Как запомнить этот рилс"/></label>
@@ -221,18 +292,20 @@ function liftLabel(item: Prototype) {
   return `Просмотры ×${ratio(item.views / c.medianViews)} · лайки ×${ratio(item.likes / c.medianLikes)}`;
 }
 
-function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis, close}: {item: Prototype; catalog:string[]; busy:boolean; error:string;
-  save:(fields:Partial<Pick<Prototype,"tags"|"pinned"|"title">>)=>Promise<boolean>; remove:()=>void; openAnalysis:()=>void; close:()=>void}) {
+function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis, findSimilar, close}: {item: Prototype; catalog:string[]; busy:boolean; error:string;
+  save:(fields:Partial<Pick<Prototype,"tags"|"pinned"|"title"|"decision">>)=>Promise<boolean>; remove:()=>void; openAnalysis:(script?:boolean)=>void; findSimilar:()=>void; close:()=>void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [edit,setEdit] = useState(false);
   const [confirm,setConfirm] = useState(false);
   const src = embedUrl(item.url);
   const isDrive = src?.startsWith("https://drive.google.com/");
+  const viewsProof = objects(item.intelligence?.metric_snapshots).find(v=>v.metric==="views" && v.value===item.views && v.source_url===item.metricSourceUrl);
+  const metricLabel = viewsProof?.source_type==="third_party" ? "Сторонний замер" : viewsProof?.source_type==="original_platform" ? "Площадка оригинала" : item.metricSource && sourceLabels[item.metricSource];
   useEffect(() => {const el=dialog.current; el?.showModal(); return () => {el?.close();};}, []);
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby="prototype-title" onCancel={e => {e.preventDefault(); close();}}>
     <header className={styles.heading}><h2 id="prototype-title">{item.title}</h2><button type="button" onClick={close} aria-label="Закрыть прототип"><X size={20}/></button></header>
     <div className={styles.detail}><div className={styles.media}>{src && <iframe src={src} title={`Просмотр рилса «${item.title}»`} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>}
-      <a href={src ? item.url : undefined} target="_blank" rel="noopener noreferrer">Открыть в {isDrive ? "Google Диске" : "Instagram"} <ArrowUpRight size={16}/></a>
+      <a href={src ? item.url : undefined} target="_blank" rel="noopener noreferrer">{isDrive ? "Открыть в Google Диске" : "Открыть оригинал"} <ArrowUpRight size={16}/></a>
       <small>{isDrive ? "Видео доступно только тем, кому открыт доступ на Диске. Если плеер просит войти, откройте файл на Диске." : "Для просмотра здесь автор должен разрешить встраивание публичного рилса."}</small></div>
     <div className={styles.controls}><div className={styles.tags}>{item.tags.map(t => <span key={t}>#{t}</span>)}</div>
       <p>{item.source === "manual" ? "Добавлен вами" : "Подборка для клуба"} · {item.expiresAt && !item.pinned ? `До ${date.format(new Date(item.expiresAt))}` : "Хранится до ручного удаления"}</p>
@@ -241,12 +314,18 @@ function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis
         {item.comparison && <div><strong>{liftLabel(item)}</strong><p>Медиана по {item.comparison.sampleSize} предыдущим рилсам автора: {count.format(item.comparison.medianViews)} просмотров и {count.format(item.comparison.medianLikes)} лайков.</p></div>}
         <dl>{metricKeys.map(key => <div key={key}><dt>{metrics[key]}</dt><dd>{item[key] == null ? "Нет данных" : count.format(item[key])}</dd></div>)}</dl>
         <small>Источник показателей · {item.metricSource && item.metricSourceUrl
-          ? <a className={styles.metricSource} href={item.metricSourceUrl} target="_blank" rel="noopener noreferrer">{sourceLabels[item.metricSource]} <ArrowUpRight size={12}/></a>
+          ? <a className={styles.metricSource} href={safeLink(item.metricSourceUrl)} target="_blank" rel="noopener noreferrer">{metricLabel} <ArrowUpRight size={12}/></a>
           : item.metricSource ? sourceLabels[item.metricSource] : "Не указан в архиве"}</small>
         {item.publishedAt && <small>Ролик опубликован {date.format(new Date(item.publishedAt))}</small>}
         {item.metricsObservedAt && <small>Проверено {moscowTime.format(new Date(item.metricsObservedAt))} МСК</small>}
       </section>}
-      <div className={styles.actions}><button type="button" className={styles.primary} disabled={busy} onClick={openAnalysis}>Разобрать в чате</button></div>
+      {item.intelligence && !Array.isArray(item.intelligence.source_urls) && <small role="status">Открываем доказательства…</small>}
+      {item.intelligence && Array.isArray(item.intelligence.source_urls) && <><ReferenceEvidence intel={item.intelligence}/><div className={styles.actions}>
+        <button type="button" disabled={busy} onClick={findSimilar}>Найти похожие</button>
+        <button type="button" disabled={busy} onClick={()=>openAnalysis(true)}>{item.intelligence.is_daily_favorite?"Открыть на согласование":"Сценарий"}</button>
+        {(item.decision==="active"?[["deferred","Отложить"],["rejected","Отклонить"]]:[["active","Вернуть в подборку"]]).map(([decision,title])=><button type="button" key={decision} disabled={busy} onClick={async()=>{if(await save({decision}))close();}}>{title}</button>)}
+      </div></>}
+      <div className={styles.actions}><button type="button" className={styles.primary} disabled={busy} onClick={()=>openAnalysis()}>Разобрать в чате</button></div>
       <div className={styles.actions}><button type="button" aria-pressed={item.pinned} disabled={busy} onClick={() => void save({pinned:!item.pinned})}><Bookmark size={15} fill={item.pinned ? "currentColor":"none"}/>{item.pinned ? "Открепить" : "Закрепить"}</button>
         <button type="button" aria-expanded={edit} onClick={() => setEdit(v => !v)}>Название и теги</button>
         <button type="button" aria-expanded={confirm} onClick={() => setConfirm(v => !v)}><Trash2 size={15}/>Удалить</button></div>

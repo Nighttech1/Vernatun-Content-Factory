@@ -13,6 +13,8 @@ import time
 
 
 MESSAGES = {
+    "live_search_unavailable":"Исполнитель не подтвердил использование живого веб-поиска.",
+    "search_budget":"Исчерпан лимит поисковых запросов разведки.",
     "no_dictation_speech":"Не удалось разобрать речь. Запишите голос ещё раз.",
     "invalid_recording":"Не удалось распознать аудиофайл. Запишите голос ещё раз.",
     "dictation_too_long":"Запишите пожелание длительностью до двух минут.",
@@ -94,10 +96,21 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def run(argv, cwd, guard, *, data=b"", env=None, timeout=120, error="engine_unavailable"):
+def run(argv, cwd, guard, *, data=b"", env=None, timeout=120, error="engine_unavailable", events=None):
     """Drain both pipes concurrently, bounding resident output even for verbose encoders."""
     clean = env or {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
     stdout, stderr = bytearray(), bytearray()
+    event_errors = []
+    def trace(pipe, buf):
+        with pipe:
+            for raw in iter(lambda: pipe.readline(2_000_001), b""):
+                buf.extend(raw[-8192:])
+                del buf[:-32768]
+                if not event_errors:
+                    try:
+                        events(raw)
+                    except Failure as exc:
+                        event_errors.append(exc)
     def drain(pipe, buf):
         with pipe:
             while chunk := pipe.read(32768):
@@ -113,13 +126,15 @@ def run(argv, cwd, guard, *, data=b"", env=None, timeout=120, error="engine_unav
                                      cwd=cwd, env=clean, start_new_session=True, close_fds=True)
         except OSError as exc:
             raise Failure(error) from exc
-        threads = [threading.Thread(target=drain, args=pair, daemon=True)
-                   for pair in [(child.stdout, stdout), (child.stderr, stderr)]]
+        threads = [threading.Thread(target=trace if events else drain, args=(child.stdout, stdout), daemon=True),
+                   threading.Thread(target=drain, args=(child.stderr, stderr), daemon=True)]
         for thread in threads:
             thread.start()
         try:
             end = time.monotonic() + timeout
             while child.poll() is None:
+                if event_errors:
+                    raise event_errors[0]
                 guard()
                 if time.monotonic() >= end:
                     raise Failure("timeout")
@@ -133,6 +148,8 @@ def run(argv, cwd, guard, *, data=b"", env=None, timeout=120, error="engine_unav
             child.wait()
             for thread in threads:
                 thread.join(timeout=3)
+    if event_errors:
+        raise event_errors[0]
     return child.returncode, bytes(stdout), bytes(stderr)
 
 
@@ -198,7 +215,7 @@ def sandbox_filesystem():
 
 
 def model_json(work, prompt, guard, *, images=(), schema=None, public_search=False,
-               requested_model=None, reasoning=None, session=None):
+               requested_model=None, reasoning=None, session=None, search_receipt=None):
     binary, home, env = session or subscription_session(work, guard)
     # The native sandbox must deny arbitrary host reads, including CLI credentials.
     # Probe the installed binary with this same configuration before inference.
@@ -225,6 +242,10 @@ def model_json(work, prompt, guard, *, images=(), schema=None, public_search=Fal
                         'browser_use', 'computer_use', 'multi_agent'):
             argv += ['--disable', feature]
         model = requested_model or os.environ.get("STUDIO_CODEX_MODEL")
+        if search_receipt is not None:
+            if not public_search:
+                raise Failure("live_search_unavailable")
+            argv.append("--json")
         if model:
             argv += ['--model', model]
         if schema:
@@ -234,7 +255,8 @@ def model_json(work, prompt, guard, *, images=(), schema=None, public_search=Fal
         for image in images:
             argv += ['--image', str(image)]
         rc, out, err = run([*argv, '-'], work, guard, env=env, data=prompt.encode(),
-                           timeout=int(os.environ.get("STUDIO_MODEL_TIMEOUT", "600")))
+                           timeout=int(os.environ.get("STUDIO_MODEL_TIMEOUT", "600")),
+                           **({"events": search_receipt.event} if search_receipt is not None else {}))
         if rc:
             diagnostic = (err + out).lower()
             if any(x in diagnostic for x in (b"rate limit", b"usage limit", b"quota", b"429 too many")):

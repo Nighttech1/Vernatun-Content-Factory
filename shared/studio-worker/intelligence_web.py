@@ -1,0 +1,215 @@
+"""Receipts produced by Codex's hosted live web tool, never by the assistant's prose."""
+import json
+import re
+from urllib.parse import urlsplit, urlunsplit
+
+from runtime import Failure
+
+DOMAINS = {"instagram": ("instagram.com",), "tiktok": ("tiktok.com",),
+           "youtube": ("youtube.com", "youtu.be"), "shorti": ("shorti.ai",), "later": ("later.com",),
+           "trari": ("trari.app", "trari.ai", "trari.com"), "viralhooks": ("viralhooks.co", "viralhooks.ai", "viralhooks.com")}
+BLOCKED = ("apify.com", "apify.io", "picmany.com", "rapidapi.com", "scraperapi.com",
+           "instaloader.github.io", "brightdata.com", "scrapingbee.com")
+
+
+def host_is(host, domain):
+    return host == domain or host.endswith("." + domain)
+
+
+def public_url(value):
+    if not isinstance(value, str) or len(value) > 1800 or re.search(r'[\s\\\x00-\x1f]', value):
+        return None
+    try:
+        p = urlsplit(value)
+        host = p.hostname or ""
+        if (p.scheme != "https" or p.username or p.password or p.port is not None
+                or not re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,63}", host)
+                or any(host_is(host, d) for d in BLOCKED + ("localhost", "internal", "local"))):
+            return None
+        return urlunsplit(("https", host, p.path or "/", p.query, ""))
+    except ValueError:
+        return None
+
+
+def source_type(url):
+    p = urlsplit(url)
+    if p.hostname and host_is(p.hostname, "tiktok.com") and (p.hostname.startswith("ads.") or "creativecenter" in p.path.lower()):
+        return "creative_center"
+    return next((key for key, hosts in DOMAINS.items() if any(host_is(p.hostname, d) for d in hosts)), "open_web")
+
+
+class WebReceipt:
+    def __init__(self, limit, sources):
+        self.limit = limit
+        self.sources = set(sources)
+        self.urls = set()
+        self.queries = []
+        self.finished = False
+        self.seen = set()
+        self.snippets = {}
+        self.opened = set()
+
+    def _url(self, value):
+        url = public_url(value)
+        if url and source_type(url) in self.sources:
+            self.urls.add(url)
+            return url
+
+    def results(self, value):
+        if isinstance(value, list):
+            for item in value[:100]:
+                self.results(item)
+        if isinstance(value, dict):
+            url = self._url(value.get("url"))
+            if url:
+                snippets = [value[k][:10000] for k in ("snippet","text","title","content") if isinstance(value.get(k),str)]
+                self.snippets.setdefault(url, []).extend(snippets)
+            for key in ("sources", "results", "items", "content"):
+                if isinstance(value.get(key), (list, dict)):
+                    self.results(value[key])
+
+    def event(self, raw):
+        try:
+            record = json.loads(raw)
+        except (ValueError, UnicodeError):
+            return
+        if not isinstance(record, dict):
+            return
+        item = record.get("item", {})
+        if not isinstance(item, dict) or item.get("type") != "web_search":
+            return
+        stage, ident = record.get("type"), item.get("id")
+        if stage not in ("item.started", "item.completed") or not isinstance(ident, str):
+            return
+        action = item.get("action") or {}
+        kind = action.get("type")
+        qs = action.get("queries") or [action.get("query") or item.get("query")]
+        if kind in (None, "search") and isinstance(qs,list):
+            for q in qs:
+                if isinstance(q,str) and q.strip() and (ident,q) not in self.seen:
+                    self.seen.add((ident,q))
+                    if len(self.seen) > self.limit:
+                        raise Failure("search_budget")
+                    self.queries.append(q[:300])
+        if stage == "item.completed":
+            if kind in (None,"search") and any(pair[0] == ident for pair in self.seen):
+                self.finished = True
+            self.results(action.get("sources"))
+            self.results(item.get("results"))
+            if kind in ("open_page", "find_in_page"):
+                url = self._url(action.get("url"))
+                if url:
+                    self.opened.add(url)
+
+    def export(self):
+        if not self.finished:
+            raise Failure("live_search_unavailable")
+        return {"queries":self.queries, "urls":sorted(self.urls), "opened":sorted(self.opened), "snippets":self.snippets}
+
+
+def clean_text(value):
+    import html
+    import unicodedata
+    return " ".join(unicodedata.normalize("NFKC", html.unescape(value)).casefold().split())
+
+
+def public_page(url, timeout):
+    """Read one already-discovered public page without credentials, redirects, scripts or third-party extractors."""
+    from http.client import HTTPSConnection
+    from html.parser import HTMLParser
+    from ipaddress import ip_address
+    import socket
+    import ssl
+    import time
+
+    class PageText(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.hidden=False
+            self.parts=[]
+        def handle_starttag(self, tag, attrs):
+            attr=dict(attrs)
+            if tag in ("script","style"):
+                self.hidden=True
+            if tag=="meta" and attr.get("content"):
+                self.parts.append(attr["content"])
+            if tag=="time" and attr.get("datetime"):
+                self.parts.append(attr["datetime"])
+        def handle_endtag(self,tag):
+            if tag in ("script","style"):
+                self.hidden=False
+        def handle_data(self,data):
+            if not self.hidden:
+                self.parts.append(data)
+
+    if not public_url(url):
+        return ""
+    p=urlsplit(url)
+    end=time.monotonic()+timeout
+    # Resolve once and pin the checked IP while retaining the original SNI/hostname for TLS.
+    choices=socket.getaddrinfo(p.hostname,443,type=socket.SOCK_STREAM)
+    if not choices or any(not ip_address(a[4][0]).is_global for a in choices):
+        return ""
+    af,kind,proto,_,sockaddr=choices[0]
+    with socket.socket(af,kind,proto) as raw:
+        raw.settimeout(timeout)
+        raw.connect(sockaddr)
+        conn=HTTPSConnection(p.hostname,timeout=timeout)
+        try:
+            conn.sock=ssl.create_default_context().wrap_socket(raw,server_hostname=p.hostname)
+            path=p.path or "/"
+            conn.request("GET",path+("?"+p.query if p.query else ""),
+                         headers={"Accept":"text/html,text/plain","User-Agent":"Vernatun-Reference-Verifier/1.0"})
+            resp=conn.getresponse()
+            if resp.status!=200 or resp.getheader("Content-Type","").split(";")[0] not in ("text/html","text/plain","application/xhtml+xml"):
+                return ""
+            data=bytearray()
+            while len(data)<1_200_000 and time.monotonic()<end:
+                chunk=resp.read1(32768)
+                if not chunk: break
+                data.extend(chunk)
+            parsed=PageText()
+            parsed.feed(data.decode("utf-8",errors="replace"))
+            return clean_text(" ".join(parsed.parts))[:500000]
+        finally:
+            conn.close()
+
+
+def verify_sources(candidates, trace, guard):
+    """Associate excerpts with actual tool results or a successful ordinary page read."""
+    from http.client import HTTPException
+    import time
+    urls=set(trace["urls"])
+    wanted={}
+    for c in candidates:
+        if not isinstance(c,dict):
+            continue
+        for field in ("evidence","metric_snapshots","baseline_samples","trend_samples"):
+            for e in c.get(field,[])[:40]:
+                if not isinstance(e,dict):
+                    continue
+                u=public_url(e.get("source_url"))
+                if u in urls:
+                    quote=e.get("excerpt") or e.get("evidence_excerpt")
+                    if isinstance(quote,str) and 3<=len(quote)<=750:
+                        wanted.setdefault(u,[]).append(quote)
+    texts={u:" ".join(trace.get("snippets",{}).get(u,[])) for u in wanted}
+    opened=set()
+    deadline=time.monotonic()+75
+    for u,quotes in list(wanted.items())[:40]:
+        guard()
+        texts[u]=clean_text(texts[u])
+        if all(clean_text(q) in texts[u] for q in quotes):
+            continue
+        remaining=deadline-time.monotonic()
+        if remaining<0.5:
+            break
+        try:
+            page=public_page(u,min(6,remaining))
+        except (OSError,HTTPException,ValueError):
+            page=""
+        if page:
+            texts[u]+=" "+page
+            opened.add(u)
+    trace["page_text"]=texts
+    trace["opened"]=sorted(opened)

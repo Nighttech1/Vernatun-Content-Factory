@@ -6,6 +6,7 @@ import {
   CalendarDays,
   ChartNoAxesColumn,
   Film,
+  Radar,
   Images,
   KeyRound,
   Megaphone,
@@ -29,6 +30,7 @@ export const SETTINGS_NAV_SECTIONS: SettingsNavSection[] = [
   { id: "settings-schedule", label: "Расписание", icon: CalendarDays },
   { id: "settings-publicist", label: "Публицист", icon: Megaphone },
   { id: "settings-reels", label: "Рилсы", icon: Film },
+  { id: "settings-reels-intelligence", label: "Разведка рилсов", icon: Radar },
 ];
 
 const SPRING = { type: "spring" as const, stiffness: 380, damping: 30 };

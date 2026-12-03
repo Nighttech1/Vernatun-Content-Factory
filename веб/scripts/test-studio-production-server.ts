@@ -47,6 +47,17 @@ async function test() {
     cookie = login.headers.get("Set-Cookie")!.split(";")[0];
     csrf = (await login.json()).csrfToken;
     assert(cookie.startsWith("studio_production_session="));
+    const intel = await ok("GET","intelligence/settings");
+    assert.equal(intel.profiles.length,15);
+    const configChange = {expectedRevision:intel.revision,settings:{target_count:4}};
+    assert.equal((await req("PATCH","intelligence/settings",configChange,{"X-Growth-CSRF":""})).status,403);
+    assert.equal((await ok("PATCH","intelligence/settings",configChange)).target_count,4);
+    assert.equal((await req("PATCH","intelligence/settings",configChange)).status,409);
+    const search = {requestId:randomUUID(),profile_ids:["R01"],overrides:{target_count:2}};
+    assert.equal((await req("POST","intelligence/runs",search,{"X-Growth-CSRF":""})).status,403);
+    assert.equal((await ok("POST","intelligence/runs",search)).state,"queued");
+    assert.equal((await ok("POST","intelligence/runs",search)).state,"existing");
+    assert.equal((await ok("GET","intelligence/runs")).pending.requestId,search.requestId);
     const {formats}: {formats: {id: string; stages: {id: string}[]}[]} = await ok("GET","catalog");
     const shorts = formats.find(f => f.id === "youtube-shorts");
     assert.ok(shorts?.stages.some(stage => stage.id === "reel_render"));
@@ -65,6 +76,10 @@ async function test() {
     assert.equal((await req("POST","prototypes/tags",{name:"Музыка"},{"X-Growth-CSRF":""})).status,403);
     assert.equal((await ok("POST","prototypes/tags",{name:"Музыка"})).tag,"Музыка");
     assert.equal((await ok("POST","prototypes/tags",{name:"#музыка"})).tag,"Музыка");
+    assert.equal((await req("PATCH","prototypes/tags",{name:"Музыка",newName:"Звук"},{"X-Growth-CSRF":""})).status,403);
+    assert.equal((await req("DELETE","prototypes/tags",{name:"Музыка"},{"X-Growth-CSRF":""})).status,403);
+    assert.equal((await req("POST","prototypes/tags/resolve",{names:["Съёмка"]},{"X-Growth-CSRF":""})).status,403);
+    assert.equal((await req("PATCH","prototypes/tags",{name:"Музыка",newName:"x,y"})).status,422);
     assert.equal((await ok("GET","prototypes/settings")).retentionDays,30);
     const ref = (await ok("POST", "prototypes", linked)).item;
     assert.equal(ref.url, "https://www.instagram.com/reel/fixture_123/");

@@ -41,6 +41,12 @@ export function ContentPlan({ content, initialStage, productionModules }: { cont
     if (saved) setNotice("Дата выпуска сохранена.");
     return Boolean(saved);
   }
+  async function markRelease(releaseId: string, completed: boolean) {
+    setNotice("");
+    if (await workspace.run({type:"set_release_completed", releaseId, completed})) {
+      setNotice(completed ? "Выполнение отмечено." : "Отметка снята.");
+    }
+  }
   const selectedCard = view?.cards.find(card => card.id === selectedCardId);
 
   async function move(cardId: string, column: BoardColumn, beforeCardId: string | null) {
@@ -57,7 +63,7 @@ export function ContentPlan({ content, initialStage, productionModules }: { cont
     {loading && !view && <p role="status" className={styles.loading}>Загружаем контент-план…</p>}
     {view?.studioDraftsIncomplete && <p role="status" className={styles.notice}>Не удалось обновить все черновики студии. Показываем последние сохранённые карточки.</p>}
     {view && <EditorialPlan productionModules={productionModules} cards={view.cards.filter(card => activeIds.has(card.id))} plans={planById}
-      editorial={view.editorial} onAssign={assignDate} canWrite={view.capabilities.writeEnabled && !busy} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }} />}
+      editorial={view.editorial} completions={view.releaseCompletions ?? {}} onComplete={markRelease} onAssign={assignDate} canWrite={view.capabilities.writeEnabled && !busy} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }} />}
     <section className={styles.boardSection}>
       <div className={styles.sectionHeading}>
         <h2>Канбан разработки</h2>

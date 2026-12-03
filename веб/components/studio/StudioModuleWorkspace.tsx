@@ -124,9 +124,9 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
   const reelEditor = usesReelEditor(moduleId);
   const isShorts = moduleId === "youtube-shorts";
   const editTarget = reelEditor ? search.get("edit") : null;
-  const openCard = (card: CardSummary, showSource = false) => {
+  const openCard = (card: CardSummary, monitor?: "source" | "script") => {
     const query = new URLSearchParams({edit:card.id});
-    if (showSource) query.set("monitor","source");
+    if (monitor) query.set("monitor",monitor);
     window.location.assign(`/studio/${moduleId}?` + query);
   };
   const customModules = useStudioStore((s) => s.customModules);
@@ -523,7 +523,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
 
         {catalogUnavailable && <p role="status">Производственная карточка недоступна. Серверу нужен каталог форматов из STUDIO_REPO_ROOT.</p>}
         {!reelEditor && productionPanel}
-        {isShorts && <ClubReels posts={[]} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={false} shorts/>}
+        {isShorts && <ClubReels csrf={ownerCsrf} posts={[]} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={false} shorts/>}
 
         {!unknown && !productionOnly ? (
           <>
@@ -552,7 +552,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                 data-testid="workspace-dual-carousels"
                 className={isCustomReels || isReels ? gallery.lanes : "grid min-h-[28rem] grid-cols-1 gap-3 lg:grid-cols-2 lg:h-[calc(100dvh-11rem)] lg:min-h-0 lg:items-stretch"}
               >
-                {isCustomReels ? <ClubReels posts={ours} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading}/> : <VerticalPostCarousel
+                {isCustomReels ? <ClubReels csrf={ownerCsrf} posts={ours} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading}/> : <VerticalPostCarousel
                   title="Наши"
                   tone="ours"
                   moduleId={moduleId}
@@ -570,7 +570,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                   openDraftsNonce={openDraftsNonce}
                   onSelectDraft={openDraftPreview}
                 />}
-                {isCustomReels ? <PrototypeLibrary csrf={ownerCsrf} onCard={card => openCard(card,true)} feed={competitors}/> : competitorFeed}
+                {isCustomReels ? <PrototypeLibrary csrf={ownerCsrf} onCard={(card, monitor) => openCard(card, monitor || "source")} feed={competitors}/> : competitorFeed}
               </div>
             </div>
           </>

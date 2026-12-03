@@ -122,7 +122,7 @@ export function mediaReader(host: GraphHost, userId: string, version: string, to
     const missing: string[] = [];
     if (result.views === null) missing.push("views");
     if (result.saves === null) missing.push("saved");
-    missing.push("shares");
+    missing.push("shares", "reach");
     const fill = async (names: readonly string[]) => {
       const insights = await get<{ data: Insight[] }>(media.id + "/insights", { metric: names.join(",") });
       for (const item of insights.data ?? []) {
@@ -130,6 +130,7 @@ export function mediaReader(host: GraphHost, userId: string, version: string, to
         if (item.name === "views") result.views = value;
         if (item.name === "saved") result.saves = value;
         if (item.name === "shares") result.shares = value;
+        if (item.name === "reach") result.reach = value;
       }
     };
     try { await fill(missing); }
@@ -164,7 +165,7 @@ async function synchronize() {
     const reader = mediaReader(host, account(), process.env.IG_GRAPH_VERSION || "v27.0", readIgToken()!);
     const next = await collectMediaResults(keys, reader.page, stamp, reader.enrich, true);
     const observations = Object.entries(next).flatMap(([contentId, item]) => {
-      const metrics = Object.fromEntries((["views","likes","saves","shares"] as const)
+      const metrics = Object.fromEntries((["views","likes","saves","shares","sends","reposts","reach"] as const)
         .flatMap(name => typeof item[name] === "number" ? [[name,item[name]]] : []));
       if (!Object.keys(metrics).length) return [];
       const id = createHash("sha256").update(account() + "/" + contentId + "/" + item.measuredAt).digest("hex");

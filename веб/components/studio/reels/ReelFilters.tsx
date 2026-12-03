@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import styles from "./reel-filters.module.css";
 
-export const sortLabels = {recent:"Сначала новые", oldest:"Сначала старые", views:"По просмотрам", likes:"По лайкам", tags:"По тегам", title:"По названию"};
+export const sortLabels = {recent:"Сначала новые", oldest:"Сначала старые", views:"По просмотрам", likes:"По лайкам", tags:"По тегам", title:"По названию", freshness:"По свежести публикации", growth:"По подтверждённому росту",score:"По редакционной оценке"};
 export type ReelSort = keyof typeof sortLabels;
 const lower = (value: string) => value.toLocaleLowerCase("ru");
 export function uniqueTags(values: string[]) {
@@ -35,7 +35,7 @@ export function ReelFilters({ours, query, setQuery, tag, setTag, tags, sort, set
       <label>Поиск<input type="search" aria-label={ours ? "Поиск наших рилсов" : "Поиск референсов"} placeholder="Название, описание, тег" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <div className={styles.selects}>
         <label>Тег<select aria-label={"Тег"+suffix} value={tag} onChange={e=>setTag(e.target.value)}><option value="">Все теги</option>{tags.map(t=><option key={t}>{t}</option>)}</select></label>
-        <label>Сортировка<select aria-label={"Сортировка"+suffix} value={sort} onChange={e=>setSort(e.target.value as ReelSort)}>{Object.entries(sortLabels).filter(([id])=>metrics || (id!=="likes" && id!=="views")).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+        <label>Сортировка<select aria-label={"Сортировка"+suffix} value={sort} onChange={e=>setSort(e.target.value as ReelSort)}>{Object.entries(sortLabels).filter(([id])=>(!ours || !["growth","freshness","score"].includes(id)) && (metrics || (id!=="likes" && id!=="views"))).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
       </div>
     </div>
   </div>;

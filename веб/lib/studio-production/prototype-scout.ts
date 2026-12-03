@@ -23,33 +23,8 @@ async function read(name: string): Promise<unknown> {
 
 export async function getScoutedPrototypes(): Promise<ScoutedPrototype[]> {
   // A malformed or temporarily unavailable snapshot must not block manual references.
-  const [rows, publicMetrics] = await Promise.all([
-    read("reel-prototypes.json").catch(() => null),
-    read("public-metrics.json").catch(() => null),
-  ]);
-  const fresh: ScoutedPrototype[] = Array.isArray(rows)
-    ? rows.slice(0, 200).filter(row => row && typeof row.url === "string" && date(row.discoveredAt))
-    : [];
-  // The worker selects the edition. Refresh only display metadata for its exact
-  // published code/author pairs, also for editions selected before cover capture.
-  const snapshot = publicMetrics as { cards?: unknown; visuals?: unknown; observedAt?: string; version?: number } | null;
-  const observed = date(snapshot?.observedAt);
-  if ((snapshot?.version === 1 || snapshot?.version === 2) && observed && Date.parse(observed) <= Date.now() && Array.isArray(snapshot.cards)) {
-    const mediaRows = [...snapshot.cards.slice(0, 200), ...(Array.isArray(snapshot.visuals) ? snapshot.visuals.slice(0, 12) : [])];
-    const byCode = new Map(mediaRows.filter(card =>
-      card && typeof card.code === "string" && typeof card.author === "string" &&
-      card.sourceUrl === "https://picmany.com/" + card.author).map(card => [card.code, card]));
-    for (const item of fresh) {
-      const code = /^https:\/\/(?:www\.)?instagram\.com\/reels?\/([a-z0-9_-]+)\/?$/i.exec(item.url)?.[1];
-      const media = code && byCode.get(code);
-      if (item.metricSource !== "picmany" || !media || media.author !== item.author ||
-          (item.visualObservedAt && Date.parse(item.visualObservedAt) > Date.parse(observed))) continue;
-      if (typeof media.coverUrl === "string") item.coverUrl = media.coverUrl;
-      if (typeof media.caption === "string") item.caption = media.caption;
-      item.visualObservedAt = observed;
-    }
-  }
-  return fresh;
+  const rows = await read("reel-prototypes.json").catch(() => null);
+  return Array.isArray(rows) ? rows.slice(0, 2000).filter(row => row && typeof row.url === "string" && date(row.discoveredAt)) : [];
 }
 
 export async function getPrototypeScoutStatus(): Promise<PrototypeScoutStatus> {
@@ -58,5 +33,5 @@ export async function getPrototypeScoutStatus(): Promise<PrototypeScoutStatus> {
   return {status, lastAttemptAt:date(row?.lastAttemptAt), lastSuccessAt:date(row?.lastSuccessAt),
     nextRunAt:date(row?.nextRunAt), slotAt:date(row?.slotAt),
     deliveredCount: typeof row?.deliveredCount === "number" && Number.isInteger(row.deliveredCount)
-      && row.deliveredCount >= 0 && row.deliveredCount <= 3 ? row.deliveredCount : null};
+      && row.deliveredCount >= 0  ? row.deliveredCount : null};
 }

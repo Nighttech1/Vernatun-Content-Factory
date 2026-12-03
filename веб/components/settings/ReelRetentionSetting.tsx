@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ReelTagSetting } from "./ReelTagSetting";
 import Link from "next/link";
 import { errorText, openProductionSession, productionRequest } from "../studio/production/client";
 
@@ -58,7 +59,7 @@ export function ReelRetentionSetting() {
     }
   }
 
-  return <div className="grid gap-2 rounded-lg border border-[var(--border-glass)] bg-[var(--bg-card)] p-3">
+  return <><div className="grid gap-2 rounded-lg border border-[var(--border-glass)] bg-[var(--bg-card)] p-3">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <label htmlFor="reel-retention-days" className="text-sm font-semibold">Хранить подборку</label>
       <select id="reel-retention-days" data-testid="settings-reel-retention" value={days ?? ""}
@@ -72,5 +73,5 @@ export function ReelRetentionSetting() {
     {locked && <p><Link className="underline" href="/studio/custom-reels">Открыть Студию для входа</Link></p>}
     {error ? <div role="alert">{error} <button type="button" className="underline" onClick={() => setAttempt(n => n+1)}>Повторить</button></div> :
       (saving || saved) && <small role="status">{saving ? "Сохраняем…" : "Срок хранения сохранён"}</small>}
-  </div>;
+  </div>{csrf && <ReelTagSetting csrf={csrf}/>}</>;
 }

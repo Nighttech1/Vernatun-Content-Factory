@@ -16,6 +16,7 @@ const common = { id, at };
 const person = { ...common, personId: id, contentId: card.optional() };
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER / 2);
 const metrics = z.object({
+  reach: count.optional(), sends: count.optional(), reposts: count.optional(),
   views: count.optional(), likes: count.optional(), shares: count.optional(), saves: count.optional(),
   comments: count.optional(), watchSeconds: count.optional(), watchedViews: count.optional(),
 }).strict().refine(value => Object.keys(value).length > 0 &&
@@ -131,4 +132,12 @@ export function analyticsReport(month: string, directory?: string, module = "all
     if (entry.expires <= now || recentReports.size >= 24) recentReports.delete(key);
   recentReports.set(key, { expires: now + 10000, response });
   return response;
+}
+
+/** One real snapshot per publication, from the seventh Moscow calendar day after publication. */
+export async function readWeekOldReelMeasurements(publications:Record<string,string>, directory?:string) {
+  if (!Object.keys(publications).length) return {};
+  return storage<Record<string, import("../studio-production/intelligence-outcome-model").Measured>>(
+    {op:"weekOldReels", publications}, directory,
+  );
 }

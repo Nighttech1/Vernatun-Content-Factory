@@ -102,11 +102,12 @@
   scrollbar-color:#716953 transparent;
 }
 .galleryBody>.lanes>section>* {flex-shrink:0;}
-.galleryBody>.lanes>section>header {
+.galleryBody>.lanes>section>[data-reel-toolbar] {
+  display:grid;gap:6px;
   position:sticky;
-  top:calc(-1 * var(--lane-pad));
+  top:0;
   z-index:3;
-  margin-top:calc(-1 * var(--lane-pad));
+  margin-top:0;
   padding-block:var(--lane-pad) 7px;
   background:var(--bg-elevated);
 }

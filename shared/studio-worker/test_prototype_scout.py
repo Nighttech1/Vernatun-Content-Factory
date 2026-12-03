@@ -1,193 +1,204 @@
-from datetime import datetime, timezone
-from pathlib import Path
+"""Regression coverage for real-search receipts, evidence policy, durable scheduling and ranking."""
+import json
 import tempfile
 import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
 
-from prototype_scout import MONTH, RETRY, iso, recommendation, run_scout
-from runtime import Failure, atomic_json, read_json
+from intelligence_evidence import WEIGHTS, Rejected, confirms_count, iso, normalize
+from intelligence_web import WebReceipt, clean_text, public_url, verify_sources
+from prototype_scout import REPO, REQUEST, atomic_json, load_defaults, read, run_scout, schedule
+from runtime import Failure, run
+
+TS=datetime.fromisoformat("2026-12-03T08:00:00+00:00").timestamp()
 
 
-def utc(day, hour=7):
-    return datetime(2026, 12, day, hour, tzinfo=timezone.utc).timestamp()
+def candidate(code="Abc123", *, views=120000, age=86400, measured=True):
+    url="https://www.instagram.com/reel/"+code+"/"
+    pub=iso(TS-age)
+    measurement=iso(TS-60)
+    facts={"published_at":"Published "+pub,"original_joke_mechanism":"Each goodbye sets off another question.",
+           "author":"Posted by clipmaker"}
+    if measured:
+        facts["measured_at"]="Measured "+measurement
+    return {"original_url":url, "author":"clipmaker","published_at":pub,"published_at_precision":"datetime",
+            "video_analysis_method":"transcript","original_joke_mechanism":"An endlessly renewed goodbye",
+            **{k:k for k in ("adaptation_title","adaptation_description","hook","share_reason","difficulty_reason","location_type","humor_mechanism")},
+            "tags":["Дружба"],"props":[],"adaptation_actor_count":1,"original_actor_count":None,"total_crew_count":1,
+            "shooting_minutes":7,"duration_seconds":12,"cuts_count":0,"difficulty":1,"meme_insert_count":0,
+            "camera_operator_required":False,"audio_required":False,"search_profile_ids":["R01"],
+            "language":"en","draft_script":"00:00–00:02. Подними руку. 00:02–00:12. В ответ: «Уже ухожу!»",
+            "shooting_steps":["Поставить камеру","Записать сцену"],
+            "score_breakdown":{k:{"score":v,"reason":"Каждый жест двигает сюжет"} for k,v in WEIGHTS.items()},
+            "metric_snapshots":[{"metric":"views","value":views,"source_url":url,"evidence_excerpt":f"{views:,} views",
+                                "measured_at":measurement if measured else None}] if views is not None else [],
+            "evidence":[{"fact":k,"source_url":url,"excerpt":v} for k,v in facts.items()]}
 
 
-class ScoutTests(unittest.TestCase):
+def trace(rows):
+    pages={}
+    for c in rows:
+        for field in ("evidence","metric_snapshots","baseline_samples","trend_samples"):
+            for row in c.get(field,[]):
+                url=row["source_url"]
+                pages[url]=pages.get(url,"")+" "+clean_text(row.get("excerpt") or row.get("evidence_excerpt"))
+    return {"queries":["test fixture search"],"urls":list(pages),"opened":list(pages),"page_text":pages}
+
+
+class Evidence(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.scratch = Path(tmp.name)
-        self.folder = self.scratch / "scout"
-        self.folder.mkdir()
-        self.state = self.folder / "status.json"
-        self.feed = self.folder / "reel-prototypes.json"
-        self.now = utc(1, 12)
-        self.url = "https://www.instagram.com/reel/Valid_1/"
-        self.row = {"url": self.url, "tags": ["Диаспора", "not allowed"], "views": 9999999}
-        self.info = {"webpage_url": self.url, "timestamp": self.now - 86400, "uploader_id": "example",
-                     "description": "Armenian diaspora", "view_count": 11000, "like_count": 600,
-                     "comment_count": 0, "save_count": -2, "repost_count": 320}
+        self.settings=load_defaults(REPO)
 
-        self.info["peerReels"] = [{"author":"example","code":f"Other_{i}","views":3500,"likes":130,
-                                  "published":self.info["timestamp"]-100-i} for i in range(8)]
+    def check(self,c,tr=None):
+        return normalize(c,self.settings,tr or trace([c]),TS,[])["intelligence"]
 
-    def candidates(self, *ids):
-        return [{**self.row, "url": f"https://www.instagram.com/reel/Valid_{i}/"} for i in ids]
+    def test_verified_metrics_and_unknown_measurement(self):
+        for measured,expected in ((True,"confirmed_viral"),(False,"confirmed_popular")):
+            c=candidate(measured=measured)
+            i=self.check(c)
+            self.assertEqual(i["virality_status"],expected)
+            self.assertEqual(i["metrics_measured_at"],c["metric_snapshots"][0]["measured_at"])
+            self.assertIsNone(i["shares"])
+        c=candidate()
+        c["evidence"]=[e for e in c["evidence"] if e["fact"]!="measured_at"]
+        self.assertEqual(self.check(c)["virality_status"],"confirmed_popular")
 
-    def run_at(self, now=None, **kw):
-        opts = {"now": self.now if now is None else now, "logged_in": True, "fallback": lambda *_: [], "cache": lambda *_: [],
-                "find": lambda *_: [self.row, self.row],
-                "observe": lambda _, url, __: {**self.info, "webpage_url": url}}
-        opts.update(kw)
-        run_scout(self.folder, self.scratch, lambda: None, **opts)
-        return read_json(self.state)
+    def test_unseen_fact_and_fabricated_counter(self):
+        c=candidate();tr=trace([c])
+        tr["page_text"]={}
+        with self.assertRaises(Rejected):
+            self.check(c,tr)
+        c["metric_snapshots"][0]["value"]=300000
+        self.assertEqual(self.check(c)["virality_status"],"hypothesis")
+        self.assertTrue(confirms_count("1.2M views","views",1200000))
+        self.assertFalse(confirms_count("120K likes","views",120000))
 
-    def test_one_pilot_then_top_three_on_each_calendar_day(self):
-        def observe(_, url, __):
-            return {**self.info, "webpage_url": url, "view_count": int(url[-2]) * 10000}
+    def test_mismatched_profile_and_claimed_video(self):
+        for field,value in (("adaptation_actor_count",5),("video_analysis_method","full_video"),
+                            ("original_url","https://localhost/test"),("duration_seconds",21)):
+            with self.subTest(field=field),self.assertRaises(Rejected):
+                self.check({**candidate(),field:value})
 
-        def run_batch(ts, *ids):
-            return self.run_at(ts, find=lambda *_: self.candidates(*ids), observe=observe)
+    def test_comparable_author_history(self):
+        c=candidate(age=2*86400)
+        for j in range(5):
+            pub,measured=iso(TS-(10+j)*86400),iso(TS-(8+j)*86400)
+            url=f"https://www.instagram.com/reel/Peer{j}/"
+            c.setdefault("baseline_samples",[]).append({"original_url":url,"source_url":url,"views":10000,"author":"clipmaker",
+                "published_at":pub,"measured_at":measured,"evidence_excerpt":f"clipmaker {pub} measured {measured} 10,000 views"})
+        i=self.check(c)
+        self.assertEqual((i["virality_status"],i["outlier_multiplier"]),("confirmed_viral",12))
+        c["baseline_samples"][0]["measured_at"]=iso(TS-86400)
+        i=self.check(c)
+        self.assertEqual((i["virality_status"],i["outlier_multiplier"]),("confirmed_popular",None))
 
-        atomic_json(self.state, {"status": "ready", "nextRunAt": iso(utc(7))})  # legacy 72h state
-        pilot = run_batch(self.now, 1, 2, 3, 4)
-        self.assertEqual([i["views"] for i in read_json(self.feed)], [40000, 30000, 20000])
-        self.assertEqual((pilot["nextRunAt"], pilot["deliveredCount"]), (iso(utc(3)), 3))
-        self.run_at(utc(3)-1, find=self.fail)
-        thursday = run_batch(utc(3), 4, 5, 6, 7)
-        self.assertEqual(thursday["nextRunAt"], iso(utc(5)))
-        self.run_at(utc(5)-1, find=self.fail)
-        saturday = run_batch(utc(5), 7, 1, 8, 9)
-        self.assertEqual(saturday["nextRunAt"], iso(utc(10)))
-        self.assertEqual(len({i["url"] for i in read_json(self.feed)}), 9)
+    def test_receipt_requires_completed_tool_action_not_assistant_claims(self):
+        receipt=WebReceipt(1,["instagram"])
+        def event(k,typ="web_search",q="find",id="w"):
+            receipt.event(json.dumps({"type":k,"item":{"id":id,"type":typ,"action":{"type":"search","query":q}}}))
+        event("item.completed","agent_message")
+        event("item.started")
+        with self.assertRaises(Failure):receipt.export()
+        event("item.completed")
+        self.assertEqual(receipt.export()["queries"],["find"])
+        with self.assertRaises(Failure):event("item.started",q="another",id="x")
+        for bad in ("https://127.0.0.1/me","https://a.apify.com/results","https://u:p@youtube.com/raw","http://example.com/"):
+            self.assertIsNone(public_url(bad))
 
-    def test_new_install_on_thursday_before_ten_waits_and_delivers_one_batch(self):
-        state = self.run_at(utc(3)-60, find=self.fail)
-        self.assertEqual(state["nextRunAt"], iso(utc(3)))
-        self.run_at(utc(3), find=lambda *_: self.candidates(1, 2, 3))
-        self.run_at(utc(3)+1, find=self.fail)
-        self.assertEqual(len(read_json(self.feed)), 3)
+    def test_process_trace_actually_runs(self):
+        with tempfile.TemporaryDirectory() as d:
+            got=[]
+            run(["/usr/bin/printf","one\ntwo\n"],Path(d),lambda:None,events=got.append)
+            self.assertEqual(got,[b"one\n",b"two\n"])
 
-    def test_partial_retry_excludes_delivered_and_rejected_and_uses_remaining_capacity(self):
-        observed = []
-        def observe(_, url, __):
-            observed.append(url)
-            return {**self.info, "webpage_url": url, "description": "off topic" if "Valid_2" in url else "երաժշտություն"}
-        state = self.run_at(find=lambda *_: self.candidates(1, 1, 2), observe=observe)
-        self.assertEqual((state["status"], state["deliveredCount"]), ("partial", 1))
-        item, = read_json(self.feed)
-        self.assertEqual((item["views"], item["likes"], item["comments"], item["tags"]),
-                         (11000, 600, 0, ["Диаспора"]))
-        self.assertNotIn("saves", item)
-        self.assertNotIn("shares", item)
-        self.assertEqual(item["metricsObservedAt"], iso(self.now))
-        def find(_, __, ___, excluded):
-            self.assertTrue({"Valid_1", "Valid_2"} <= set(excluded))
-            return self.candidates(1, 2, 3, 4, 5)
-        self.run_at(self.now + RETRY - 1, find=self.fail)
-        state = self.run_at(self.now + RETRY, find=find, observe=observe)
-        self.assertEqual((state["status"], state["deliveredCount"]), ("ready", 3))
-        self.assertEqual(len(observed), 5)
-        self.assertEqual(len(read_json(self.feed)), 3)
-
-    def test_restart_after_feed_write_cannot_overdeliver(self):
-        state = self.run_at(find=lambda *_: self.candidates(1, 2, 3))
-        atomic_json(self.state, {**state, "deliveredCount": 0, "status": "running", "nextRunAt": iso(self.now + 10)})
-        recovered = self.run_at(self.now + 10, find=self.fail)
-        self.assertEqual((recovered["deliveredCount"], recovered["nextRunAt"]), (3, iso(utc(3))))
-
-    def test_partial_failure_does_not_erase_previous_snapshot_or_block_next_slot(self):
-        self.run_at()
-        previous = self.feed.read_bytes()
-        def fail(*_): raise Failure("quota")
-        self.assertEqual(self.run_at(self.now + RETRY, find=fail)["status"], "quota")
-        self.assertEqual(self.feed.read_bytes(), previous)
-        state = self.run_at(utc(3), find=lambda *_: self.candidates(2, 3, 4))
-        self.assertEqual((state["slotAt"], state["status"]), (iso(utc(3)), "ready"))
-        self.assertEqual(len(read_json(self.feed)), 4)
-
-    def test_waiting_for_account_does_not_start_search(self):
-        self.assertEqual(self.run_at(logged_in=False, find=self.fail)["status"], "auth_required")
-        self.assertEqual(self.run_at(self.now + 300)["status"], "partial")
-
-    def test_unverified_search_recommendations_never_import(self):
-        for changes in ({"timestamp": self.now - MONTH - 1}, {"uploader_id": "mosarmclub"},
-                        {"description": "London museum"}, {"webpage_url": "https://example.org"},
-                        {"view_count": None, "like_count": None}):
-            self.assertIsNone(recommendation(self.row, {**self.info, **changes}, self.now))
-        state = self.run_at(find=lambda *_: [{"url": "https://instagram.com.example.org/reel/x01/"}], observe=self.fail)
-        self.assertEqual(state["status"], "empty")
-        self.assertFalse(self.feed.exists())
-
-    def test_preexisting_manual_or_hidden_codes_do_not_consume_quota(self):
-        (self.scratch / "cards").mkdir()
-        atomic_json(self.scratch / "cards/.prototype-exclusions.json", ["Valid_1", "Valid_2"])
-        self.run_at(find=lambda *_: self.candidates(1, 2, 3, 4, 5))
-        self.assertEqual(len(read_json(self.feed)), 3)
-        self.assertNotIn(self.url, [i["url"] for i in read_json(self.feed)])
-
-    def test_metadata_unavailable_and_genuine_zero_are_distinct(self):
-        self.assertEqual(self.run_at(observe=lambda *_: None)["status"], "unavailable")
-        self.assertFalse(self.feed.exists())
-        self.assertEqual(read_json(self.state)["checkedCodes"], ["Valid_1"])
-        result = recommendation(self.row, {**self.info, "view_count": None, "like_count": 1000}, self.now)
-        self.assertIsNone(result)
-        base = self.info["peerReels"]
-        def rank(rows, **changes):
-            return recommendation(self.row, {**self.info, "peerReels":rows, **changes}, self.now)
-        self.assertIsNone(rank(base, like_count=250))
-        self.assertIsNone(rank(base, view_count=6999))
-        result = rank(base, view_count=7000, like_count=260)
-        self.assertEqual(result[1]["comparison"], {"version":1,"author":"example","sampleSize":8,"medianViews":3500,"medianLikes":130})
-        for invalid in ([base[0]]*10, base[:4], [{**r, "author":"another"} for r in base],
-                        [{**r, "published":self.now} for r in base], [{**r, "likes":None} for r in base],
-                        [{**r, "likes":0} for r in base], [{**r, "code":"Valid_1"} for r in base]):
-            self.assertIsNone(rank(invalid))
+    def test_genuine_receipt_without_matching_snippet_rechecks_public_page(self):
+        c=candidate()
+        tr={"urls":[c["original_url"]],"snippets":{},"opened":[]}
+        with patch("intelligence_web.public_page",return_value="") as verify:
+            verify_sources([c],tr,lambda:None)
+        verify.assert_called_once()
+        self.assertFalse(tr["opened"])
+        with self.assertRaises(Rejected):self.check(c,tr)
 
 
-    def test_source_upgrade_resumes_same_partial_slot_without_double_pilot(self):
-        state = self.run_at()
-        state.pop("sourceVersion")
-        atomic_json(self.state, state)
-        new, mirror = self.candidates(2, 3)
-        def backup(*_):
-            for row in (new, mirror):
-                yield row, {**self.info, "webpage_url": row["url"]}, "https://picmany.com/example"
-        def unavailable(*_): raise Failure("model_unavailable")
-        done = self.run_at(self.now+1, find=unavailable, fallback=backup)
-        self.assertEqual((done["slotAt"], done["deliveredCount"]), (state["slotAt"], 3))
-        self.assertEqual(len(read_json(self.feed)), 3)
-        self.run_at(self.now+2, find=self.fail)
-        for item in read_json(self.feed)[:2]:
-            self.assertEqual(item["metricSource"], "picmany")
-            self.assertEqual(item["metricSourceUrl"], "https://picmany.com/example")
+class Runs(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name);self.scout=self.root/"scout";self.scout.mkdir()
+        self.cards=self.root/"cards";self.cards.mkdir()
+        self.settings=load_defaults(REPO)
+        self.settings["schedule_days"]=[]
+        atomic_json(self.cards/".reels-intelligence-settings.json",self.settings)
+        self.calls=0
 
-    def test_refresh_completed_legacy_thursday_from_verified_snapshot_before_discovery(self):
-        ts = utc(3) + 3800
-        state = self.run_at(utc(3), find=lambda *_: self.candidates(1, 2, 3))
-        old = [{k:v for k,v in r.items() if k != "comparison"} for r in read_json(self.feed)]
-        atomic_json(self.feed, old)
-        atomic_json(self.state, {**state, "sourceVersion":2, "checkedCodes":["Valid_1"]})
-        def cache(*_):
-            yield self.row, self.info, "https://picmany.com/example", ts-300
-        new = self.run_at(ts, cache=cache, logged_in=False, find=self.fail, fallback=self.fail)
-        self.assertEqual((new["status"], new["slotAt"], new["deliveredCount"]), ("partial", iso(utc(3)), 1))
-        row, = read_json(self.feed)
-        self.assertEqual(row["comparison"]["sampleSize"], len(row["baselineReels"]))
-        self.assertEqual(row["metricsObservedAt"], iso(ts-300))
-        self.assertEqual(new["nextRunAt"], iso(ts+120))
+    def request(self):
+        ident=str(uuid4())
+        atomic_json(self.cards/REQUEST,{"requestId":ident,"requestedAt":iso(TS),"settings":self.settings,"tags":[]})
+        return ident
 
-    def test_public_fallback_honors_quota_and_auth_and_uses_cached_observation_time(self):
-        def fail(*_): raise Failure("quota")
-        self.assertEqual(self.run_at(find=fail, fallback=self.fail)["status"], "quota")
-        def cache(*_):
-            yield self.row, self.info, "https://picmany.com/example", self.now-100
-        self.run_at(self.now + RETRY, find=lambda *_: [], cache=cache)
-        item, = read_json(self.feed)
-        self.assertEqual(item["metricsObservedAt"], iso(self.now-100))
-        self.assertEqual(item["discoveredAt"], iso(self.now + RETRY))
+    def tick(self, rows=(), *, ts=TS, error=None):
+        def find(*_):
+            self.calls+=1
+            if error: raise Failure(error)
+            return {"candidates":rows,"source_checks":[],"shortfall_reason":None},trace(rows)
+        run_scout(self.scout,self.root,lambda:None,find=find,now=ts)
+        return read(self.scout/"status.json",{})
 
-    def test_can_verify_directly_unavailable_item_through_the_mirror(self):
-        def backup(*_):
-            yield self.row, self.info, "https://picmany.com/example"
-        state = self.run_at(observe=lambda *_: None, fallback=backup)
-        self.assertEqual(state["deliveredCount"], 1)
+    def test_manual_order_single_favorite_no_duplicate(self):
+        self.request()
+        r=candidate()
+        state=self.tick([r,r,candidate("Absent",views=None),candidate("Older",age=16*86400)])
+        self.assertEqual((state["deliveredCount"],state["reserveCount"],state["hypothesisCount"],state["status"]),(1,1,1,"partial"))
+        self.tick();self.assertEqual(self.calls,1)
+        self.request()
+        state=self.tick([r,candidate("Newest")],ts=TS+600)
+        self.assertEqual((state["updatedCount"],state["deliveredCount"]),(1,1))
+        items=read(self.scout/"reel-prototypes.json",[])
+        self.assertEqual([i["intelligence"]["platform_video_id"] for i in items],["Newest","Abc123"])
+        self.assertEqual(items[1]["discoveredAt"],iso(TS))
+        self.assertEqual(len(items[1]["intelligence"]["metric_snapshots"]),2)
+
+    def test_manual_and_scheduled_share_daily_limit(self):
+        self.settings.update(target_count=2,schedule_days=[4,6])
+        atomic_json(self.cards/".reels-intelligence-settings.json",self.settings)
+        self.request();first=self.tick([candidate("One"),candidate("Two")])
+        self.assertEqual(first["status"],"ready")
+        scheduled=self.tick([candidate("Three")])
+        self.assertEqual(scheduled["availableToday"],0)
+        self.assertEqual((scheduled["deliveredCount"],scheduled["reserveCount"]),(0,1))
+        self.assertIn("сутки",scheduled["reason"])
+        self.assertEqual(len(read(self.scout/"reel-prototypes.json",[])),2)
+
+    def test_failure_keeps_last_success_and_feed(self):
+        self.request();first=self.tick([candidate()])
+        self.request();failed=self.tick(error="auth_required",ts=TS+200)
+        self.assertEqual(failed["lastSuccessAt"],first["lastSuccessAt"])
+        self.assertEqual(failed["status"],"auth_required")
+        self.assertEqual(len(read(self.scout/"reel-prototypes.json",[])),1)
+
+    def test_scheduler_daily_pause_and_retry(self):
+        self.settings["schedule_days"]=[4,6]
+        atomic_json(self.cards/".reels-intelligence-settings.json",self.settings)
+        self.assertIsNone(schedule(TS-2*3600,self.settings)[0])
+        s=self.tick(error="quota")
+        self.assertEqual(s["status"],"retrying")
+        self.tick(ts=TS+100);self.assertEqual(self.calls,1)
+        s=self.tick(ts=TS+1000)
+        self.assertEqual((s["status"],s["requestId"]),("empty","scheduled-2026-12-03"))
+        self.tick(ts=TS+2000);self.assertEqual(self.calls,2)
+
+    def test_journal_replay_after_partial_filesystem_failure(self):
+        id=self.request()
+        from prototype_scout import atomic_json as write
+        def fail(path,data):
+            if path.name=="intelligence-runs.json":raise OSError("simulated crash")
+            write(path,data)
+        with patch("prototype_scout.atomic_json",side_effect=fail),self.assertRaises(OSError):
+            self.tick([candidate()])
+        self.tick()
+        self.assertEqual(self.calls,1)
+        self.assertEqual(len(read(self.scout/"reel-prototypes.json",[])),1)
+        self.assertEqual(read(self.scout/"intelligence-runs.json",[])[0]["runId"],id)

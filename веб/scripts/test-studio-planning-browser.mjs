@@ -65,6 +65,24 @@ export async function acceptLivePlanning({page,origin,cardId,title}) {
   const release = releases.getByTestId("release-card-" + cardId);
   await release.locator('svg[data-studio-icon="custom-reels"]').waitFor();
   await days.nth(10).locator('svg[data-studio-icon="custom-reels"]').first().waitFor();
+  const completion = releases.getByRole("checkbox",{name:"Выполнение: " + title,exact:true});
+  const mark = async (completed) => {
+    const response = page.waitForResponse(r => {
+      if (r.url() !== origin + "/api/growth-workspace" || r.request().method() !== "POST") return false;
+      const command = r.request().postDataJSON();
+      return command.type === "set_release_completed" && command.releaseId === cardId && command.completed === completed;
+    });
+    await completion.click();
+    const saved = await response;
+    assert(saved.ok(), "Выполнение сохраняется через API");
+    return (await saved.json()).releaseCompletions[cardId];
+  };
+  const checkedAt = await mark(true);
+  assert(Number.isFinite(Date.parse(checkedAt)));
+  const row = releases.locator("[data-release-timing]").filter({has:page.getByTestId("release-card-" + cardId)});
+  const expectedTiming = date => Date.parse(checkedAt) <= Date.parse(date + "T23:59:59.999+03:00") ? "on-time" : "late";
+  await row.locator("input:checked").waitFor();
+  assert.equal(await row.getAttribute("data-release-timing"), expectedTiming(first));
   await release.click();
   const dialog = page.getByTestId("growth-card-dialog");
   await dialog.getByRole("heading",{name:title,exact:true}).waitFor();
@@ -80,4 +98,9 @@ export async function acceptLivePlanning({page,origin,cardId,title}) {
   await dialog.getByTestId("growth-card-edit").click();
   assert.equal(await date.inputValue(),later);
   await dialog.getByRole("button",{name:"Закрыть окно"}).click();
+  await releases.getByLabel("Период плана выпусков").selectOption("all");
+  await row.locator("input:checked").waitFor();
+  assert.equal(await row.getAttribute("data-release-timing"), expectedTiming(later));
+  assert.equal(await mark(false), undefined);
+  await row.locator("input:not(:checked)").waitFor();
 }

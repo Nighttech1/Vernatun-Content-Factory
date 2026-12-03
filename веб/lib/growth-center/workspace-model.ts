@@ -8,6 +8,10 @@ export type WorkspaceStageId = typeof WORKSPACE_STAGE_IDS[number];
 export type BoardColumn = typeof BOARD_COLUMNS[number];
 const text = z.string().trim().min(1).max(4000);
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/);
+export const releaseIdSchema = z.string().min(1).max(8192).refine(value => !(value in Object.prototype) && !/[\x00-\x1f]/.test(value));
+export function announcementReleaseId(item: { date: string; title: string }) {
+  return `announcement:${item.date}:${item.title}`;
+}
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const parsed = new Date(value + "T00:00:00Z");
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
@@ -37,11 +41,12 @@ export type WeekSnapshot = z.infer<typeof weekSnapshotSchema>;
 export type GitBackupStatus = { state: "not_configured" | "pending" | "synced" | "error"; commitSha: string | null; message: string | null };
 export type ScoutRequest = { id: string; cardId: string; status: "queued" | "git_pending" | "git_saved"; createdAt: string; gitPath: string; commitSha: string | null };
 export type WorkspaceCapabilities = { publicDevelopment?: boolean; authConfigured: boolean; authenticated: boolean; writeEnabled: boolean; gitConfigured: boolean; schedulerEnabled: boolean; csrfToken: string | null };
-export type WorkspaceView = { studioDraftsIncomplete?: boolean; editorial?: EditorialView; version: 1; revision: number; weekKey: string; counts: Counts; countSource: string; cards: WorkspaceCard[]; snapshots: WeekSnapshot[]; scoutRequests: ScoutRequest[]; git: GitBackupStatus; capabilities: WorkspaceCapabilities; preparedDetails: Record<string, PreparedDetails>; activeCardIds: string[]; archivedCardCount: number; catalogStatus: PreparedCatalogStatus; commandReceipt?: { requestId: string; appliedRevision: number; replayed: boolean; scoutRequestId?: string } };
+export type WorkspaceView = { releaseCompletions?: Record<string, string>; studioDraftsIncomplete?: boolean; editorial?: EditorialView; version: 1; revision: number; weekKey: string; counts: Counts; countSource: string; cards: WorkspaceCard[]; snapshots: WeekSnapshot[]; scoutRequests: ScoutRequest[]; git: GitBackupStatus; capabilities: WorkspaceCapabilities; preparedDetails: Record<string, PreparedDetails>; activeCardIds: string[]; archivedCardCount: number; catalogStatus: PreparedCatalogStatus; commandReceipt?: { requestId: string; appliedRevision: number; replayed: boolean; scoutRequestId?: string } };
 const base = z.object({ expectedRevision: z.number().int().nonnegative(), requestId: id });
 const patch = z.object({ plannedDate: date.nullable().optional(), title: text.optional(), script: z.string().max(30000).nullable().optional(), shots: shotsSchema.optional(), origin: originSchema.optional(), departmentDecision: departmentDecisionSchema.optional(), publication: z.object({ url, publishedAt: date }).strict().nullable().optional() }).strict().refine(value => Object.keys(value).length > 0, "Пустое изменение.");
 export const workspaceCommandSchema = z.discriminatedUnion("type", [
   base.extend({ type: z.literal("save_counts"), counts: countsSchema, source: text }).strict(),
+  base.extend({ type: z.literal("set_release_completed"), releaseId: releaseIdSchema, completed: z.boolean() }).strict(),
   base.extend({ type: z.literal("move_card"), cardId: id, column: z.enum(BOARD_COLUMNS), beforeCardId: id.nullable() }).strict(),
   base.extend({ type: z.literal("update_card"), cardId: id, patch }).strict(),
   base.extend({ type: z.literal("request_scout"), cardId: id }).strict(),

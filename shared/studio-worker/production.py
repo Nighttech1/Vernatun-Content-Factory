@@ -396,6 +396,9 @@ def execute(root, job, work, guard, progress):
     if job["type"] == "reel_dictation":
         progress("transcribing",25)
         return transcribe_dictation(job,work,guard)
+    if job["type"] in {"intel_script","intel_director"}:
+        from reel_story import execute_story
+        return execute_story(job,work,guard,progress)
     if job["type"] in {"reel_prototype_chat", "reel_edit_chat"}:
         from reference_chat import respond
         return respond(job, work, guard, progress, root=root)
@@ -412,7 +415,17 @@ def execute(root, job, work, guard, progress):
                           guard, images=images, schema=spec.get("schema"))
     progress("production", 25)
     trusted_metadata = {}
-    if kind in GRAPHICS_JOBS:
+    if job["context"].get("storyRevision") and kind in {"reel_script","reel_storyboard"}:
+        ctx = job["context"]
+        director = ctx["storyDirector"]
+        if kind == "reel_script":
+            result = inference("Use the exact signed shootingPlan.script. Extract metadata without rewriting the script.")
+            result["data"]["script"] = ctx["shootingPlan"]["script"]
+            result["artifacts"] = []
+        else:
+            result = {"data":{"storyboard":[{"time":s["timing"],"shot":s["scene"],"dialogue":s["text"],
+                         "action":s["text"]} for s in director["shots"]],"geminiPrompt":director["veoPrompt"]},"artifacts":[]}
+    elif kind in GRAPHICS_JOBS:
         result = execute_graphics(root, job, work, assets, previous, inference, guard, sandbox, checked_run)
     elif kind == "reel_transcription":
         transcribe(work, guard, assets)

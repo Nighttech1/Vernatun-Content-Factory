@@ -105,3 +105,9 @@
 .desk .inserts button {display:inline-flex;align-items:center;gap:5px;flex:none;min-height:40px;max-width:100%;overflow-wrap:anywhere;white-space:normal;}
 .desk .inserts button[aria-pressed=true] {border-color:var(--desk-gold);color:var(--desk-gold);}
 .credit a {color:var(--desk-gold);text-decoration:underline;}
+
+.storyApproval {display:grid;gap:.65rem;min-width:0;padding-block:.8rem;border-top:1px solid var(--desk-line);}
+.storyApproval>p {color:var(--desk-gold);font-size:.85rem;}
+.storyApproval details {min-width:0;overflow-wrap:anywhere;}
+.storyApproval summary {cursor:pointer;font-weight:600;padding-block:.35rem;}
+.veoText {white-space:pre-wrap;line-height:1.55;}

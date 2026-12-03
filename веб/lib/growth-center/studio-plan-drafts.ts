@@ -44,6 +44,12 @@ export function isLegacyPlanFixture(draft: DraftApi, hasSlot: boolean) {
   return draft.slides.some(slide => typeof slide?.imageUrl === "string" && slide.imageUrl.startsWith("/generated/carousel/" + demoRun + "-"));
 }
 
+export async function isStudioScheduledPost(postId: string) {
+  const userId = process.env.CF_DEV_USER_ID || SEED_ADMIN_USER_ID;
+  const slots = await listScheduleSlots({userId});
+  return slots.some(slot => slot.postId === postId);
+}
+
 export async function readStudioPlanDrafts(): Promise<StudioDraftSnapshot> {
   // Existing per-owner storage is scoped to the factory's configured shared owner.
   const owner = process.env.CF_DEV_USER_ID || SEED_ADMIN_USER_ID;

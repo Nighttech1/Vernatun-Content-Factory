@@ -1,15 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Archive, Radio } from "lucide-react";
 import { ReelFilters, matchesReel, reelTags, uniqueTags, type ReelSort } from "./ReelFilters";
 import { ReelGalleryCard } from "./ReelGalleryCard";
-import type { CardSummary } from "../production/client";
+import { productionRequest, type CardSummary } from "../production/client";
 import type { FeedPost } from "@/lib/studio/feed-types";
 import { embedUrl } from "./embed";
 import styles from "./gallery.module.css";
 
 type Props = {
+  csrf?: string | null;
   posts: FeedPost[];
   limit: number;
   shorts?: boolean;
@@ -17,7 +18,7 @@ type Props = {
   loading: boolean;
 };
 
-export function ClubReels({ posts, drafts, loading, limit, shorts = false }: Props) {
+export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf }: Props) {
   const [tab, setTab] = useState<"published" | "drafts" | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [failedVideo, setFailedVideo] = useState<string | null>(null);
@@ -25,12 +26,51 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false }: Pro
   const [sort, setSort] = useState<ReelSort>("recent");
   const [tag, setTag] = useState("");
   const published = tab ? tab === "published" : loading || posts.length > 0 || drafts.length === 0;
-  const items = published ? posts.map(post => ({
-    title: post.title, description: post.description, author: post.username, counts: post.reelMetrics,
-    tags: reelTags(post.topicTags, post.title, post.description), post, card: undefined,
-  })) : drafts.map(card => ({
-    title: card.title, description: card.brief, author: undefined, counts: undefined,
-    tags: reelTags(card.tags, card.title, card.brief), post: undefined, card,
+  const sources = useMemo(() => ({
+    published: posts.map(post => ({
+      title:post.title, description:post.description, author:post.username, counts:post.reelMetrics,
+      tags:post.sourceMode === "live" ? reelTags(post.topicTags, post.title, post.description) : [],
+      post, card:undefined,
+    })),
+    drafts: drafts.map(card => ({
+      title:card.title, description:card.brief, author:undefined, counts:undefined,
+      tags:reelTags(card.tags,card.title,card.brief), post:undefined, card,
+    })),
+  }), [posts,drafts]);
+  // Captions are external historical records. Resolve their tags against the owner's current
+  // names, including suppressed tags, without rewriting the original Instagram caption.
+  const namesKey = JSON.stringify([...new Set([...sources.published,...sources.drafts].flatMap(item=>item.tags))]
+    .filter(name => name.length <= 40 && !/[,\x00-\x1f\x7f]/.test(name)).sort());
+  const [resolved, setResolved] = useState<Map<string,string|null>>(new Map());
+  useEffect(() => {
+    if (!csrf) return;
+    const names: string[] = JSON.parse(namesKey);
+    if (!names.length) return;
+    let controller = new AbortController();
+    async function sync() {
+      controller.abort();
+      controller = new AbortController();
+      const {signal} = controller;
+      const result = new Map<string,string|null>();
+      for (let i=0; i<names.length; i+=256) {
+        const data = await productionRequest<{resolved:Record<string,string|null>}>("/prototypes/tags/resolve", {
+          method:"POST", body:JSON.stringify({names:names.slice(i,i+256)}), signal,
+        },csrf!);
+        for (const [name,current] of Object.entries(data.resolved)) result.set(name,current);
+      }
+      if (!signal.aborted) setResolved(result);
+    }
+    const refresh = () => {void sync().catch(()=>{/* Keep the last resolved names during a network outage. */});};
+    refresh();
+    window.addEventListener("focus",refresh);
+    return () => {controller.abort(); window.removeEventListener("focus",refresh);};
+  },[namesKey,csrf]);
+  const items = (published ? sources.published : sources.drafts).map(item => ({
+    ...item, tags:uniqueTags(item.tags.flatMap(name => {
+      if (!resolved.has(name)) return item.card?.tags?.includes(name) ? [name] : [];
+      const current = resolved.get(name);
+      return current ? [current] : [];
+    })),
   }));
   const tags = uniqueTags(items.flatMap(item=>item.tags));
   const activeTag = tags.includes(tag) ? tag : "";
@@ -42,7 +82,7 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false }: Pro
   else if (ranking === "tags") filtered.sort((a,b)=>Number(!a.tags.length)-Number(!b.tags.length) || (a.tags[0] || "").localeCompare(b.tags[0] || "","ru"));
   const visible = published ? filtered.slice(0,limit) : filtered;
   return <section aria-label={shorts ? "Наши Shorts" : "Наши рилсы"} data-testid="carousel-ours" tabIndex={0} className={styles.club}>
-    <header className={styles.heading}>
+    <div data-reel-toolbar><header className={styles.heading}>
       <h2>Наши</h2>
       <div className={styles.tabs} role="group" aria-label={shorts ? "Наши Shorts" : "Наши рилсы"}>
         <button type="button" aria-label="Опубликовано" title="Опубликовано" aria-pressed={published} onClick={() => {setTab("published"); setPlaying(null);}}>
@@ -53,7 +93,7 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false }: Pro
         </button>
       </div>
     </header>
-    <ReelFilters ours query={query} setQuery={setQuery} tag={activeTag} setTag={setTag} tags={tags} sort={ranking} setSort={setSort} metrics={published}/>
+    <ReelFilters ours query={query} setQuery={setQuery} tag={activeTag} setTag={setTag} tags={tags} sort={ranking} setSort={setSort} metrics={published}/></div>
     <div className={styles.list} data-testid="carousel-ours-scroll">
       {visible.map(({post,card,tags:cardTags}) => {
         if (card) return <ReelGalleryCard draft key={card.id} title={card.title} description={card.brief} tags={cardTags} cover={card.coverUrl} href={"?edit=" + encodeURIComponent(card.id)}/>;

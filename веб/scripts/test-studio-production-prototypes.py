@@ -84,6 +84,45 @@ class Prototypes(unittest.TestCase):
         self.api("OpenDraft",id=ref["id"])
         self.assertEqual(draft_tags(), [])
 
+    def test_tag_editing_across_library_drafts_and_historical_captions(self):
+        self.db.executescript("""
+            CREATE TABLE cards(id TEXT PRIMARY KEY,format TEXT,title TEXT,brief TEXT,links TEXT);
+            CREATE TABLE reel_draft_sources(card TEXT PRIMARY KEY,ref TEXT,title TEXT,url TEXT);
+        """)
+        ref = self.api("Create",url="https://instagram.com/reel/TagEdit/", tags=["ЮМОР","Клуб"])["item"]
+        draft = self.api("OpenDraft",id=ref["id"])
+        def draft_tags():
+            return json.loads(self.db.execute("SELECT tags FROM reel_card_tags WHERE card=?", (draft["id"],)).fetchone()[0])
+        self.assertEqual(self.api("RenameTag",name=" #юмор ",newName="Юмор")["tags"], ["Клуб","Юмор"])
+        self.assertEqual(draft_tags(), ["Юмор","Клуб"])
+        with self.assertRaisesRegex(ValueError,"tag_exists"):
+            self.api("RenameTag",name="юмор",newName="клуб")
+        self.api("RenameTag",name="Юмор",newName="Скетч")
+        self.api("RenameTag",name="Скетч",newName="Сцена")
+        self.api("RenameTag",name="Скетч",newName="Сцена")  # retry
+        self.assertEqual(self.api("ResolveTags",names=["ЮМОР","скетч","Сцена"])["resolved"],
+                         {"ЮМОР":"Сцена","скетч":"Сцена","Сцена":"Сцена"})
+        self.assertEqual(self.api("Update",id=ref["id"],tags=["Юмор","Клуб","Скетч"])["item"]["tags"],["Сцена","Клуб"])
+        self.assertEqual(draft_tags(),["Сцена","Клуб"])
+        self.api("DeleteTag",name="Сцена")
+        self.api("DeleteTag",name="сцена")
+        self.assertEqual(self.api("List")["items"][0]["tags"], ["Клуб"])
+        self.assertEqual(draft_tags(), ["Клуб"])
+        for operation, fields in [("RenameTag",{"name":"несуществующий","newName":"Бум"}),("DeleteTag",{"name":"x,y"})]:
+            with self.assertRaises(ValueError):
+                self.api(operation,**fields)
+        self.assertEqual(self.api("ResolveTags",names=["Юмор","Скетч","Сцена","Актёр"])["resolved"],
+                         {"Юмор":None,"Скетч":None,"Сцена":None,"Актёр":"Актёр"})
+        self.assertEqual(prototypes.resolve_filter_tags(self.db,["Юмор","Скетч","КЛУБ","Независимая тема"]),
+                         ["Клуб","Независимая тема"])
+        self.assertNotIn("Независимая тема", self.api("Tags")["tags"])
+        fresh = self.api("Create",url="https://instagram.com/reel/NewTagEdit/",tags=["Юмор","Клуб"])["item"]
+        self.assertEqual(fresh["tags"],["Клуб"])
+        self.api("CreateTag",name="Юмор")
+        self.assertEqual(self.api("ResolveTags",names=["юмор","Скетч"])["resolved"],{"юмор":"Юмор","Скетч":None})
+        # Source text, original URL and the draft remain untouched after catalogue changes.
+        self.assertEqual(self.api("OpenDraft",id=ref["id"])["id"], draft["id"])
+
     def test_drive_file_manual_only(self):
         first = self.api("Create", url="https://drive.google.com/open?id=example_1")["item"]
         self.assertEqual(first["url"], "https://drive.google.com/file/d/example_1/view")
@@ -186,6 +225,39 @@ class Prototypes(unittest.TestCase):
         self.assertEqual(self.api("List")["items"], [])
         self.api("Update",id=row["id"],pinned=True)
         self.assertIsNone(self.api("List")["items"][0]["comparison"])
+
+    def test_intelligence_history_archive_and_verified_platforms(self):
+        when = prototypes.iso(self.day)
+        url = "https://www.youtube.com/shorts/ReelTest123"
+        current = dict(original_url=url,platform="youtube",platform_video_id="ReelTest123",source_urls=[url],
+                       evidence=[{"source_url":url,"excerpt":"QA"}],last_checked_at=when,author="club",published_at="2026-11-30",
+                       metrics_source_url=url,views=234567,metrics_measured_at=None,metric_snapshots=[{"metric":"views","value":234567,"measured_at":None}],
+                       virality_status="confirmed_popular",video_analysis_method="transcript")
+        def entry(i):
+            return dict(url=url,metricSource="live_web",title="Референс",tags=["Юмор"],discoveredAt=when,intelligence=i)
+        self.assertEqual(self.api("List",suggestions=[entry({**current,"virality_status":"hypothesis"})])["items"],[])
+        ref, = self.api("List", suggestions=[entry(current)])["items"]
+        self.assertEqual(ref["publishedAt"],"2026-11-30")
+        self.assertEqual(ref["views"],234567)
+        self.assertIsNone(ref["likes"])
+        self.assertIsNone(ref["metricsObservedAt"])
+        self.assertNotIn("evidence",ref["intelligence"])
+        self.assertEqual(ref["intelligence"]["production_status"],"Найден")
+        self.assertEqual(self.api("Detail",id=ref["id"],review=True)["item"]["intelligence"]["production_status"],"На рассмотрении")
+        self.api("Update",id=ref["id"],decision="deferred",tags=["Наш тег"])
+        next_time = prototypes.iso(self.day + dt.timedelta(days=1))
+        later = entry({**current,"last_checked_at":next_time,"views":345678,"metrics_measured_at":next_time,
+                       "metric_snapshots":[{"metric":"views","value":345678,"measured_at":next_time}]})
+        manual = self.api("Create",1,url="https://www.tiktok.com/@owner/video/1234567890123456789")["item"]
+        for _ in range(2):
+            recent, old = self.api("List",2,suggestions=[later])["items"]
+            self.assertEqual(recent["id"],manual["id"])
+            self.assertEqual((old["id"],old["decision"],old["tags"],old["views"]),(ref["id"],"deferred",["Наш тег"],345678))
+        proof = self.api("Detail",id=ref["id"])["item"]["intelligence"]
+        self.assertEqual(len(proof["metric_snapshots"]),2)
+        self.assertEqual(proof["evidence"],current["evidence"])
+        self.api("Delete",2,id=ref["id"])
+        self.assertEqual([r["id"] for r in self.api("List",2,suggestions=[later])["items"]],[manual["id"]])
 
     def test_scout_refresh_preserves_owned_fields(self):
         entry = self.api("List", suggestions=[self.scout()])["items"][0]

@@ -3,7 +3,7 @@
 import type { StudioModule } from "../studio/modules";
 import { releaseFormatLabel, releaseModuleId } from "@/lib/growth-center/release-format";
 import type { EditorialView } from "@/lib/growth-center/editorial-model";
-import type { WorkspaceCard } from "@/lib/growth-center/workspace-model";
+import { announcementReleaseId, type WorkspaceCard } from "@/lib/growth-center/workspace-model";
 import { ScheduleShell, type PlanRelease } from "@/components/schedule/ScheduleShell";
 import { COLUMN_LABELS } from "./WorkspaceBoard";
 import { funnelLabels } from "./funnel-display";
@@ -15,11 +15,13 @@ type Props = {
   plans: Record<string, { plannedDate: string | null; product: string }>;
   editorial?: EditorialView;
   canWrite: boolean;
+  completions: Record<string,string>;
+  onComplete: (releaseId: string, completed: boolean) => Promise<void>;
   onAssign: (id: string, date: string) => Promise<boolean>;
   onOpen: (id: string) => void;
 };
 
-export function EditorialPlan({ cards, plans, editorial, onOpen, canWrite, onAssign, productionModules }: Props) {
+export function EditorialPlan({ cards, plans, editorial, onOpen, canWrite, onAssign, completions, onComplete, productionModules }: Props) {
   const units = new Map(editorial?.plan.units.map(unit => [unit.id, unit]));
   const rows: PlanRelease[] = cards.map(card => {
     const unit = units.get(card.id);
@@ -32,7 +34,7 @@ export function EditorialPlan({ cards, plans, editorial, onOpen, canWrite, onAss
   });
   for (const item of editorial?.plan.announcements ?? []) {
     rows.push({
-      id: `announcement:${item.date}:${item.title}`, title: item.title, date: item.date,
+      id: announcementReleaseId(item), title: item.title, date: item.date,
       moduleId: releaseModuleId({format:item.format}), format: item.format, status: "Запланировано", tags: [item.channel],
       details: [item.action, item.owner],
     });
@@ -40,6 +42,6 @@ export function EditorialPlan({ cards, plans, editorial, onOpen, canWrite, onAss
   return <>
     {editorial?.status === "stale" && <p role="status" className={styles.notice}>{editorial.message}</p>}
     {editorial && editorial.conflicts.length > 0 && <p role="status" className={styles.notice}>Есть локальные правки к карточкам: {editorial.conflicts.join(", ")}.</p>}
-    <ScheduleShell productionModules={productionModules} releases={rows} canWrite={canWrite} onAssign={onAssign} />
+    <ScheduleShell productionModules={productionModules} releases={rows} completions={completions} onComplete={onComplete} canWrite={canWrite} onAssign={onAssign} />
   </>;
 }

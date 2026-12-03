@@ -47,16 +47,16 @@ async function main() {
       }
       const metric = url.searchParams.get("metric");
       calls.push(String(metric));
-      if (url.pathname.includes("/43/") && metric === "views,saved,shares") {
-        return Response.json({ data: [{ name: "views", values: [{ value: 110 }] }, { name:"saved", values: [{value:2}] }, { name:"shares", values: [{value:7}] }] });
+      if (url.pathname.includes("/43/") && metric === "views,saved,shares,reach") {
+        return Response.json({ data: [{ name: "views", values: [{ value: 110 }] }, { name:"saved", values: [{value:2}] }, { name:"shares", values: [{value:7}] }, {name:"reach",values:[{value:65}] }] });
       }
       if (metric === "saved") return Response.json({ data: [{ name: "saved", values: [{ value: 0 }] }] });
       return Response.json({ error: { code: 100 } }, { status: 400 });
     });
     const observed = await collectMediaResults(new Set(["Photo", "Album"]), reader.page, stamp, reader.enrich);
-    assert.deepEqual(observed.Photo, { measuredAt:stamp, likes:12, views:110, saves:2, reposts:null, shares:7 });
+    assert.deepEqual(observed.Photo, { measuredAt:stamp, likes:12, views:110, saves:2, reposts:null, shares:7, reach:65 });
     assert.deepEqual(observed.Album, { measuredAt:stamp, likes:17, views:null, saves:0, reposts:null });
-    assert.deepEqual(calls, ["views,saved,shares", "views,saved,shares", "views", "saved", "shares"]);
+    assert.deepEqual(calls, ["views,saved,shares,reach", "views,saved,shares,reach", "views", "saved", "shares", "reach"]);
   }
   const dir = await mkdtemp(path.join(tmpdir(), "verna-ig-settings-"));
   process.env.GROWTH_WORKSPACE_DATA_DIR = dir;

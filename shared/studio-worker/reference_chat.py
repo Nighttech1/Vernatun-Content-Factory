@@ -11,6 +11,7 @@ from runtime import Failure, atomic_json, checked_run, model_json, subscription_
 
 MODEL = "gpt-6.2-astra"
 INSTAGRAM = re.compile(r"https://(?:www\.)?instagram\.com/reel/[A-Za-z0-9_-]{1,64}/?")
+INTEL_VIDEO = re.compile(r"https://(?:www\.tiktok\.com/@[\w.-]{1,64}/video/[0-9]{5,25}|(?:www\.)?youtube\.com/shorts/[A-Za-z0-9_-]{11})/?")
 DRIVE = re.compile(r"https://drive\.google\.com/file/d/([A-Za-z0-9_-]{1,160})/view")
 SCHEMA = {"type": "object", "properties": {"reply": {"type": "string"}},
           "required": ["reply"], "additionalProperties": False}
@@ -81,6 +82,8 @@ def get_evidence(job, work, guard, *, root=None, playhead=None):
                 mime, _ = inspect_video(work, path, guard)
                 references = [{"id":uid, "name":uid, "path":uid, "mime":mime, "role":"reference","sha256":info["sha256"]}]
             else:
+                if job["context"].get("intelReference") and not INSTAGRAM.fullmatch(job["context"]["links"][0]["url"]):
+                    return [], [], []
                 references, _ = download_references(job, work, guard)
     except FileNotFoundError:
         return [], [], []
@@ -162,10 +165,16 @@ def respond(job, work, guard, progress, *, root=None):
     messages = ctx.get("history")
     link = ctx.get("links")
     editing = job.get("type") == "reel_edit_chat"
+    reference = ctx.get("intelReference") if editing else None
+    def permitted_link(item):
+        if not isinstance(item,dict) or not isinstance(item.get("url"),str):
+            return False
+        url = item["url"]
+        return (INSTAGRAM.fullmatch(url) or DRIVE.fullmatch(url)
+                or (isinstance(reference,dict) and url == reference.get("original_url") and INTEL_VIDEO.fullmatch(url)))
     if (not isinstance(messages, list) or len(messages) > 40 or not isinstance(ctx.get("message"), str)
             or not 0 < len(ctx["message"]) <= 4000 or not isinstance(link, list) or len(link) > 1
-            or any(not isinstance(item, dict) or not any(pattern.fullmatch(str(item.get("url", "")))
-                   for pattern in (INSTAGRAM, DRIVE)) for item in link)):
+            or any(not permitted_link(item) for item in link)):
         raise Failure("invalid_job")
     assets = ctx.get("assets", [])
     ids = job.get("assetIds", [])
@@ -203,8 +212,15 @@ def respond(job, work, guard, progress, *, root=None):
     if editing:
         packet.update(design=ctx.get("design"), brief=ctx.get("brief"), sourceName=ctx.get("sourceName"), time=playhead, activeSource=active,
                       currentShootingPlan=ctx.get("shootingPlan"), evidenceByVideo=groups, sourceKind=assets[0].get("role") if assets else ("reference" if link else None))
+    guidance = ""
+    if reference:
+        packet["referenceAssessment"] = reference
+        packet["approvedStoryRevision"] = ctx.get("approvedStoryRevision")
+        guidance = ("Для этой адаптации редактируй в shootingPlan только авторский сценарий до 20 секунд. "
+                    "Оставь shots пустым. Режиссёрский лист и промпт Veo создаются отдельным действием после "
+                    "подтверждения версии владельцем. Учитывай метод анализа оригинала, границы наблюдений и задачу. ")
     progress("chat", 68)
-    result = model_json(work, (EDIT_PROMPT + INSTRUCTIONS if editing else PROMPT) + json.dumps(packet, ensure_ascii=False), guard, images=images,
+    result = model_json(work, (EDIT_PROMPT + INSTRUCTIONS if editing else PROMPT) + guidance + json.dumps(packet, ensure_ascii=False), guard, images=images,
                         schema=EDIT_SCHEMA if editing else SCHEMA, requested_model=MODEL, reasoning="high", session=session)
     reply = result.get("reply")
     if not isinstance(reply, str) or not 0 < len(reply.strip()) <= 20000:

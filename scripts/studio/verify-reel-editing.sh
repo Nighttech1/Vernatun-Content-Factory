@@ -11,7 +11,7 @@ chgrp vernatun-studio "$stage"
 chmod 0750 "$stage"
 # The web release is only traversable by its service identity. Expose just the
 # installed program files to the test account, without access to the live data.
-install -m 0444 "$web/scripts/studio-production-store.py" "$web/scripts/studio_prototypes.py" "$stage/"
+install -m 0444 "$web/scripts/studio-production-store.py" "$web/scripts/studio_prototypes.py" "$web/scripts/studio_reel_story.py" "$stage/"
 systemd-run --quiet --wait --pipe --collect \
   --property=User=vernatun-worker --property=Group=vernatun-studio \
   --property=UMask=0077 --property=NoNewPrivileges=true --property=PrivateTmp=true \

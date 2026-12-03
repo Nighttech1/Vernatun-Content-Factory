@@ -1,3 +1,4 @@
+import { intelligenceRoute } from "./intelligence";
 import { designFonts, designAnimations } from "./card-design";
 import { spawn } from "node:child_process";
 import { constants, type ReadStream } from "node:fs";
@@ -96,6 +97,10 @@ async function body<T>(request: Request, schema: z.ZodType<T>, maxBytes?: number
   return result.data;
 }
 const messages: Record<string, string> = {
+  invalid_intelligence_settings: "Проверьте значения настроек разведки.",
+  intelligence_filter_conflict: "Условия съёмки несовместимы со всеми выбранными профилями.",
+  intelligence_settings_changed: "Настройки уже изменены в другой вкладке. Загрузите текущую версию.",
+  intelligence_settings_too_large: "Сократите объём поисковых промптов.",
   brief_too_long: "Текст задания вместе с ответом превышает 12 000 знаков. Сократите задание и повторите.",
   invalid_prototype_url: "Вставьте ссылку на ролик Instagram или на видеофайл Google Диска.",
   authentication_required: "Войдите как владелец Студии.", invalid_credentials: "Ключ владельца не принят.",
@@ -111,6 +116,7 @@ const messages: Record<string, string> = {
   drive_import_pending: "Дождитесь проверки видео с Google Диска.",
   engine_unavailable: "Для этого этапа монтажный движок ещё не подключён.", job_already_active: "У карточки уже есть активное задание.",
   master_not_approved: "Скачивание мастера откроется после утверждения проверенной версии.",
+  tag_exists: "Такой тег уже существует. Выберите другое название.",
   not_found: "Запись не найдена.", id_conflict: "Этот идентификатор уже используется.", studio_unavailable: "Сервер Студии временно недоступен.",
 };
 export async function handleStudio(request: Request, parts: string[]) {
@@ -162,6 +168,7 @@ async function store(op: string, params: Record<string, unknown> = {}) {
     // Explicit child environment excludes app credentials. Only this trusted script can be launched.
     const child = spawn("python3", [path.join(process.cwd(), "scripts/studio-production-store.py")], {
       env: { NODE_ENV: process.env.NODE_ENV, PATH: process.env.PATH, STUDIO_PRODUCTION_ROOT: root(), STUDIO_REPO_ROOT: process.env.STUDIO_REPO_ROOT || path.resolve(".."),
+        GROWTH_WORKSPACE_DATA_DIR: process.env.GROWTH_WORKSPACE_DATA_DIR,
         STUDIO_QUOTA_BYTES: process.env.STUDIO_QUOTA_BYTES, STUDIO_MIN_FREE_BYTES: process.env.STUDIO_MIN_FREE_BYTES },
       stdio: ["pipe", "pipe", "ignore"], timeout: op === "append" || op === "uploadStatus" ? 900000 : 180000,
     });
@@ -212,6 +219,11 @@ async function dispatch(req: Request, p: string[]) {
     const png = await readFile(sample).catch(()=>fail("not_found",404));
     return new Response(new Uint8Array(png),{headers:{"Content-Type":"image/png","Cache-Control":"private, max-age=3600","X-Content-Type-Options":"nosniff"}});
   }
+  if (p.length === 2 && p[0] === "intelligence" && p[1] === "outcomes") {
+    const {outcomeRoute}=await import("./intelligence-outcomes");
+    return json(await outcomeRoute(req,store));
+  }
+  if (p[0] === "intelligence") return json(await intelligenceRoute(req, p, store));
   if (p[0] === "prototypes") return json(await prototypeRoute(req, p, store));
   if (p.length === 2 && p[0] === "references-chat" && uuid.test(p[1])) {
     if (method === "GET") return json(await store("readReferenceChat", { refId: p[1] }));
@@ -235,6 +247,19 @@ async function dispatch(req: Request, p: string[]) {
   if (p.length === 2) {
     if (method === "GET") return json(await store("card", { cardId }));
     if (method === "PATCH") return json(await store("update", { cardId, fields: await body(req, cardPatch) }));
+  }
+  if (p[2] === "story" && p.length === 3) {
+    if (method === "GET") return json(await store("readStory", {cardId}));
+    if (method === "POST") {
+      const version = z.number().int().nonnegative();
+      const requestId = z.string().uuid();
+      const action = z.discriminatedUnion("action", [
+        z.object({action:z.literal("generate"),requestId}).strict(),
+        z.object({action:z.literal("approve"),version,requestId}).strict(),
+        z.object({action:z.literal("edit"),version,script:z.string().trim().min(1).max(12000)}).strict(),
+      ]);
+      return json(await store("changeStory", {cardId,...await body(req,action,64*1024)}));
+    }
   }
   if (p[2] === "shoot-plan.md" && p.length === 3 && method === "GET") {
     const doc = await store("readShootPlanMarkdown",{cardId});

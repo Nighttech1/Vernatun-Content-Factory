@@ -11,6 +11,7 @@ import {
 } from "@/lib/settings/reels-display";
 import { BrandPanel } from "@/components/settings/BrandPanel";
 import { LandscapesPanel } from "@/components/settings/LandscapesPanel";
+import { ReelsIntelligenceSettings } from "./ReelsIntelligenceSettings";
 import { ReelRetentionSetting } from "./ReelRetentionSetting";
 import { GrowthInsightsSettings } from "./GrowthInsightsSettings";
 import { PlatformsPanel } from "@/components/settings/PlatformsPanel";
@@ -117,6 +118,7 @@ export function SettingsShell() {
           </div>
         )}
       </section>
+      <ReelsIntelligenceSettings />
     </div>
   );
 }

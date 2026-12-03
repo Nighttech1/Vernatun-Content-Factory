@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FileText } from "lucide-react";
 import { productionApi, productionRequest, errorText } from "../production/client";
+import { ReelStoryApproval } from "./ReelStoryApproval";
 import styles from "./edit-desk.module.css";
 
 type Shot = {id: string; text: string; scene: string; timing: string; done: boolean};
@@ -17,6 +18,7 @@ export function ShootPlanEditor({cardId, csrf, visible, revisionKey}: Props) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const reload = useCallback(() => setAttempt(n=>n+1),[]);
   const sequence = useRef(0);
   const changing = useRef(false);
 
@@ -70,5 +72,6 @@ export function ShootPlanEditor({cardId, csrf, visible, revisionKey}: Props) {
           </li>)}</ol>
         </section>}
       </article>}
+    <ReelStoryApproval key={cardId} cardId={cardId} csrf={csrf} visible={visible} revisionKey={revisionKey + "/" + (plan?.revision ?? "")} onChange={reload}/>
   </section>;
 }

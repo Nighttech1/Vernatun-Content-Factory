@@ -563,18 +563,11 @@ export async function fetchCarouselLiveFeed(
 }
 
 /**
- * Published club reels come from the connected account; competitors come from the saved Scout snapshot.
+ * Fetch the club’s own published Reels. References are served by the production gallery.
  */
 export async function fetchCustomReelsLiveFeed(
-  topic?: string,
 ): Promise<FeedResponse> {
-  const competitors = competitorsFromScoutSnapshot(
-    "custom-reels",
-    topic,
-    [],
-    isIgScraperConfigured(),
-    allowFeedFixtures(),
-  );
+  const competitors: FeedPost[] = [];
   const config = readIgFeedConfig();
   let ours: FeedPost[] = [];
   if (config) {
@@ -597,7 +590,7 @@ export async function fetchCustomReelsLiveFeed(
 /**
  * Studio feed resolver (S52):
  * - carousel-engine: Graph ours + Scout snapshot competitors (0 Apify)
- * - custom-reels: published club reels and the saved Scout snapshot
+ * - custom-reels: published club reels only
  * - other core: fixtures; other custom-*: empty
  * Returns null when module unknown (404).
  */
@@ -610,7 +603,7 @@ export async function resolveStudioFeed(
   }
 
   if (moduleId === "custom-reels") {
-    return fetchCustomReelsLiveFeed(topic);
+    return fetchCustomReelsLiveFeed();
   }
 
   if (isFeedCoreModuleId(moduleId)) {

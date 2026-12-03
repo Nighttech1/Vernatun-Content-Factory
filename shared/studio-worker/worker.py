@@ -309,7 +309,7 @@ class Queue:
     def scout_idle(self):
         if self.clock() < self.next_scout_check or os.environ.get("REELS_SCOUT_ENABLED") == "0":
             return
-        self.next_scout_check = self.clock() + 60
+        self.next_scout_check = self.clock() + 8
         def guard():
             if self.stopping:
                 raise Shutdown()

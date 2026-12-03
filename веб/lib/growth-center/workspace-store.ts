@@ -1,4 +1,4 @@
-import { readStudioPlanDrafts, reconcileStudioDrafts, type StudioDraftSnapshot } from "./studio-plan-drafts";
+import { isStudioScheduledPost, readStudioPlanDrafts, reconcileStudioDrafts, type StudioDraftSnapshot } from "./studio-plan-drafts";
 import { createEditorialSource, type EditorialSource } from "./editorial-source";
 import { createEditorialReconciler, editorialViewData, retiredEditorialCards } from "./editorial-store";
 import { promises as fs } from "node:fs";
@@ -9,7 +9,7 @@ import { getGrowthCenterData } from "./server";
 import preparedCatalog from "@/data/growth/prepared-units.json";
 import { createPreparedReconciler, preparedViewData, preparedCardFingerprint } from "./workspace-prepared-store";
 import type { GrowthCenterDataset } from "./model";
-import { WORKSPACE_STAGE_IDS, countsSchema, emptyCounts, moscowWeekKey, nextWeekKey, weekCutoff, weekSnapshotSchema, workspaceCardSchema, workspaceCommandSchema, type WorkspaceCard, type WorkspaceCapabilities, type WorkspaceCommand, type WorkspaceView } from "./workspace-model";
+import { releaseIdSchema, announcementReleaseId, WORKSPACE_STAGE_IDS, countsSchema, emptyCounts, moscowWeekKey, nextWeekKey, weekCutoff, weekSnapshotSchema, workspaceCardSchema, workspaceCommandSchema, type WorkspaceCard, type WorkspaceCapabilities, type WorkspaceCommand, type WorkspaceView } from "./workspace-model";
 
 export class WorkspaceError extends Error {
   constructor(public code: string, public status = 400, public revision?: number) { super(code); }
@@ -20,11 +20,11 @@ const sessionSchema = z.object({ id: z.string(), csrfToken: z.string(), expiresA
 const scoutSchema = z.object({ id: z.string(), cardId: z.string(), status: z.enum(["queued", "git_pending", "git_saved"]), createdAt: iso, gitPath: z.string(), commitSha: z.string().nullable() }).strict();
 const outboxSchema = z.object({ id: z.string(), kind: z.enum(["backup", "scout"]), revision: z.number().int(), path: z.string(), payload: z.string(), state: z.enum(["pending", "synced", "error"]), commitSha: z.string().nullable(), error: z.string().nullable(), attempts: z.number().int().nonnegative() }).strict();
 const receiptSchema = z.object({ requestId: z.string(), digest: z.string(), appliedRevision: z.number().int(), scoutRequestId: z.string().optional() }).strict();
-const stateSchema = z.object({ version: z.literal(1), revision: z.number().int().nonnegative(), createdAt: iso, updatedAt: iso, cards: z.array(workspaceCardSchema), facts: z.array(z.object({ weekKey: z.string(), counts: countsSchema, source: z.string(), createdAt: iso }).strict()), snapshots: z.array(weekSnapshotSchema), scoutRequests: z.array(scoutSchema), outbox: z.array(outboxSchema), receipts: z.array(receiptSchema), sessions: z.array(sessionSchema) }).strict();
+const stateSchema = z.object({ releaseCompletions: z.record(releaseIdSchema, iso).optional(), version: z.literal(1), revision: z.number().int().nonnegative(), createdAt: iso, updatedAt: iso, cards: z.array(workspaceCardSchema), facts: z.array(z.object({ weekKey: z.string(), counts: countsSchema, source: z.string(), createdAt: iso }).strict()), snapshots: z.array(weekSnapshotSchema), scoutRequests: z.array(scoutSchema), outbox: z.array(outboxSchema), receipts: z.array(receiptSchema), sessions: z.array(sessionSchema) }).strict();
 export type WorkspaceState = z.infer<typeof stateSchema>;
 export type WorkspaceOutboxItem = z.infer<typeof outboxSchema>;
 export type WorkspaceSession = z.infer<typeof sessionSchema>;
-export type WorkspaceStoreOptions = { directory?: string; now?: () => Date; seed?: GrowthCenterDataset; catalog?: unknown; editorialSource?: EditorialSource; studioDrafts?: () => Promise<StudioDraftSnapshot> };
+export type WorkspaceStoreOptions = { directory?: string; now?: () => Date; seed?: GrowthCenterDataset; catalog?: unknown; editorialSource?: EditorialSource; studioDrafts?: () => Promise<StudioDraftSnapshot>; hasScheduledPost?: (id: string) => Promise<boolean> };
 export type ScoutRequestPayload = { version: 1; id: string; cardId: string; createdAt: string; card: Pick<WorkspaceCard, "title" | "format" | "channels" | "stageIds" | "briefPath" | "origin">; question: string; expectedResearch: string; evidenceCriteria: string[]; unknowns: string[]; manualTrigger: string };
 
 function safeState(raw: unknown): WorkspaceState {
@@ -52,7 +52,7 @@ function sealState(state: WorkspaceState, now: Date): boolean {
   return changed;
 }
 function backupPayload(state: WorkspaceState) {
-  return { version: state.version, revision: state.revision, createdAt: state.createdAt, updatedAt: state.updatedAt, cards: state.cards, facts: state.facts, snapshots: state.snapshots, scoutRequests: state.scoutRequests };
+  return { releaseCompletions: state.releaseCompletions, version: state.version, revision: state.revision, createdAt: state.createdAt, updatedAt: state.updatedAt, cards: state.cards, facts: state.facts, snapshots: state.snapshots, scoutRequests: state.scoutRequests };
 }
 function enqueueBackup(state: WorkspaceState) {
   if (state.outbox.some(item => item.kind === "backup" && item.revision === state.revision)) return;
@@ -134,7 +134,7 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}) {
       const parsed = workspaceCommandSchema.safeParse(command);
       if (!parsed.success) throw new WorkspaceError("invalid_command");
       command = parsed.data;
-      return transaction(state => {
+      return transaction(async state => {
         const previous = state.receipts.find(receipt => receipt.requestId === command.requestId);
         if (previous) {
           if (previous.digest !== hashCommand(command)) throw new WorkspaceError("idempotency_conflict", 409, state.revision);
@@ -151,6 +151,16 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}) {
         sealState(state, now);
         let scoutRequestId: string | undefined;
         if (command.type === "save_counts") state.facts.push({ weekKey: moscowWeekKey(now), counts: command.counts, source: command.source, createdAt: timestamp });
+        if (command.type === "set_release_completed") {
+          const releaseId = command.releaseId;
+          const known = state.cards.some(card => card.id === releaseId) ||
+            editorialViewData(state)?.plan.announcements?.some(item => announcementReleaseId(item) === releaseId);
+          if (!known && !await options.hasScheduledPost?.(releaseId)) throw new WorkspaceError("card_not_found", 404);
+          const completions = state.releaseCompletions ??= {};
+          // A duplicate check must not turn an on-time release into a late one.
+          if (command.completed) completions[releaseId] ??= timestamp;
+          else delete completions[releaseId];
+        }
         if (command.type === "move_card") {
           const card = state.cards.find(card => card.id === command.cardId);
           if (!card) throw new WorkspaceError("card_not_found", 404);
@@ -214,13 +224,13 @@ export function workspaceView(state: WorkspaceState, capabilities: WorkspaceCapa
       preparedCardFingerprint(card) !== preparedCardFingerprint(baseline);
     if (card.studioDraft || card.plannedDate !== undefined || editorial && localChange) activeCardIds.add(card.id);
   }
-  return { version: 1, revision: state.revision, weekKey: key, counts: fact?.counts ?? emptyCounts(), countSource: fact?.source ?? "Измерения текущей недели ещё не внесены.", cards: state.cards, snapshots: state.snapshots, scoutRequests: state.scoutRequests, git, capabilities, ...prepared, archivedCardCount: state.cards.length - activeCardIds.size, activeCardIds: [...activeCardIds], ...(incompleteStudioDrafts.has(state) && {studioDraftsIncomplete:true}), ...(editorial ? { editorial } : {}) };
+  return { releaseCompletions: state.releaseCompletions ?? {}, version: 1, revision: state.revision, weekKey: key, counts: fact?.counts ?? emptyCounts(), countSource: fact?.source ?? "Измерения текущей недели ещё не внесены.", cards: state.cards, snapshots: state.snapshots, scoutRequests: state.scoutRequests, git, capabilities, ...prepared, archivedCardCount: state.cards.length - activeCardIds.size, activeCardIds: [...activeCardIds], ...(incompleteStudioDrafts.has(state) && {studioDraftsIncomplete:true}), ...(editorial ? { editorial } : {}) };
 }
 let defaultStore: WorkspaceStore | undefined;
 export function getWorkspaceStore() {
   if (!defaultStore) {
     const directory = process.env.GROWTH_WORKSPACE_DATA_DIR ?? path.join(process.cwd(), "data", "local", "growth-workspace");
-    defaultStore = createWorkspaceStore({ directory, studioDrafts: readStudioPlanDrafts, ...(process.env.GROWTH_EDITORIAL_SYNC === "0" ? {} : { editorialSource: createEditorialSource(directory, { bundledOnly: process.env.GROWTH_EDITORIAL_SYNC === "bundled" }) }) });
+    defaultStore = createWorkspaceStore({ directory, studioDrafts: readStudioPlanDrafts, hasScheduledPost: isStudioScheduledPost, ...(process.env.GROWTH_EDITORIAL_SYNC === "0" ? {} : { editorialSource: createEditorialSource(directory, { bundledOnly: process.env.GROWTH_EDITORIAL_SYNC === "bundled" }) }) });
   }
   return defaultStore;
 }

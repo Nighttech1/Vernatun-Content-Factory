@@ -300,6 +300,24 @@ def report(db, month, module, formats, aliases):
             "updatedAt": max((value for value in sources.values() if value), default=None)}
 
 
+def week_old_reels(db, publications):
+    result = {}
+    for card, published in publications.items():
+        day = dt.date.fromisoformat(published) + dt.timedelta(days=7)
+        start = dt.datetime.combine(day, dt.time(), tzinfo=dt.timezone(dt.timedelta(hours=3))).astimezone(dt.timezone.utc)
+        bounds = [t.isoformat(timespec="milliseconds").replace("+00:00","Z") for t in (start,start+dt.timedelta(days=1))]
+        rows = db.execute("""SELECT at,name,value,event_id FROM media_observations
+            WHERE source='instagram' AND card=? AND grain IS NULL AND at>=? AND at<?
+            AND (published_day IS NULL OR published_day=?) ORDER BY at DESC,event_id,name""", (card,*bounds,published))
+        event = None
+        for at,name,n,eid in rows:
+            if event and (at,eid) != event:
+                break
+            event = (at,eid)
+            result.setdefault(card, {"measuredAt":at})[name] = n
+    return result
+
+
 def main():
     os.umask(0o077)
     request = json.load(sys.stdin)
@@ -310,6 +328,9 @@ def main():
         if request["op"] == "write":
             db.execute("BEGIN IMMEDIATE")
             result = ingest(db, request)
+        elif request["op"] == "weekOldReels":
+            db.execute("BEGIN")
+            result = week_old_reels(db, request["publications"])
         else:
             db.execute("BEGIN")
             result = report(db, request["month"], request.get("module", "all"), request.get("formats", {}), request.get("aliases", {}))

@@ -102,9 +102,9 @@ Sputnik-команды из общей инструкции деплоера к 
 
 
 ## Owner decision 2026-11-17: Simple viral Reels
-- Twice weekly (Monday and Thursday at 10:00 Europe/Moscow), ChatGPT Automation delivers five funny short-form references. Schedule is in ChatGPT Automations, not GitHub Actions.
+- The production Studio follows the owner’s 2026-12-03 Reels Intelligence brief. Its VPS worker schedules live search using the settings in Studio (initially daily at 10:00 Europe/Moscow, up to five confirmed new references across all profiles).
 - Favor 1-5 participants, smartphone, 5-20 minutes filming, 0-2 simple cuts. Avoid complex VFX, staged falls, teleportation, elaborate montage. Universal comedy is welcome; adapt with original jokes to Vernatun.
-- Initial selection is editorial only: five references plus short pitches, no automatic dashboard, jobs, publishing or deployment.
+- Save verified references and adaptation pitches in the Studio library. Opening a draft or completing a search does not authorize publishing.
 - Once the owner approves a specific script, immediately provide a timed shot list AND a detailed Gemini/Veo reference-video prompt (9:16, scene timings, camera, actors, continuity, sound, cuts, model duration limit, negative constraints). Respect existing editor and publication approval gates.
 - Current repository name is Nighttech1/Vernatun-Content-Factory (previously Nighttech1/Content-Factory). Verify repository identity before diagnosing permission problems.
 

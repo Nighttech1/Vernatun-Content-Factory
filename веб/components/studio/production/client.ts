@@ -30,14 +30,24 @@ type ProductionSession = {
   csrfToken?: string | null;
 };
 
-export async function openProductionSession(signal: AbortSignal) {
-  const current = await productionRequest<ProductionSession>("/session", {signal});
+async function readOrOpenSession() {
+  const current = await productionRequest<ProductionSession>("/session");
   if (!current.configured || !current.publicDevelopment || current.authenticated) return current;
   await productionRequest("/session", {
-    method: "POST", body: JSON.stringify({publicDevelopment: true}), signal,
+    method: "POST", body: JSON.stringify({publicDevelopment: true}),
   });
-  const session = await productionRequest<ProductionSession>("/session", {signal});
+  const session = await productionRequest<ProductionSession>("/session");
   if (!session.authenticated) throw new Error("Чтобы открыть Студию, разрешите cookies для этого сайта.");
+  return session;
+}
+
+// Several settings panels mount together. Issue one cookie so their CSRF tokens match.
+let openingSession: Promise<ProductionSession> | undefined;
+export async function openProductionSession(signal: AbortSignal) {
+  signal.throwIfAborted();
+  openingSession ??= readOrOpenSession().finally(() => { openingSession = undefined; });
+  const session = await openingSession;
+  signal.throwIfAborted();
   return session;
 }
 

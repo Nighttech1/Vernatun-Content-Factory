@@ -1,0 +1,338 @@
+{
+  "profile_ids": [
+    "R01",
+    "R02",
+    "R03",
+    "R04",
+    "R05",
+    "R06",
+    "R07",
+    "R08",
+    "R09",
+    "R10",
+    "R11",
+    "R12",
+    "R13",
+    "R14",
+    "R15"
+  ],
+  "target_count": 5,
+  "schedule_time": "10:00",
+  "schedule_days": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "timezone": "Europe/Moscow",
+  "freshness_windows_days": [
+    3,
+    7,
+    14,
+    30
+  ],
+  "min_views_for_popularity": 100000,
+  "views_24h": 100000,
+  "views_72h": 300000,
+  "views_7d": 1000000,
+  "relative_min_views": 100000,
+  "relative_multiplier": 5,
+  "max_total_crew": 5,
+  "min_actors": 0,
+  "max_actors": 5,
+  "max_shooting_minutes": 20,
+  "max_duration_seconds": 20,
+  "max_cuts": 2,
+  "max_difficulty": 2,
+  "meme_insert_required": null,
+  "humor_tags": [],
+  "languages": [
+    "ru",
+    "en",
+    "hy"
+  ],
+  "countries": [],
+  "priority_platform": "instagram",
+  "platforms": [
+    "instagram",
+    "tiktok",
+    "youtube"
+  ],
+  "sources": [
+    "instagram",
+    "shorti",
+    "later",
+    "creative_center",
+    "tiktok",
+    "youtube",
+    "trari",
+    "viralhooks",
+    "open_web"
+  ],
+  "max_queries": 15,
+  "max_retries": 2,
+  "profiles": [
+    {
+      "id": "R01",
+      "label": "Один человек",
+      "min_actors": 1,
+      "max_actors": 1,
+      "min_cuts": 0,
+      "max_cuts": 2,
+      "max_difficulty": 1,
+      "meme_insert_required": false,
+      "queries": [
+        "viral one person comedy reels",
+        "solo actor funny POV",
+        "relatable solo comedy skit",
+        "deadpan humor one shot",
+        "funny adulting reels"
+      ]
+    },
+    {
+      "id": "R02",
+      "label": "Один человек + мем-вставка",
+      "min_actors": 1,
+      "max_actors": 1,
+      "min_cuts": 1,
+      "max_cuts": 2,
+      "max_difficulty": 1,
+      "meme_insert_required": true,
+      "queries": [
+        "viral meme cutaway reels",
+        "one person reaction meme edit",
+        "relatable setup meme punchline",
+        "funny reaction insert short",
+        "expectation reality meme cut"
+      ]
+    },
+    {
+      "id": "R03",
+      "label": "Два человека",
+      "min_actors": 2,
+      "max_actors": 2,
+      "min_cuts": 0,
+      "max_cuts": 2,
+      "max_difficulty": 2,
+      "meme_insert_required": false,
+      "queries": [
+        "viral two person comedy skit",
+        "funny short dialogue reels",
+        "two friends relatable humor",
+        "awkward conversation comedy",
+        "duo deadpan comedy"
+      ]
+    },
+    {
+      "id": "R04",
+      "label": "Два человека + мем-вставка",
+      "min_actors": 2,
+      "max_actors": 2,
+      "min_cuts": 1,
+      "max_cuts": 2,
+      "max_difficulty": 2,
+      "meme_insert_required": true,
+      "queries": [
+        "two friends meme reaction skit",
+        "funny conversation meme cutaway",
+        "awkward dialogue reaction meme",
+        "duo comedy meme ending",
+        "relatable conversation punchline meme"
+      ]
+    },
+    {
+      "id": "R05",
+      "label": "Три человека",
+      "min_actors": 3,
+      "max_actors": 3,
+      "min_cuts": 0,
+      "max_cuts": 2,
+      "max_difficulty": 2,
+      "meme_insert_required": false,
+      "queries": [
+        "three friends comedy skit viral",
+        "trio relatable funny reels",
+        "third wheel comedy short",
+        "three person funny conversation",
+        "group of three awkward humor"
+      ]
+    },
+    {
+      "id": "R06",
+      "label": "Групповой юмор",
+      "min_actors": 4,
+      "max_actors": 5,
+      "min_cuts": 0,
+      "max_cuts": 2,
+      "max_difficulty": 2,
+      "meme_insert_required": false,
+      "queries": [
+        "viral friend group comedy reels",
+        "group of friends funny skit",
+        "different types of friends comedy",
+        "chaotic friend group humor",
+        "relatable group comedy one take"
+      ]
+    },
+    {
+      "id": "R07",
+      "label": "Группа + мем-вставка",
+      "min_actors": 3,
+      "max_actors": 5,
+      "min_cuts": 1,
+      "max_cuts": 2,
+      "max_difficulty": 2,
+      "meme_insert_required": true,
+      "queries": [
+        "friend group meme reaction reels",
+        "group conversation meme ending",
+        "group comedy reaction cutaway",
+        "friends awkward moment meme",
+        "viral group meme punchline"
+      ]
+    },
+    {
+      "id": "R08",
+      "label": "POV / оператор за кадром",
+      "min_actors": 1,
+      "max_actors": 4,
+      "min_cuts": 0,
+      "max_cuts": 1,
+      "max_difficulty": 1,
+      "meme_insert_required": null,
+      "queries": [
+        "viral POV comedy reels",
+        "camera person funny interaction",
+        "off camera voice comedy",
+        "POV friend group humor",
+        "one take funny reveal"
+      ]
+    },
+    {
+      "id": "R09",
+      "label": "Один актёр — несколько ролей",
+      "min_actors": 1,
+      "max_actors": 1,
+      "min_cuts": 1,
+      "max_cuts": 2,
+      "max_difficulty": 2,
+      "meme_insert_required": null,
+      "queries": [
+        "solo actor multiple characters comedy",
+        "one person plays both roles funny",
+        "relatable before after skit",
+        "different personalities comedy reels",
+        "one actor two characters short"
+      ]
+    },
+    {
+      "id": "R10",
+      "label": "Без слов / визуальный юмор",
+      "min_actors": 1,
+      "max_actors": 5,
+      "min_cuts": 0,
+      "max_cuts": 2,
+      "max_difficulty": 2,
+      "meme_insert_required": null,
+      "queries": [
+        "viral nonverbal comedy reels",
+        "silent visual comedy short",
+        "funny without talking",
+        "absurd everyday visual humor",
+        "no dialogue funny skit"
+      ]
+    },
+    {
+      "id": "R11",
+      "label": "Трендовое аудио",
+      "min_actors": 1,
+      "max_actors": 5,
+      "min_cuts": 0,
+      "max_cuts": 2,
+      "max_difficulty": 2,
+      "meme_insert_required": null,
+      "queries": [
+        "trending funny audio reels this week",
+        "viral comedy sound short videos",
+        "trending relatable lip sync meme",
+        "funny audio trend Instagram",
+        "TikTok comedy sound trend"
+      ]
+    },
+    {
+      "id": "R12",
+      "label": "Без лица / предметный юмор",
+      "min_actors": 0,
+      "max_actors": 1,
+      "min_cuts": 0,
+      "max_cuts": 2,
+      "max_difficulty": 1,
+      "meme_insert_required": null,
+      "queries": [
+        "viral faceless comedy reels",
+        "funny hands only short video",
+        "object humor relatable reels",
+        "funny text overlay everyday objects",
+        "faceless relatable meme video"
+      ]
+    },
+    {
+      "id": "R13",
+      "label": "Опрос участников",
+      "min_actors": 2,
+      "max_actors": 5,
+      "min_cuts": 0,
+      "max_cuts": 2,
+      "max_difficulty": 2,
+      "meme_insert_required": null,
+      "queries": [
+        "funny interview questions viral reels",
+        "awkward question comedy short",
+        "friends funny quick interview",
+        "unexpected answers comedy",
+        "funny quiz reaction reels"
+      ]
+    },
+    {
+      "id": "R14",
+      "label": "Реальные смешные моменты",
+      "min_actors": 1,
+      "max_actors": 5,
+      "min_cuts": 0,
+      "max_cuts": 2,
+      "max_difficulty": 1,
+      "meme_insert_required": null,
+      "queries": [
+        "candid friends funny moments reels",
+        "authentic group funny moments",
+        "funny language learning moments",
+        "spontaneous relatable comedy",
+        "friends laughing viral short"
+      ]
+    },
+    {
+      "id": "R15",
+      "label": "Армянский язык и культура",
+      "min_actors": 1,
+      "max_actors": 5,
+      "min_cuts": 0,
+      "max_cuts": 2,
+      "max_difficulty": 2,
+      "meme_insert_required": null,
+      "queries": [
+        "Armenian funny reels",
+        "Armenian diaspora comedy",
+        "Armenian language funny moments",
+        "bilingual friends comedy",
+        "Armenian relatable humor",
+        "армянские смешные рилс",
+        "юмор армянской диаспоры",
+        "հայերեն հումոր",
+        "հայկական հումոր"
+      ]
+    }
+  ]
+}

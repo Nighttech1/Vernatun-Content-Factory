@@ -37,7 +37,7 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
   const [sourceKey, setSourceKey] = useState("");
   const [resultKey, setResultKey] = useState("");
   const [preferred, setPreferred] = useState<"source" | "result" | null>(openedForAnalysis ? "source" : null);
-  const [documentTab, setDocumentTab] = useState<"script" | "design" | null>(null);
+  const [documentTab, setDocumentTab] = useState<"script" | "design" | null>(search.get("monitor") === "script" ? "script" : null);
   const scriptOpen = documentTab === "script";
   const designOpen = documentTab === "design";
   const [latestReply, setLatestReply] = useState("");
@@ -48,7 +48,7 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
   const [local, setLocal] = useState<WorkingFile | null>(null);
   const positions = useRef(new Map<string, number>());
   const phone = useSyncExternalStore(subscribePhone, isPhone, serverIsPhone);
-  const [chatOpen, setChatOpen] = useState(!openedForAnalysis);
+  const [chatOpen, setChatOpen] = useState(!openedForAnalysis && search.get("monitor") !== "script");
   const showChatOnly = phone && chatOpen;
 
   useEffect(() => {

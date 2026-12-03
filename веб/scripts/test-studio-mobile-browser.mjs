@@ -251,6 +251,8 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
           action.x + action.width <= right.x + right.width + 1,label + " не помещается в заголовок");
       }
       for (const [moving,stationary] of [[ours,references],[references,ours]]) {
+        const fixed = moving.locator("[data-reel-toolbar]");
+        const fixedY = (await fixed.boundingBox()).y;
         const start = await stationary.evaluate(el => el.scrollTop);
         const outer = await page.evaluate(() => window.scrollY);
         const delta = await moving.evaluate(el => {
@@ -259,6 +261,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
           return Math.abs(el.scrollTop - before);
         });
         assert(delta > 4,"Колонка не прокручивается при " + width);
+        assert(Math.abs((await fixed.boundingBox()).y-fixedY)<2,"Фильтры двигаются при прокрутке колонки");
         assert.equal(await stationary.evaluate(el => el.scrollTop),start);
         assert.equal(await page.evaluate(() => window.scrollY),outer);
         await moving.evaluate(el => {el.scrollTop=0;});

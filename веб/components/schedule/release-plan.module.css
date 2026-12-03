@@ -27,3 +27,14 @@
 .picker { display:grid; gap:.4rem; padding:0 1rem 1rem }
 .picker label { display:grid; gap:.35rem; font-size:.85rem }
 .picker p { margin:.3rem 0; color:#d6bd9d; font-size:.85rem }
+.entry { position:relative; min-width:0; --release-bg:#191e26; --release-hover:#222936; --release-accent:transparent }
+.entry[data-release-timing="on-time"] { --release-bg:#162a23; --release-hover:#1c382d; --release-accent:#68cea5 }
+.entry:is([data-release-timing="overdue"],[data-release-timing="late"]) { --release-bg:#302025; --release-hover:#40282e; --release-accent:#ff939e }
+.entry .row { background:var(--release-bg); box-shadow:inset 3px 0 var(--release-accent); padding-right:3rem }
+.entry .row:hover { background:var(--release-hover) }
+.entry .arrow { top:auto; bottom:.65rem; transform:none }
+.check { position:absolute; top:0; right:0; display:grid; place-items:center; width:44px; height:44px; cursor:pointer }
+.check input { width:18px; height:18px; min-height:0; margin:0; cursor:pointer; accent-color:var(--accent-gold,#e2c28a) }
+.check input:focus-visible { outline:2px solid #ffd4a6; outline-offset:3px }
+.timing { color:var(--release-accent); font-size:.78rem; font-weight:600 }
+.entry[data-release-timing="done-undated"] .timing { color:#d6dbe2 }

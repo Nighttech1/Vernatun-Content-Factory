@@ -92,6 +92,15 @@ jobs:
           cp -a "$src/.next/static" "$src/.next/standalone/.next/static"
           tar -C "$src/.next/standalone" -czf payload/app.tar.gz .
           git archive "$SOURCE" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' scripts/studio/seed-pilot.py scripts/studio/director-board.py scripts/studio/connect-drive.py | gzip > payload/worker.tar.gz
+          if [[ -f "$RUNNER_TEMP/studio-release/shared/studio-production/intelligence_config.py" ]]; then
+            check="$RUNNER_TEMP/studio-package-check"
+            mkdir -p "$check"
+            tar -xzf payload/worker.tar.gz -C "$check" shared/studio-worker shared/studio-production
+            PYTHONPATH="$check/shared/studio-worker" python3 -B -c 'import worker'
+            STUDIO_REPO_ROOT="$check" STUDIO_PRODUCTION_ROOT="$check/state" \
+              python3 -B "$src/.next/standalone/scripts/studio-production-store.py" <<< '{"op":"intelligenceReadSettings"}' |
+              python3 -c 'import json,sys; config=json.load(sys.stdin); assert len(config["profiles"]) == 15 and all(p["prompt"] for p in config["profiles"]) and all(config["prompts"].values())'
+          fi
           cp "$src/data/growth/vernatun.json" payload/dataset.json
           git show 980bcc94bc2a0f94ce835a5550f9db2633d39f85:scripts/deploy-growth-center.sh > "$RUNNER_TEMP/pinned-web-release.sh"
           printf '%s  %s\n' 283218fe11fcaa961e0ad8b8cca29db724e11a8717f6c9ff49a689a95ebdca85 "$RUNNER_TEMP/pinned-web-release.sh" | sha256sum --check
