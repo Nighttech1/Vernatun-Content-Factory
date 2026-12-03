@@ -1,56 +1,144 @@
 "use client";
 
-import {useState} from "react";
-import {DesignLibraryCarousel} from "@/components/settings/DesignLibraryCarousel";
-import {DesignPreviewPanel} from "@/components/settings/DesignPreviewPanel";
-import {designRoles, designFonts, designAnimations, defaultCardDesign, type CardDesign, type TextStyle, type DesignGuide} from "@/lib/studio-production/card-design";
+import {useEffect, useRef, useState, type CSSProperties} from "react";
+import {
+  defaultCardDesign, designAnimations, designFonts, designRoles,
+  type CardDesignPatch, type DesignAnimation, type HookStyle, type TextStyle,
+} from "@/lib/studio-production/card-design";
 import type {Card} from "./client";
 import styles from "./card-design.module.css";
 
-const roles = {title:"Титульный", heading:"Заглавный", body:"Обычный"};
-const fonts = {"mv-weekend":"MV Weekend", "aa-logotyper":"AA Logotyper", glanz:"Glanz", "noto-serif":"Noto Serif Display"};
-const animations = {none:"Без анимации",fade:"Проявление",slide:"Сдвиг",pop:"Увеличение"};
-type Props = {card:Card; motion:boolean; busy:boolean; onSave:(patch:{design?:Partial<Record<keyof CardDesign, Partial<TextStyle>>>; designGuide?:DesignGuide|null})=>Promise<boolean>};
+const roles = {title: "Титульный", heading: "Заглавный", body: "Обычный"};
+const fonts = {"mv-weekend": "MV Weekend", "aa-logotyper": "AA Logotyper", glanz: "Glanz", "noto-serif": "Noto Serif Display"};
+const animations: Record<DesignAnimation, string> = {
+  none: "Без анимации", fade: "Проявление", slide: "Сдвиг вверх", pop: "Увеличение",
+  "slide-down": "Сдвиг вниз", "slide-left": "Сдвиг влево", "slide-right": "Сдвиг вправо",
+  "zoom-out": "Уменьшение", bounce: "Отскок", pulse: "Пульсация",
+  "rotate-left": "Поворот влево", "rotate-right": "Поворот вправо", stretch: "Растяжение", blur: "Из размытия",
+};
+type Props = {card: Card; motion: boolean; busy: boolean; onSave: (patch: {design: CardDesignPatch}) => Promise<boolean>};
 
-export function CardDesignPanel({card, motion, busy, onSave}:Props) {
-  const [preview, setPreview] = useState(false);
-  const [replay,setReplay] = useState(0);
-  const [saved,setSaved] = useState(false);
-  const [missing,setMissing] = useState<Record<string,boolean>>({});
-  const guide = card.designGuide;
-  const design = card.design ?? defaultCardDesign;
-  async function save(patch:Parameters<Props["onSave"]>[0]) {
+function AnimationOptions() {
+  return designAnimations.map(id => <option key={id} value={id}>{animations[id]}</option>);
+}
+
+function StyleSample({style, duration = 0.3, replay}: {style: TextStyle; duration?: number; replay: number}) {
+  const [failedFont, setFailedFont] = useState<string>();
+  const sampleUrl = `/api/studio-production/design-samples/${style.font}`;
+  const sampleCss = {
+    // The swatch was typeset at 72px on a 560px canvas. This window shows a 540px crop of the frame.
+    "--swatch-width": `${100 * (560 / 72) * style.size / 540}%`,
+    "--sample-text-size": `${100 * style.size / 540}cqw`,
+    "--sample-color": style.color,
+    "--sample-duration": `${duration}s`,
+    "--swatch-mask": `url("${sampleUrl}")`,
+  } as CSSProperties;
+  return <div className={styles.sample} style={sampleCss} role="img" aria-label={`Образец шрифта ${fonts[style.font]}, ${style.size} пикселей, ${style.color}`}>
+    <div className={styles.animated} data-animation={style.animation} key={`${style.animation}-${duration}-${replay}`}>
+      {failedFont === style.font ? <span className={styles.fallback}>Вернатун</span> : <span className={styles.swatch}>
+        <img width={560} height={92} src={sampleUrl} alt="" onError={() => setFailedFont(style.font)}/>
+      </span>}
+    </div>
+    {failedFont === style.font && <small className={styles.sampleUnavailable}>Образец {fonts[style.font]} недоступен</small>}
+  </div>;
+}
+
+// Native color pickers fire input while dragging and change once a color is accepted.
+function ColorField({value, label, testId, disabled, save}: {
+  value: string; label: string; testId: string; disabled: boolean; save: (color: string) => Promise<boolean>;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const saveRef = useRef(save);
+  useEffect(() => {saveRef.current = save;}, [save]);
+  useEffect(() => {
+    const field = inputRef.current;
+    if (!field) return;
+    field.value = value;
+    const commit = async () => {
+      const color = field.value.toUpperCase();
+      if (color !== value && !await saveRef.current(color)) field.value = value;
+    };
+    field.addEventListener("change", commit);
+    return () => field.removeEventListener("change", commit);
+  }, [value]);
+  return <label>Цвет<span className={styles.colorField}>
+    <input ref={inputRef} type="color" aria-label={label} data-testid={testId} defaultValue={value} disabled={disabled}/>
+    <span aria-hidden="true">{value}</span>
+  </span></label>;
+}
+
+function NumberField({value, label, caption, testId, min, max, step = 1, disabled, save}: {
+  value: number; label: string; caption: string; testId: string; min: number; max: number; step?: number;
+  disabled: boolean; save: (value: number) => Promise<boolean>;
+}) {
+  return <label>{caption}<input key={value} type="number" min={min} max={max} step={step} required
+    aria-label={label} data-testid={testId} defaultValue={value} disabled={disabled}
+    onKeyDown={event => {if (event.key === "Enter") {event.preventDefault(); event.currentTarget.blur();}}}
+    onBlur={async event => {
+      const field = event.currentTarget;
+      if (!field.reportValidity()) return;
+      if (value !== field.valueAsNumber && !await save(field.valueAsNumber)) field.value = String(value);
+    }}/></label>;
+}
+
+export function CardDesignPanel({card, motion, busy, onSave}: Props) {
+  const [replay, setReplay] = useState(0);
+  const [saved, setSaved] = useState(false);
+  const [pendingIntro, setPendingIntro] = useState<boolean | null>(null);
+  const design = card.design;
+  const title = {...defaultCardDesign.title, ...design?.title};
+  const hook = {...defaultCardDesign.hook, ...design?.hook};
+  async function save(design: CardDesignPatch) {
     setSaved(false);
-    setSaved(await onSave(patch));
+    const ok = await onSave({design});
+    setSaved(ok);
+    return ok;
+  }
+  async function changeIntro(intro: boolean) {
+    setPendingIntro(intro);
+    try {
+      await save({hook: {intro}});
+    } finally {
+      setPendingIntro(null);
+    }
   }
   return <section className={styles.panel} data-testid="card-design-panel" aria-label="Дизайн материала">
-    <div className={styles.header}><h3>Типографика</h3><span role="status">{busy ? "Сохраняем…" : saved ? "Сохранено" : ""}</span></div>
+    <div className={styles.header}><h3>Шрифт</h3><span role="status">{busy ? "Сохраняем…" : saved ? "Сохранено" : ""}</span></div>
     {designRoles.map(role => {
-      const style = design[role];
+      const style = {...defaultCardDesign[role], ...design?.[role]};
       return <fieldset key={role} className={styles.role}>
         <legend>{roles[role]}</legend>
-        <div className={styles.sample} key={style.font+style.animation+replay} data-animation={motion ? style.animation : "none"}>
-          {missing[style.font] ? <span>{fonts[style.font]}</span> : <img width={280} height={46}
-            src={`/api/studio-production/design-samples/${style.font}`} alt={`Вернатун · ${fonts[style.font]}`}
-            onError={()=>setMissing(prev=>({...prev,[style.font]:true}))}/>}
-        </div>
+        <StyleSample style={motion ? style : {...style, animation: "none"}} replay={replay}/>
         <div className={styles.controls}>
-          <label>Шрифт<select aria-label={`${roles[role]} · шрифт`} data-testid={"design-font-"+role} value={style.font} disabled={busy}
-            onChange={e=>void save({design:{[role]:{font:e.currentTarget.value as TextStyle["font"]}}})}>
-            {designFonts.map(font=><option key={font} value={font}>{fonts[font]}</option>)}
+          <label>Гарнитура<select aria-label={`${roles[role]} · шрифт`} data-testid={"design-font-" + role} value={style.font} disabled={busy}
+            onChange={e => void save({[role]: {font: e.currentTarget.value as TextStyle["font"]}})}>
+            {designFonts.map(font => <option key={font} value={font}>{fonts[font]}</option>)}
           </select></label>
-          {motion && <label>Появление<select aria-label={`${roles[role]} · появление`} data-testid={"design-animation-"+role} value={style.animation} disabled={busy}
-            onChange={e=>void save({design:{[role]:{animation:e.currentTarget.value as TextStyle["animation"]}}})}>
-            {designAnimations.map(animation=><option key={animation} value={animation}>{animations[animation]}</option>)}
-          </select></label>}
+          {motion && <label>Появление<select aria-label={`${roles[role]} · появление`} data-testid={"design-animation-" + role} value={style.animation} disabled={busy}
+            onChange={e => void save({[role]: {animation: e.currentTarget.value as DesignAnimation}})}><AnimationOptions/></select></label>}
+          <NumberField caption="Размер, px" label={`${roles[role]} · размер`} testId={"design-size-" + role} min={12} max={240} value={style.size} disabled={busy}
+            save={size => save({[role]: {size}})}/>
+          <ColorField label={`${roles[role]} · цвет`} testId={"design-color-" + role} value={style.color} disabled={busy} save={color => save({[role]: {color}})}/>
         </div>
       </fieldset>;
     })}
-    {motion && <button type="button" className={styles.replay} onClick={()=>setReplay(prev=>prev+1)}>Повторить анимацию</button>}
-    <details className={styles.library}><summary>Оформление материала{guide ? " · "+guide.name : ""}</summary>
-      <DesignLibraryCarousel selectedId={guide?.id ?? null} disabled={busy} onSelect={slot=>void save({designGuide:{id:slot.id,name:slot.name,markdown:slot.markdown}})} onRequestPreviewOpen={()=>setPreview(true)}/>
-      {guide && <button type="button" disabled={busy} onClick={()=>void save({designGuide:null})}>Снять выбранный стиль</button>}
-      <DesignPreviewPanel markdown={guide?.markdown ?? ""} fileName={guide?.name ?? "DESIGN.md"} open={preview} onOpenChange={setPreview} showToggle={false}/>
-    </details>
+    {motion && <>
+      <div className={styles.header}><h3>Хук</h3></div>
+      <div className={styles.hook}>
+        <label className={styles.toggle}><input type="checkbox" data-testid="design-hook-no-intro" checked={!(pendingIntro ?? hook.intro)} disabled={busy || pendingIntro !== null}
+          onChange={e => void changeIntro(!e.currentTarget.checked)}/>Без вводного дубля</label>
+        <p>При включении первым идёт основной клип. Текстовый хук можно наложить поверх него.</p>
+        <StyleSample style={{...title, animation: hook.animation === "inherit" ? title.animation : hook.animation}} duration={hook.duration} replay={replay}/>
+        <div className={styles.controls}>
+          <label>Анимация хука<select aria-label="Анимация хука" data-testid="design-hook-animation" value={hook.animation} disabled={busy}
+            onChange={e => void save({hook: {animation: e.currentTarget.value as HookStyle["animation"]}})}>
+            <option value="inherit">Как у титульного</option><AnimationOptions/>
+          </select></label>
+          <NumberField caption="Длительность появления, с" label="Длительность появления хука" testId="design-hook-duration" min={0.1} max={3} step={0.01}
+            value={hook.duration} disabled={busy} save={duration => save({hook: {duration}})}/>
+        </div>
+      </div>
+      <button type="button" className={styles.replay} onClick={() => setReplay(prev => prev + 1)}>Повторить анимацию</button>
+    </>}
   </section>;
 }

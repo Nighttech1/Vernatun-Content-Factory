@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import media
 from delivery import deliver
+from text_overlays import verified_design
 
 
 class StudioMediaTest(unittest.TestCase):
@@ -102,6 +103,118 @@ class StudioMediaTest(unittest.TestCase):
         other = pixels(changed, .6)
         self.assertTrue(pixels(changed, 0), "static title appears immediately")
         self.assertGreater(len(set(title_pixels) ^ set(other)), 50, "selected font changes encoded glyphs")
+
+    def render_edit(self, edit, label):
+        out = self.job / label
+        out.mkdir()
+        media.dump(self.job / "edit.json", edit)
+        with tempfile.TemporaryDirectory(dir=out) as scratch:
+            result = media.render(self.job, out, Path(scratch))
+        return out / "master.mp4", result
+
+    def frame(self, master, t, fmt="gray"):
+        return subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(master),
+                                       "-frames:v", "1", "-threads", "1", "-pix_fmt", fmt, "-f", "rawvideo", "-"])
+
+    def test_selected_hook_color_size_duration_and_optional_take(self):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=red:s=360x640:r=30:d=0.5[intro];color=black:s=360x640:r=30:d=2[main];"
+                        "[intro][main]concat=n=2:v=1:a=0", "-threads", "1", self.src], check=True)
+        self.manifest()
+        style = {"font":"glanz", "animation":"none"}
+        edit = {"width":360, "height":640,
+                "clips":[{"assetId":"shot", "start":0, "end":.5, "role":"intro"},
+                         {"assetId":"shot", "start":.5, "end":2.5}],
+                "hook":{"text":"Привет", "start":0, "end":1.8},
+                "captions":[{"role":"body","text":"Клуб","start":1.75,"end":2.5}],
+                "design":{"title":{**style,"size":138,"color":"#00FF00"}, "heading":style, "body":style,
+                          "hook":{"intro":False,"animation":"fade","duration":1.2}}}
+        large, result = self.render_edit(edit, "large")
+        self.assertEqual((result["duration"], result["clips"]), (2, 1))
+        self.assertAlmostEqual(float(media.probe(large)["format"]["duration"]), 2, delta=.08)
+        def green(raw):
+            return [raw[i+1] for i in range(0, 360*260*3, 3)
+                    if raw[i+1] > 25 and raw[i+1] > 1.5*max(raw[i], raw[i+2])]
+        self.assertEqual(list(self.frame(large, 0, "rgb24")[:3]), [0,0,0], "starts on main black footage")
+        self.assertFalse(green(self.frame(large, 0, "rgb24")))
+        early, middle, full = [green(self.frame(large, t, "rgb24")) for t in (.2,.65,1.45)]
+        self.assertLess(max(early)+40, max(middle))
+        self.assertLess(max(middle)+40, max(full), "entrance lasts the selected 1.2 seconds")
+        self.assertGreater(len(full), 200, "opening title remains visible after its entrance")
+        self.assertFalse(green(self.frame(large, 1.9, "rgb24")), "title ends at cue end")
+        self.assertGreater(max(self.frame(large, 1.4)[360*340:]), 200, "body caption rebased with main footage")
+
+        edit["design"]["title"].update(size=69, color="#0000FF")
+        edit["design"]["hook"].update(intro=True, animation="inherit")
+        small, result = self.render_edit(edit, "small")
+        self.assertEqual((result["duration"], result["clips"]), (2.5, 2))
+        r, g, b = self.frame(small, 0, "rgb24")[:3]
+        self.assertGreater(r, max(g,b)+120, "explicit intro preserved when requested")
+        raw = self.frame(small, .8, "rgb24")
+        blue = [raw[i+2] for i in range(0, 360*260*3, 3) if raw[i+2] > 50 and raw[i+2] > 1.5*max(raw[i],raw[i+1])]
+        self.assertGreater(len(blue), 50)
+        self.assertGreater(len(full), 2*len(blue), "doubling font size enlarges the actual glyph area")
+        self.assertFalse(green(raw))
+        edit["design"]["hook"]["intro"] = False
+        edit["voice"] = {"assetId":"voice","start":.1}
+        edit["music"] = {"assetId":"music","start":1}
+        rebased, seeks = media.playback_edit(edit)
+        self.assertEqual((seeks, rebased["voice"]["start"], rebased["music"]["start"]), ({"voice":.4, "music":0}, 0, .5))
+        del edit["clips"][0]["role"]
+        self.assertIs(media.playback_edit(edit)[0], edit, "never drop unmarked main footage")
+
+    def test_rendered_animation_directions_and_shapes(self):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=c=black:s=360x640:r=30:d=3", "-threads", "1", self.src], check=True)
+        self.manifest()
+        def bounds(raw):
+            coords = [(i%360, i//360) for i,v in enumerate(raw) if v > 85]
+            self.assertTrue(coords)
+            xs, ys = zip(*coords)
+            return (min(xs), min(ys), max(xs)-min(xs), max(ys)-min(ys), len(xs))
+        # Use the first and final raster of each entrance on the same word, at the same anchor.
+        groups = [("slide-down", "slide-left", "slide-right"), ("zoom-out", "stretch", "pulse"),
+                  ("rotate-left", "rotate-right", "blur"), ("bounce", "none", "fade")]
+        values = {}
+        for index, names in enumerate(groups):
+            roles = ("title","heading","body")
+            edit = {"width":360, "height":640, "clips":[{"assetId":"shot","start":0,"end":3}],
+                    "design":{role:{"animation":a,"font":"glanz","size":102} for role,a in zip(roles,names)},
+                    "captions":[{"role":role,"text":"Привет","start":i,"end":i+1} for i,role in enumerate(roles)]}
+            master, _ = self.render_edit(edit, f"effects-{index}")
+            for i, name in enumerate(names):
+                # For blur, measure its initial low-contrast soft edges directly. For pulse, sample at peak.
+                raw = self.frame(master, round(i+(.13 if name in ("pulse","bounce") else .035),3))
+                final = self.frame(master, i+.7)
+                if name == "blur":
+                    self.assertLess(max(raw), max(final)-15)
+                elif name != "fade":
+                    values[name] = (bounds(raw), bounds(final))
+        def difference(name, at):
+            early, final = values[name]
+            return early[at]-final[at]
+        self.assertLess(difference("slide-down",1), -8)
+        self.assertGreater(difference("slide-left",0), 16)
+        self.assertLess(difference("slide-right",0), -16)
+        self.assertGreater(difference("zoom-out",2), 10)
+        self.assertLess(difference("stretch",2), -10)
+        self.assertGreater(difference("pulse",2), 8)
+        self.assertLess(difference("bounce",1), -3, "overshoots the resting position")
+        for name in ("rotate-left","rotate-right"):
+            self.assertGreater(difference(name,3), 7)
+        self.assertLess(abs(difference("none",2)), 2)
+
+    def test_legacy_and_invalid_designs(self):
+        base = {role:{"font":"glanz","animation":"none"} for role in ("title","heading","body")}
+        stored = verified_design(base)
+        self.assertEqual([stored[k]["size"] for k in base], [73,57,46])
+        self.assertEqual(stored["hook"], {"intro":True,"animation":"inherit","duration":.3})
+        for invalid in ({"size":11}, {"size":15.2}, {"color":"red"}, {"animation":"inherit"}):
+            with self.subTest(invalid), self.assertRaises(ValueError):
+                verified_design({**base, "title":{**base["title"], **invalid}})
+        for invalid in ({"intro":1}, {"duration":3.001}, {"duration":False}, {"animation":"custom"}):
+            with self.subTest(invalid), self.assertRaises(ValueError):
+                verified_design({**base, "hook":invalid})
 
     def test_delivery_requires_exact_approvals_and_remote_download(self):
         master = self.out / "master.mp4"

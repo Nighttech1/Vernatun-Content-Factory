@@ -25,11 +25,22 @@ const links = z.array(z.object({ url: z.string().max(2000).refine(value => {
 }), comment: note.default("") }).strict()).max(32);
 const cardFields = z.object({ title: z.string().trim().min(1).max(240), brief: note, links }).strict();
 const card = cardFields.extend({ brief: note.default(""), links: links.default([]) });
-const textStyle = z.object({font:z.enum(designFonts).optional(), animation:z.enum(designAnimations).optional()}).strict().refine(style => Object.keys(style).length > 0);
+const hasFields = (value: object) => Object.keys(value).length > 0;
+const textStyle = z.object({
+  font: z.enum(designFonts),
+  animation: z.enum(designAnimations),
+  size: z.number().int().min(12).max(240),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i).transform(value => value.toUpperCase()),
+}).partial().strict().refine(hasFields);
+const hookStyle = z.object({
+  intro: z.boolean(),
+  animation: z.union([z.literal("inherit"), z.enum(designAnimations)]),
+  duration: z.number().min(0.1).max(3),
+}).partial().strict().refine(hasFields);
 const cardPatch = cardFields.partial().extend({
   tags: z.array(z.string().trim().min(1).max(40)).max(16).optional(),
-  design: z.object({title:textStyle.optional(), heading:textStyle.optional(), body:textStyle.optional()}).strict().refine(styles => Object.keys(styles).length > 0).optional(),
-  designGuide: z.object({id:z.string().min(1).max(160),name:z.string().min(1).max(200),markdown:z.string().min(1).max(30000)}).strict().nullable().optional(),
+  design: z.object({title:textStyle, heading:textStyle, body:textStyle, hook:hookStyle})
+    .partial().strict().refine(hasFields).optional(),
 }).strict();
 const upload = z.object({
   name: fileLabel, size: z.number().int().min(1).max(8 * 1024 ** 3), mime: z.enum(supported),

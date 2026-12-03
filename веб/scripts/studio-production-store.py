@@ -449,12 +449,19 @@ def complete_stage(c, kind, jobs):
 
 
 def card_design(db, card_id):
-    row = db.execute("SELECT styles,guide FROM card_design WHERE card=?", (card_id,)).fetchone()
-    styles = {role: {"font": font, "animation": "none"} for role,font in (
-        ("title", "mv-weekend"), ("heading", "aa-logotyper"), ("body", "glanz"))}
+    row = db.execute("SELECT styles FROM card_design WHERE card=?", (card_id,)).fetchone()
+    styles = {
+        role: {"font": font, "animation": "none", "size": size, "color": "#FFFFFF"}
+        for role, font, size in (("title", "mv-weekend", 73), ("heading", "aa-logotyper", 57), ("body", "glanz", 46))
+    }
+    styles["hook"] = {"intro": True, "animation": "inherit", "duration": 0.3}
     if row:
-        styles.update(json.loads(row["styles"]))
-    return {"design": styles, "designGuide": json.loads(row["guide"]) if row and row["guide"] else None}
+        # Cards saved before size, color and hook controls contain only font and animation.
+        saved = json.loads(row["styles"])
+        for key, defaults in styles.items():
+            defaults.update(saved.get(key, {}))
+    return {"design": styles}
+
 
 
 def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None):
@@ -1422,13 +1429,13 @@ def run(p):
         if op == "update":
             c = card_row(db, p["cardId"])  # Read untouched fields under the write lock, including appended chat answers.
             fields = p["fields"]
-            if "design" in fields or "designGuide" in fields:
-                current = card_design(db,c["id"])
-                for role,values in fields.get("design",{}).items():
-                    current["design"][role].update(values)
-                guide = fields.get("designGuide",current["designGuide"])
-                db.execute("INSERT OR REPLACE INTO card_design(card,styles,guide) VALUES(?,?,?)",
-                           (c["id"],encoded(current["design"]),encoded(guide) if guide else None))
+            if "design" in fields:
+                styles = card_design(db, c["id"])["design"]
+                for section, values in fields["design"].items():
+                    styles[section].update(values)
+                db.execute("""INSERT INTO card_design(card,styles) VALUES(?,?)
+                              ON CONFLICT(card) DO UPDATE SET styles=excluded.styles""",
+                           (c["id"], encoded(styles)))
             if "tags" in fields:
                 from studio_prototypes import clean_tags, ensure_tag_catalog, catalog_tags
                 tags = clean_tags(fields["tags"])

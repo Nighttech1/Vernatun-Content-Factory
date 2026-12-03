@@ -133,8 +133,14 @@ bash "$release/shared/studio-worker/deploy/build-design-samples.sh" /opt/vernatu
 # Render and decode the private installed typefaces as the actual worker before switching the website.
 (
   cd "$link/shared/studio-media"
+  tests=(test_media.StudioMediaTest.test_rendered_caption_roles_fonts_and_entrances)
+  # Resume can install an older worker archive using today's worker-only adapter.
+  if [[ "$mode" = full ]] || grep -Eq '^[[:space:]]+def test_(selected_hook_color_size_duration_and_optional_take|rendered_animation_directions_and_shapes)\(' test_media.py; then
+    tests+=(test_media.StudioMediaTest.test_selected_hook_color_size_duration_and_optional_take
+      test_media.StudioMediaTest.test_rendered_animation_directions_and_shapes)
+  fi
   runuser -u vernatun-worker -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/tmp \
-    STUDIO_VERIFY_INSTALLED_DESIGN_FONTS=1 python3 -B -m unittest test_media.StudioMediaTest.test_rendered_caption_roles_fonts_and_entrances
+    STUDIO_VERIFY_INSTALLED_DESIGN_FONTS=1 python3 -B -m unittest "${tests[@]}"
 )
 echo STUDIO_VPS_TEXT_DESIGN_FRAMES_OK
 if [[ "$mode" = worker ]]; then
@@ -170,7 +176,13 @@ PY
 # The existing web release adapter checks service identity, backs up live data,
 # swaps the immutable release and verifies public health. It rolls back on failure.
 revision="$(python3 -c 'import json;print(json.load(open("dataset.json"))["revision"])')"
-bash web-release.sh "$source_id" "$stage/app.tar.gz" "$revision"
+snapshot_mode=full
+if [[ -e runtime-snapshot-mode ]]; then
+  [[ "$mode" = full && -f asr-installed.sha256 && ! -L runtime-snapshot-mode ]]
+  [[ "$(stat -c '%u:%a' runtime-snapshot-mode)" = 0:600 && "$(cat runtime-snapshot-mode)" = "$previous" ]]
+  snapshot_mode=stream
+fi
+bash web-release.sh "$source_id" "$stage/app.tar.gz" "$revision" "$snapshot_mode"
 # Persist all owner and hidden URLs on the new web release before the first scheduled search.
 python3 "$release/scripts/studio/seed-pilot.py" --library-only
 systemctl enable --now vernatun-content-worker.service

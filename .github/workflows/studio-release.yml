@@ -51,7 +51,8 @@ jobs:
         run: |
           python3 scripts/studio/prepare-release.py "$SOURCE" "$PREVIOUS" "$RUNNER_TEMP/studio-release"
           sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg xdelta3
+          bash scripts/studio/test-stream-runtime.sh
       - name: Build Studio and exercise the actual HTTPS owner workspace
         env:
           NEXT_TELEMETRY_DISABLED: '1'
@@ -61,7 +62,7 @@ jobs:
           cd "$RUNNER_TEMP/studio-release/веб"
           npm ci
           npx --no-install tsc --noEmit
-          for spec in test-growth-analytics test-growth-instagram-source test-growth-media-results test-growth-youtube-source; do npx --no-install tsx "scripts/$spec.ts"; done
+          for spec in test-growth-analytics test-growth-instagram-source test-growth-media-results test-growth-youtube-source test-studio-module-labels test-studio-production-server; do npx --no-install tsx "scripts/$spec.ts"; done
           npm run build
           for script in studio-production-store.py studio_prototypes.py growth-analytics-store.py; do test -s ".next/standalone/scripts/$script"; done
           npx --no-install playwright install --with-deps chromium
@@ -92,12 +93,16 @@ jobs:
           tar -C "$src/.next/standalone" -czf payload/app.tar.gz .
           git archive "$SOURCE" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' scripts/studio/seed-pilot.py scripts/studio/director-board.py scripts/studio/connect-drive.py | gzip > payload/worker.tar.gz
           cp "$src/data/growth/vernatun.json" payload/dataset.json
-          git show 980bcc94bc2a0f94ce835a5550f9db2633d39f85:scripts/deploy-growth-center.sh > payload/web-release.sh
+          git show 980bcc94bc2a0f94ce835a5550f9db2633d39f85:scripts/deploy-growth-center.sh > "$RUNNER_TEMP/pinned-web-release.sh"
+          printf '%s  %s\n' 283218fe11fcaa961e0ad8b8cca29db724e11a8717f6c9ff49a689a95ebdca85 "$RUNNER_TEMP/pinned-web-release.sh" | sha256sum --check
+          patch --batch --fuzz=0 --output=payload/web-release.sh "$RUNNER_TEMP/pinned-web-release.sh" < scripts/studio/stream-runtime.patch
+          bash -n payload/web-release.sh
+          cp scripts/studio/{stream-runtime,restore-runtime}.sh payload/
           cp scripts/studio/apply-release.sh payload/
           cd payload
           asr_input=asr.tar.gz
           if [[ -f asr-installed.sha256 ]]; then asr_input=asr-installed.sha256; fi
-          sha256sum app.tar.gz "$asr_input" worker.tar.gz web-release.sh dataset.json apply-release.sh > checksums
+          sha256sum app.tar.gz "$asr_input" worker.tar.gz web-release.sh dataset.json apply-release.sh stream-runtime.sh restore-runtime.sh > checksums
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: studio-tested-runtime

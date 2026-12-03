@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -127,16 +128,33 @@ async function test() {
     assert.equal((await ok("PATCH",planUrl,{shotId:shot.id,done:true})).revision,2);
     assert.equal((await ok("GET",planUrl)).shots[0].done,true);
 
-    const guide = {id:"ember",name:"Янтарный",markdown:"# Янтарный\nТёплая палитра."};
+    // Restore a card written by the previous release. Its old role choices survive.
+    execFileSync("python3", ["-c", [
+      "import sqlite3,sys",
+      "db=sqlite3.connect(sys.argv[1])",
+      "db.execute('INSERT INTO card_design(card,styles,guide) VALUES(?,?,?)',sys.argv[2:])",
+      "db.commit()",
+    ].join("\n"), path.join(root,"web","studio.sqlite3"), "test-reel",
+      JSON.stringify({heading:{font:"noto-serif",animation:"pop"}}), JSON.stringify({id:"old-guide"})]);
+    const restored = await detail();
+    assert.deepEqual(restored.design?.heading,{font:"noto-serif",animation:"pop",size:57,color:"#FFFFFF"});
+    assert.deepEqual(restored.design?.hook,{intro:true,animation:"inherit",duration:0.3});
+    assert(!("designGuide" in restored));
+    const expectedTitle = {font:"glanz",animation:"slide-left",size:91,color:"#00AAFF"};
+    const expectedHook = {intro:false,animation:"rotate-right",duration:1.25};
     await Promise.all([
-      ok("PATCH",base,{design:{title:{font:"glanz"}},designGuide:guide}),
-      ok("PATCH",base,{design:{title:{animation:"fade"},body:{font:"noto-serif"}}}),
+      ok("PATCH",base,{design:{title:{font:"glanz",color:"#00aaff"},hook:{intro:false}}}),
+      ok("PATCH",base,{design:{title:{animation:"slide-left",size:91},body:{font:"noto-serif"},hook:{animation:"rotate-right",duration:1.25}}}),
     ]);
-    assert.deepEqual((await detail()).design?.title,{font:"glanz",animation:"fade"});
-    assert.equal((await detail()).design?.body.font,"noto-serif");
-    assert.equal((await detail()).designGuide?.id,"ember");
+    const savedDesign = (await detail()).design;
+    assert.deepEqual(savedDesign?.title,expectedTitle);
+    assert.deepEqual(savedDesign?.hook,expectedHook);
+    assert.deepEqual(savedDesign?.heading,restored.design?.heading);
+    assert.equal(savedDesign?.body.font,"noto-serif");
     assert.equal((await ok("GET","cards/"+short.id)).design.title.font,"mv-weekend");
-    for (const invalid of [{body:{font:"bad"}},{title:{animation:"/path"}},{fourth:{font:"glanz"}}])
+    for (const invalid of [{body:{font:"bad"}},{title:{animation:"inherit"}},{fourth:{font:"glanz"}},
+      {title:{size:11}},{title:{size:241}},{title:{color:"red"}},{hook:{duration:0}},{hook:{duration:3.1}},
+      {hook:{animation:"invalid"}},{hook:{intro:"false"}},{hook:{}}])
       assert.equal((await req("PATCH",base,{design:invalid})).status,422);
     const studioChat = base+"/edit-chat";
     const edit = (text:string) => ok("POST",studioChat,{requestId:randomUUID(),message:text}).then(x=>x.turns.at(-1));
@@ -161,8 +179,8 @@ async function test() {
     assert.match(await md.text(),/## Встреча в клубе[\s\S]*\[x\] Кадр 1/);
     const conflict = await edit("Измени заголовок ещё раз");
     const queued = JSON.parse(await readFile(path.join(root,"queue",conflict.id+".json"),"utf8"));
-    assert.deepEqual(queued.context.design.title,{font:"glanz",animation:"fade"});
-    assert.deepEqual(queued.context.designGuide,guide);
+    assert.deepEqual(queued.context.design.title,expectedTitle);
+    assert.deepEqual(queued.context.design.hook,expectedHook);
     assert.equal(queued.context.shootingPlan.script,revisedPlan.script);
     await ok("PUT",planUrl,{...projections[0],script:"Сохранённая в другой вкладке редакция"});
     await finishPlan(conflict.id,"Запоздалая версия");
@@ -225,8 +243,8 @@ async function test() {
       assert(current,kind);
       const queued = JSON.parse(await readFile(path.join(root,"queue",current.id+".json"),"utf8"));
       assert.equal(queued.context.formatId,"custom-reels");
-      assert.deepEqual(queued.context.design.title,{font:"glanz",animation:"fade"});
-      assert.deepEqual(queued.context.designGuide,guide);
+      assert.deepEqual(queued.context.design.title,expectedTitle);
+      assert.deepEqual(queued.context.design.hook,expectedHook);
       if (kind==="reel_render") {
         render = current;
         await mkdir(path.join(root,"jobs",current.id,"output"),{recursive:true});

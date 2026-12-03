@@ -1,5 +1,6 @@
 "use client";
 
+import { releaseFormatLabel } from "@/lib/growth-center/release-format";
 import type { EditorialUnit } from "@/lib/growth-center/editorial-model";
 import { useRef, useState } from "react";
 import type { WorkspaceCard, WorkspaceView } from "@/lib/growth-center/workspace-model";
@@ -47,7 +48,7 @@ export function WorkspaceCardDialog({ card, plan, prepared, editorial, view, bus
   const [validation, setValidation] = useState<string | null>(null);
   const beginEdit = () => { setDraft(structuredClone(card)); setPlannedDate(plan?.plannedDate || ""); setRevision(view.revision); setValidation(null); setEditing(true); };
 
-  return <WorkspaceDialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }} title={card.title} description={`${card.id} · ${card.format} · ${card.channels.join(" / ")}`} testId="growth-card-dialog">
+  return <WorkspaceDialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }} title={card.title} description={`${card.id} · ${releaseFormatLabel(card)} · ${card.channels.join(" / ")}`} testId="growth-card-dialog">
     <p className={styles.muted} data-testid="growth-dialog-plan-meta">План: {plan?.plannedDate ? plan.plannedDate.split("-").reverse().join(".") : "дата не указана"} · Продукт: {plan?.product || "не указан"}</p>
     {editorial?.shooting_date && <p className={styles.muted} data-testid="growth-dialog-shooting">Съёмка: {editorial.shooting_date.split("-").reverse().join(".")} · вторник / суббота · дата выпуска указана отдельно</p>}
     {editing ? <form onSubmit={async (event) => {

@@ -53,10 +53,11 @@ test('covers every SDK and mesh route, new gateways, unique aliases and existing
 });
 
 test('loads actual stage roles, skills, design and card context and honors format aliases', async () => {
-  const {instructions} = await buildProductionContext(job('reel_art_review',{context:{formatId:'custom-reels',brief:'Белый хук'}}));
+  const {instructions} = await buildProductionContext(job('reel_art_review',{context:{formatId:'custom-reels',brief:'Белый хук',designGuide:{markdown:'СТАРЫЙ_ПРЕСЕТ'}}}));
   for (const expected of ['Файл projects/vernatun/brand/design.md','reel-art-director-final.md','Файл shared/skills/reel-final-art-direction/SKILL.md','Белый хук','10-point scorecard']) {
     assert.ok(instructions.includes(expected),expected);
   }
+  assert.equal(instructions.includes('СТАРЫЙ_ПРЕСЕТ'),false);
   const alternate = await buildProductionContext(job('carousel_bake',{context:{moduleId:'carousel-4-5'}}));
   assert.match(alternate.instructions,/OPERATOR-RUNBOOK/);
   await assert.rejects(buildProductionContext(job('reel_render',{context:{formatId:'word-cards'}})));
@@ -92,6 +93,11 @@ test('rough cut needs actual playable MP4, selected clip IDs and matching file d
   const result = r(data,[{key:'master',path:'master.mp4'}]);
   const check = () => validateProductionResult(job('reel_rough_cut'),result,dir);
   assert.equal((await check()).ok,true);
+  const first = data.edit.clips[0];
+  data.edit.clips = [{...first,role:'intro'}, {...first,role:'main'}]; assert.equal((await check()).ok,true);
+  data.edit.clips.reverse(); assert.equal((await check()).ok,false);
+  data.edit.clips = [{...first,role:'intro'}]; assert.equal((await check()).ok,false);
+  data.edit.clips = [first];
   data.masterSha256='1'.repeat(64); assert.equal((await check()).ok,false);
   data.masterSha256=masterSha256;data.edit.clips[0].assetId='unselected';assert.equal((await check()).ok,false);
   data.edit.clips[0].assetId='camera-A'; await writeFile(path,(await readFile(path)).subarray(0,40));assert.equal((await check()).ok,false);

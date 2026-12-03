@@ -4,6 +4,7 @@
  * Canonical ids only (`carousel-engine`, …). Legacy aliases normalize in the store.
  */
 
+import { studioModuleLabel } from "@/modules/labels";
 import { listManifests } from "@/modules/manifests";
 import type { CanonicalModuleId } from "@/modules/id-map";
 import type {
@@ -82,7 +83,7 @@ export function mergeStudioModules(
 ): StudioModule[] {
   const coreIds = new Set(STUDIO_MODULES.map((m) => m.id));
   const extras = custom.filter((m) => !coreIds.has(m.id) && !isArchivedModule(m.id));
-  return [...STUDIO_MODULES, ...extras];
+  return [...STUDIO_MODULES, ...extras.map(tile => ({...tile, label: studioModuleLabel(tile.id, tile.label)}))];
 }
 
 /** Static App Router segment reserved for HITL inspect — never a module id. */

@@ -686,7 +686,7 @@
     },
     {
       "id": "aesthetic-graphics",
-      "label": "Полезные картинки и инфографика",
+      "label": "Инфографика",
       "moduleIds": [
         "aesthetic-graphics",
         "infographics"
@@ -1115,7 +1115,7 @@
     },
     {
       "id": "youtube",
-      "label": "Видео для YouTube",
+      "label": "Ютуб",
       "moduleIds": [
         "youtube"
       ],
@@ -1538,7 +1538,7 @@
     },
     {
       "id": "cartoon-reels",
-      "label": "Мульт-Reels",
+      "label": "Мульт-рилс",
       "moduleIds": [
         "cartoon-reels"
       ],
@@ -1655,7 +1655,7 @@
     },
     {
       "id": "heygen-reels",
-      "label": "Reels с аватаром",
+      "label": "AI-аватар рилс",
       "moduleIds": [
         "heygen-reels",
         "heygen-avatar"

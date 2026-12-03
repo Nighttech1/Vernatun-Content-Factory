@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Sourced by the guarded deploy preflight and the pinned web release.
+stream_anchor_name=20261201T074131Z-18ccac527cce59ec9c4cc2c3546135f75de126af
+stream_anchor_digest=8545529760ae6d6f3dc77f3b1a688e1457588238dc3953f947a321c4f45c6fcf
+stream_delta_limit=$((192 * 1024 * 1024))
+stream_safety=$((256 * 1024 * 1024))
+
+stream_check_anchor() {
+  local base=/opt/content-factory path perms
+  local anchor="$base/backups/$stream_anchor_name/runtime-live-copy.tar.gz"
+  for path in "$base/backup-tools/xdelta3" "$anchor"; do
+    [[ -s "$path" && -f "$path" && "$(realpath -e "$path")" = "$path" && "$(stat -c %u "$path")" = 0 ]] || return 1
+    perms=$(stat -c %a "$path") || return 1
+    (( (8#$perms & 8#022) == 0 )) || return 1
+  done
+  [[ -x "$base/backup-tools/xdelta3" ]] &&
+    printf '%s  %s\n' "$stream_anchor_digest" "$anchor" | sha256sum --check --status
+}
+
+stream_web_budget() {
+  local old=$1 app=$2 db
+  db=$(find /var/lib/content-factory -type f \( -path '*/analytics/events.sqlite3' -o -path '*/analytics/events.sqlite3-wal' \) -printf '%s\n' | awk '{s+=$1}END{printf "%.0f",s}') || return 1
+  # The prior release tar has an enforced bound even for many small files.
+  echo $((2 * old + 33554432 + 2 * db + app + stream_delta_limit + stream_safety))
+}
+
+# The temporary directory is a sibling of the new backup so the installed
+# recovery tool can independently resolve its reference using its normal path.
+stream_encode_runtime() (
+  set -euo pipefail
+  trap - ERR
+  ulimit -c 0
+  umask 077
+  local runtime=$1 backup=$2 restore=$3 bin=$4 anchor_name=$5 digest=$6 limit=$7
+  local parent anchor tmp original archive_size name
+  parent=$(dirname -- "$backup")
+  anchor="$parent/$anchor_name/runtime-live-copy.tar.gz"
+  tmp=$(mktemp -d "$parent/.runtime-stream.XXXXXXXX")
+  trap 'rm -rf -- "$tmp"' EXIT
+  [[ -d "$runtime" && -d "$backup" && "$limit" =~ ^[1-9][0-9]*$ && "$limit" -ge 1024 ]]
+  for name in restore-runtime.sh runtime-live-copy.vcdiff runtime-recovery.info runtime-live-copy.tar.gz; do
+    [[ ! -e "$backup/$name" && ! -L "$backup/$name" ]]
+  done
+  mkfifo -m 600 "$tmp/original"
+  sha256sum < "$tmp/original" > "$tmp/sha256" &
+  local hash_pid=$!
+  tar -C "$runtime" --exclude='*/analytics/events.sqlite3' --exclude='*/analytics/events.sqlite3-wal' \
+    --exclude='*/analytics/events.sqlite3-shm' --exclude='*/analytics/events.sqlite3-journal' -cf - . |
+    tee "$tmp/original" |
+    (ulimit -f "$((limit / 1024))"; exec "$bin" -1 -e -A -D -S none -B 67108864 -W 4194304 -c -s <(gzip -dc "$anchor")) > "$tmp/runtime-live-copy.vcdiff"
+  wait "$hash_pid"
+  read -r original _ < "$tmp/sha256"
+  archive_size=$(stat -c %s "$tmp/runtime-live-copy.vcdiff")
+  [[ "$original" =~ ^[0-9a-f]{64}$ && "$archive_size" -gt 0 && "$archive_size" -le "$limit" ]]
+  printf '%s\n' "$anchor_name" "$digest" "$original" tar > "$tmp/runtime-recovery.info"
+  install -m 0700 "$restore" "$tmp/restore-runtime.sh"
+  bash "$tmp/restore-runtime.sh" --verify
+  for name in restore-runtime.sh runtime-live-copy.vcdiff runtime-recovery.info; do
+    mv -T "$tmp/$name" "$backup/$name"
+  done
+  sync -f "$backup"
+  echo "STUDIO_RUNTIME_STREAM_VERIFIED bytes=$archive_size"
+)

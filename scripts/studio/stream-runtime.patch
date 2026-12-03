@@ -1,0 +1,41 @@
+--- web-release.sh
++++ web-release.sh
+@@ -112 +112,9 @@
+-REQUIRED=$((2 * (OLD_BYTES + RUNTIME_BYTES) + RELEASE_BYTES + 268435456))
++SNAPSHOT_MODE=${4:-full}
++[[ "$SNAPSHOT_MODE" = full || "$SNAPSHOT_MODE" = stream ]]
++if [[ "$SNAPSHOT_MODE" = stream ]]; then
++  source "$(dirname -- "$BUNDLE")/stream-runtime.sh"
++  stream_check_anchor
++  REQUIRED=$(stream_web_budget "$OLD_BYTES" "$RELEASE_BYTES")
++else
++  REQUIRED=$((2 * (OLD_BYTES + RUNTIME_BYTES) + RELEASE_BYTES + 268435456))
++fi
+@@ -118 +126,2 @@
+-mkdir "$BACKUP" "$RELEASE"
++mkdir "$BACKUP"
++if [[ "$SNAPSHOT_MODE" = full ]]; then mkdir "$RELEASE"; fi
+@@ -208 +217,5 @@
+-tar -C "$OLD_CWD" -czf "$BACKUP/previous-release.tar.gz" .
++if [[ "$SNAPSHOT_MODE" = stream ]]; then
++  (ulimit -f "$(((2 * OLD_BYTES + 33554432) / 1024))"; tar -C "$OLD_CWD" -czf "$BACKUP/previous-release.tar.gz" .)
++else
++  tar -C "$OLD_CWD" -czf "$BACKUP/previous-release.tar.gz" .
++fi
+@@ -233,3 +246,8 @@
+-tar -C "$RUNTIME" --exclude='*/analytics/events.sqlite3' --exclude='*/analytics/events.sqlite3-wal' \
+-  --exclude='*/analytics/events.sqlite3-shm' --exclude='*/analytics/events.sqlite3-journal' \
+-  -czf "$BACKUP/runtime-live-copy.tar.gz" .
++if [[ "$SNAPSHOT_MODE" = stream ]]; then
++  stream_encode_runtime "$RUNTIME" "$BACKUP" "$(dirname -- "$BUNDLE")/restore-runtime.sh" \
++    "$BASE/backup-tools/xdelta3" "$stream_anchor_name" "$stream_anchor_digest" "$stream_delta_limit"
++else
++  tar -C "$RUNTIME" --exclude='*/analytics/events.sqlite3' --exclude='*/analytics/events.sqlite3-wal' \
++    --exclude='*/analytics/events.sqlite3-shm' --exclude='*/analytics/events.sqlite3-journal' \
++    -czf "$BACKUP/runtime-live-copy.tar.gz" .
++fi
+@@ -252,0 +271,4 @@
++if [[ "$SNAPSHOT_MODE" = stream ]]; then
++  [[ "$(df -PB1 "$BASE" | awk 'NR==2 {print $4}')" -ge $((RELEASE_BYTES + stream_safety)) ]]
++  mkdir "$RELEASE"
++fi

@@ -1,3 +1,5 @@
+import { renamedModuleLabels } from "@/modules/labels";
+
 /**
  * C-137 — Settings-safe mesh roles / pipeline ids (extracted from legacy mesh-seed).
  * No xyflow coords / PulseEdge clutter here.
@@ -29,9 +31,9 @@ export type MeshPipelineId = (typeof MESH_PIPELINE_IDS)[number];
 
 export const MESH_PIPELINE_LABELS: Record<MeshPipelineId, string> = {
   "carousel-engine": "Карусели Instagram",
-  "aesthetic-graphics": "Полезные картинки & Инфографика",
-  "cartoon-reels": "Мульт-Reels (2D сторителлинг)",
-  "heygen-reels": "HeyGen AI-Аватар Reels",
+  "aesthetic-graphics": renamedModuleLabels["aesthetic-graphics"],
+  "cartoon-reels": renamedModuleLabels["cartoon-reels"],
+  "heygen-reels": renamedModuleLabels["heygen-reels"],
   "site-articles": "Статьи на сайт",
   "tg-articles": "Статьи в TG",
   "custom-reels": "Рилс",

@@ -61,6 +61,9 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       icon: tile.querySelector("svg[data-studio-icon]")?.getAttribute("data-studio-icon"),
     })));
     const modules = studioTiles.map(tile => tile.href);
+    const renamed = {"aesthetic-graphics":"Инфографика","cartoon-reels":"Мульт-рилс","heygen-reels":"AI-аватар рилс",youtube:"Ютуб"};
+    for (const [id,label] of Object.entries(renamed))
+      assert.equal(studioTiles.find(tile => tile.id === id)?.label,label);
     for (const id of ["custom-reels","youtube-shorts","custom-clips-to-reels"]) assert(modules.includes("/studio/" + id),id);
     for (const id of ["posters","word-cards"]) assert(!modules.includes("/studio/" + id),id);
     for (const [route, anchor] of [
@@ -318,22 +321,55 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await composer.fill("Черновик указаний для титров");
     await tab("Дизайн");
     const design = desk.getByTestId("card-design-panel");
+    await page.setViewportSize({width:320,height:800});
     const font = design.getByTestId("design-font-heading");
     const animation = design.getByTestId("design-animation-heading");
+    await design.getByRole("heading",{name:"Шрифт",exact:true}).waitFor();
+    await design.getByRole("heading",{name:"Хук",exact:true}).waitFor();
+    assert.equal(await design.getByText("Оформление материала",{exact:false}).count(),0);
+    assert.equal(await design.getByRole("heading",{name:"Типографика",exact:true}).count(),0);
+    const size = design.getByTestId("design-size-heading");
+    const color = design.getByTestId("design-color-heading");
+    const hookDuration = design.getByTestId("design-hook-duration");
+    const hookAnimation = design.getByTestId("design-hook-animation");
+    const noIntro = design.getByTestId("design-hook-no-intro");
+    const options = select => select.locator("option").evaluateAll(entries => entries.map(entry=>entry.value));
+    const effects = await options(animation);
+    const legacy = ["none","fade","slide","pop"];
+    assert.equal(new Set(effects).size,14,"Десять новых анимаций, три прежних и выключение");
+    for (const value of legacy) assert(effects.includes(value),value);
+    const newEffects = ["slide-down","slide-left","slide-right","zoom-out","bounce","pulse","rotate-left","rotate-right","stretch","blur"];
+    assert.deepEqual(new Set(effects),new Set([...legacy,...newEffects]));
+    assert.deepEqual(new Set(await options(hookAnimation)),new Set(["inherit",...effects]));
     for (const role of ["title","heading","body"]) {
-      await design.getByTestId("design-font-" + role).waitFor();
-      await design.getByTestId("design-animation-" + role).waitFor();
+      for (const key of ["font","animation","size","color"])
+        await withinScreen(design.getByTestId("design-"+key+"-"+role),role+" "+key);
+      assert.deepEqual(await options(design.getByTestId("design-animation-"+role)),effects);
     }
-    const change = async (field, option) => {
-      const saved = page.waitForResponse(res => res.url().endsWith("/cards/" + cardId) && res.request().method() === "PATCH");
-      await field.selectOption(option);
-      assert((await saved).ok(),"Дизайн карточки сохранён");
+    for (const field of [hookDuration,hookAnimation,noIntro]) await withinScreen(field,"Хук · 320 px");
+    const change = async task => {
+      const [saved] = await Promise.all([
+        page.waitForResponse(res => res.url().endsWith("/cards/" + cardId) && res.request().method() === "PATCH"),
+        task(),
+      ]);
+      assert(saved.ok(),"Дизайн карточки сохранён");
     };
+    const setNumber = (field,value) => change(async () => {await field.fill(String(value)); await field.press("Tab");});
     assert.equal(await font.evaluate(el => getComputedStyle(el).colorScheme),"dark");
     const nextFont = (await font.inputValue()) === "glanz" ? "mv-weekend" : "glanz";
-    const nextAnimation = (await animation.inputValue()) === "fade" ? "pop" : "fade";
-    await change(font,nextFont);
-    await change(animation,nextAnimation);
+    const nextAnimation = newEffects[0], nextHook = newEffects[1];
+    await change(()=>font.selectOption(nextFont));
+    await change(()=>animation.selectOption(nextAnimation));
+    const nextSize = (await size.inputValue()) === "87" ? 70 : 87;
+    const nextColor = (await color.inputValue()).toLowerCase() === "#cf3e48" ? "#d8b95c" : "#cf3e48";
+    await setNumber(size,nextSize);
+    await change(()=>color.fill(nextColor));
+    if (await noIntro.isChecked()) await change(()=>noIntro.tap());
+    await change(()=>hookAnimation.selectOption(nextHook));
+    const nextDuration = (await hookDuration.inputValue()) === "1.75" ? 2.25 : 1.75;
+    await setNumber(hookDuration,nextDuration);
+    await change(()=>noIntro.tap());
+    await design.locator('[data-testid="design-hook-no-intro"]:checked').waitFor();
     await tab("Чат");
     assert.equal(await composer.inputValue(),"Черновик указаний для титров");
     await page.reload();
@@ -341,6 +377,17 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await design.waitFor();
     assert.equal(await font.inputValue(),nextFont);
     assert.equal(await animation.inputValue(),nextAnimation);
+    assert.equal(Number(await size.inputValue()),nextSize);
+    assert.equal((await color.inputValue()).toLowerCase(),nextColor);
+    assert(await noIntro.isChecked());
+    assert.equal(await hookAnimation.inputValue(),nextHook);
+    assert.equal(Number(await hookDuration.inputValue()),nextDuration);
+    const headingSample = design.getByRole("group",{name:"Заглавный"}).getByRole("img",{name:/Образец шрифта/});
+    assert.match(await headingSample.getAttribute("aria-label"),new RegExp(nextSize+".*"+nextColor,"i"));
+    await headingSample.locator('[data-animation="'+nextAnimation+'"]').waitFor();
+    const hookSample = design.getByRole("img",{name:/Образец шрифта/}).filter({has:page.locator('[data-animation="'+nextHook+'"]')});
+    assert.equal(await hookSample.evaluate(node => getComputedStyle(node).getPropertyValue("--sample-duration").trim()),nextDuration+"s");
+    await page.setViewportSize({width:360,height:800});
     await modes.getByRole("button",{name:"Сценарий"}).tap();
     const plan = desk.getByTestId("reel-storyboard");
     assert.equal(await plan.locator("textarea,input:not([type=checkbox]),[contenteditable=true]").count(),0);
@@ -354,6 +401,10 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     ]);
     assert(created.ok());
     const scriptTurn = (await created.json()).turns.at(-1);
+    const scriptJob = JSON.parse(await readFile(path.join(storage,"queue",scriptTurn.id+".json"),"utf8"));
+    assert.deepEqual(scriptJob.context.design.heading,{font:nextFont,animation:nextAnimation,size:nextSize,color:nextColor.toUpperCase()});
+    assert.deepEqual(scriptJob.context.design.hook,{intro:false,animation:nextHook,duration:nextDuration});
+    assert(!("designGuide" in scriptJob.context));
     const scenario = {script:"## Вступление\n\nВедущий задаёт **вопрос о клубе**.",shots:[
       {scene:"Встреча",timing:"0:00–0:03",text:"Ведущий смотрит в камеру"},
     ]};

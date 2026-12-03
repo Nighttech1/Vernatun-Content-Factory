@@ -21,7 +21,8 @@ decode() {
   fi
 }
 if [[ "${1:-}" = --verify ]]; then
-  [[ "$(decode | sha256sum | cut -d' ' -f1)" = "${record[2]}" ]]
+  restored=$(decode | sha256sum | cut -d' ' -f1)
+  [[ "$restored" = "${record[2]}" ]]
   echo CONTENT_FACTORY_BACKUP_VERIFIED
   exit
 fi

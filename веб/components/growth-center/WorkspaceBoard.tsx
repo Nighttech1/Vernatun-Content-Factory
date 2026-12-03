@@ -1,5 +1,6 @@
 "use client";
 
+import { releaseFormatLabel } from "@/lib/growth-center/release-format";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { GripVertical } from "lucide-react";
@@ -38,7 +39,7 @@ function BoardCard({ card, plan, canWrite, busy, onOpen, onMove }: {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: card.id, data: { column: card.column, cardId: card.id }, disabled: !canWrite || busy });
   return <article ref={setNodeRef} className={styles.card} data-testid="growth-content-card" data-card-id={card.id} data-column={card.column} data-dragging={isDragging || undefined} style={{ transform: CSS.Transform.toString(transform), transition }}>
     <div className={styles.cardTop}>
-      <span><button type="button" ref={setActivatorNodeRef} className={styles.dragHandle} data-testid={`growth-drag-${card.id}`} {...attributes} {...listeners} aria-label={`Перенести ${card.id}`} disabled={!canWrite || busy}><GripVertical size={17} aria-hidden="true" /></button>{card.format}</span>
+      <span><button type="button" ref={setActivatorNodeRef} className={styles.dragHandle} data-testid={`growth-drag-${card.id}`} {...attributes} {...listeners} aria-label={`Перенести ${card.id}`} disabled={!canWrite || busy}><GripVertical size={17} aria-hidden="true" /></button>{releaseFormatLabel(card)}</span>
     </div>
     <button type="button" className={styles.cardTitle} data-testid={`growth-open-${card.id}`} onClick={() => onOpen(card.id)}>{card.title}</button>
     <p className={styles.cardMeta}>{card.id}<br />{card.channels.join(" · ")}</p>
@@ -92,6 +93,6 @@ export function WorkspaceBoard({ cards, planById, stageId, canWrite, busy, onOpe
     <div className={styles.boardScroll} data-testid="growth-kanban" data-stage-id={stageId} data-keyboard-target={keyboardTarget || undefined} tabIndex={0} role="region" aria-label="Доска контента, прокрутка по горизонтали">
       <div className={styles.board}>{BOARD_COLUMNS.map((column) => <BoardColumnView key={column} column={column} cards={cards.filter((card) => card.column === column)} planById={planById} canWrite={canWrite} busy={busy} onOpen={onOpen} onMove={onMove} />)}<MediaResultsColumn cards={cards} onOpen={onOpen} /></div>
     </div>
-    {activeCard && createPortal(<DragOverlay dropAnimation={null}><div className={styles.dragPreview}><small>{activeCard.format}</small><strong>{activeCard.title}</strong></div></DragOverlay>, document.body)}
+    {activeCard && createPortal(<DragOverlay dropAnimation={null}><div className={styles.dragPreview}><small>{releaseFormatLabel(activeCard)}</small><strong>{activeCard.title}</strong></div></DragOverlay>, document.body)}
   </DndContext>;
 }

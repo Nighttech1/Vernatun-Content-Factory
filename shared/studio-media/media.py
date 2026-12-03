@@ -14,7 +14,7 @@ import tempfile
 from fractions import Fraction
 
 from vendor.ffmpeg_skill.platforms import safe_margins_px
-from text_overlays import overlay_filter
+from text_overlays import overlay_filter, verified_design
 
 SHARED = Path(__file__).resolve().parents[1]
 ASR = SHARED / "skills/reel-dialogue-transcription/transcribe_cpp.py"
@@ -135,18 +135,67 @@ def fit_hook(tmp, width, height, usable_width):
     raise ValueError("Hook exceeds the mobile safe area; shorten the text or add a line break")
 
 
+def playback_edit(edit):
+    """Apply an explicit opening-take cut to the full EDL timeline, preserving the title overlay."""
+    clips = edit["clips"]
+    if "design" not in edit or edit["design"]["hook"]["intro"] or clips[0].get("role") != "intro":
+        return edit, {}
+    if len(clips) < 2 or any(c.get("role") == "intro" for c in clips[1:]):
+        raise ValueError("An intro must be followed by main footage")
+
+    def length(clip):
+        start = num(clip["start"], 0, 1e9)
+        return num(clip["end"], start, 1e9) - start
+
+    removed = length(clips[0])
+    remaining = sum(length(clip) for clip in clips[1:])
+    total = removed + remaining
+    revised = {**edit, "clips": clips[1:]}
+    if edit.get("hook") is not None:
+        # The opening title belongs to the opening of the finished video, even without a separate take.
+        hook = edit["hook"]
+        start = num(hook["start"], 0, total)
+        end = num(hook["end"], start, total+.002)
+        at = max(0, start-removed)
+        if at < remaining:
+            revised["hook"] = {**hook, "start": at, "end": min(remaining, at+end-start)}
+        else:
+            revised.pop("hook")
+    if "captions" in edit:
+        if not isinstance(edit["captions"], list) or len(edit["captions"]) > 150:
+            raise ValueError("Invalid caption list")
+        revised["captions"] = []
+        for cue in edit["captions"]:
+            start = num(cue["start"], 0, total)
+            end = num(cue["end"], start, total+.002)
+            if end > removed:
+                revised["captions"].append({**cue, "start": max(0, start-removed), "end": end-removed})
+    audio_seeks = {}
+    for role in ("voice", "music"):
+        track = edit.get(role)
+        if track:
+            start = num(track["start"], 0, total)
+            revised[role] = {**track, "start": max(0, start-removed)}
+            audio_seeks[role] = max(0, removed-start)
+    return revised, audio_seeks
+
+
 def render(job, out, tmp):
     assets = verified_assets(job)
     edit = load(job / "edit.json")
     clips = edit["clips"]
     if not isinstance(clips, list) or not 1 <= len(clips) <= 100:
         raise ValueError("Expected 1–100 selected clips")
+    if "design" in edit:
+        edit["design"] = verified_design(edit["design"])
+    edit, audio_seeks = playback_edit(edit)
     width, height, fps = (edit.get("width", 1080), edit.get("height", 1920), edit.get("fps", 30))
     if (width, height) not in {(360, 640), (540, 960), (720, 1280), (1080, 1920), (2160, 3840)} or fps not in (24, 25, 30, 50, 60):
         raise ValueError("Unsupported portrait output")
     parts = []
+    footage_has_audio = False
     duration = 0
-    for index, clip in enumerate(clips):
+    for index, clip in enumerate(edit["clips"]):
         asset = assets[clip["assetId"]]
         if asset["role"] != "video":
             raise ValueError("Expected footage")
@@ -161,7 +210,9 @@ def render(job, out, tmp):
         video = crop_filter(vstream, width, height, fps, zoom, seconds)
         cmd = source(asset["file"], start)
         audio = "0:a:0"
-        if not any(s["codec_type"] == "audio" for s in meta["streams"]):
+        if any(s["codec_type"] == "audio" for s in meta["streams"]):
+            footage_has_audio = True
+        else:
             cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
             audio = "1:a:0"
         part = tmp / f"clip-{index:03}.mp4"
@@ -186,7 +237,7 @@ def render(job, out, tmp):
             raise ValueError("Missing audio track")
         offset = round(num(track["start"], 0, duration - .01) * 1000)
         gain = num(track.get("gain", .15 if role == "music" else 1), .001, .5 if role == "music" else 2)
-        cmd += source(asset["file"])
+        cmd += source(asset["file"], audio_seeks.get(role, 0))
         idx = len(streams) + 1
         streams.append(f"[{idx}:a]volume={gain},adelay={offset}:all=1[a{idx}]")
     if streams:
@@ -194,7 +245,9 @@ def render(job, out, tmp):
         audio += f"amix=inputs={len(streams)+1}:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[mix]"
         cmd += ["-filter_complex", ";".join([*streams, audio]), "-map", "0:v:0", "-map", "[mix]"]
     else:
-        cmd += ["-map", "0:v:0", "-map", "0:a:0", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
+        cmd += ["-map", "0:v:0", "-map", "0:a:0"]
+        if footage_has_audio:
+            cmd += ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
     cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
     hook = edit.get("hook")
     if "design" in edit:

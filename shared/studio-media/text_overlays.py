@@ -19,17 +19,81 @@ FAMILIES = {"mv-weekend": "MV-WEEKEND", "aa-logotyper": "AA Logotyper", "glanz":
             "noto-serif": "Noto Serif Display", "armenian": "Noto Sans Armenian"}
 ARMENIAN = ROOT / "веб/public/fonts/noto-sans-armenian.woff2"
 ROLES = ("title", "heading", "body")
-ANIMATIONS = ("none", "fade", "slide", "pop")
+ANIMATIONS = ("none", "fade", "slide", "pop", "slide-down", "slide-left", "slide-right",
+              "zoom-out", "bounce", "pulse", "rotate-left", "rotate-right", "stretch", "blur")
+SIZES = {"title": 73, "heading": 57, "body": 46}
 
 
 def verified_design(value):
-    if not isinstance(value, dict) or set(value) != set(ROLES):
+    if not isinstance(value, dict) or not set(ROLES) <= set(value) <= {*ROLES, "hook"}:
         raise ValueError("Missing title, heading or body design")
-    for row in value.values():
-        if (not isinstance(row, dict) or set(row) != {"font", "animation"}
-                or row["font"] not in ASSETS or row["animation"] not in ANIMATIONS):
+    styles = {}
+    for role in ROLES:
+        row = value[role]
+        if (not isinstance(row, dict) or set(row) - {"font", "animation", "size", "color"}
+                or row.get("font") not in ASSETS or row.get("animation") not in ANIMATIONS):
             raise ValueError("Unsupported typeface or appearance")
-    return value
+        size = row.get("size", SIZES[role])
+        color = row.get("color", "#FFFFFF")
+        if type(size) is not int or not 12 <= size <= 240 or not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ValueError("Invalid caption size or color")
+        styles[role] = {**row, "size": size, "color": color}
+    hook = value.get("hook", {})
+    if not isinstance(hook, dict) or set(hook) - {"intro", "duration", "animation"}:
+        raise ValueError("Invalid hook design")
+    hook = {"intro": True, "duration": .3, "animation": "inherit", **hook}
+    if (type(hook["intro"]) is not bool or hook["animation"] not in ("inherit", *ANIMATIONS)
+            or type(hook["duration"]) not in (int, float) or not .1 <= hook["duration"] <= 3):
+        raise ValueError("Invalid opening animation or duration")
+    return {**styles, "hook": hook}
+
+
+def entrance(animation, x, y, width, height, ms):
+    pos = rf"\pos({x},{y})"
+    dx, dy = round(width * .12), round(height * .035)
+    offsets = {"slide": (0, dy), "slide-down": (0, -dy), "slide-left": (dx, 0), "slide-right": (-dx, 0)}
+    if animation in offsets:
+        left, top = offsets[animation]
+        return rf"\move({x+left},{y+top},{x},{y},0,{ms})"
+    if animation == "fade":
+        return pos + rf"\fad({ms},0)"
+    transforms = {
+        "pop": (r"\fscx75\fscy75", r"\fscx100\fscy100"),
+        "zoom-out": (r"\fscx145\fscy145", r"\fscx100\fscy100"),
+        "rotate-left": (r"\frz-22", r"\frz0"),
+        "rotate-right": (r"\frz22", r"\frz0"),
+        "stretch": (r"\fscx55\fscy115", r"\fscx100\fscy100"),
+    }
+    if animation in transforms:
+        first, last = transforms[animation]
+        return pos + first + rf"\t(0,{ms},{last})"
+    if animation == "pulse":
+        peak = max(1, round(ms * .45))
+        return pos + rf"\t(0,{peak},\fscx127\fscy127)\t({peak},{ms},\fscx100\fscy100)"
+    return pos
+
+
+def entrance_segments(animation, x, y, width, height, start, end, seconds):
+    ms = max(1, round(min(seconds, end-start)*1000))
+    if animation == "blur":
+        # With a border, libass blurs just that border. Blur the actual fill until the entrance completes.
+        clear = min(start + ms/1000, end)
+        yield start, clear, (rf"\pos({x},{y})\bord0\shad0\blur{max(2, round(width*.014))}"
+                             + rf"\t(0,{ms},\blur0)")
+        if clock(clear) != clock(end):
+            yield clear, end, rf"\pos({x},{y})"
+    elif animation == "bounce":
+        # ASS move has no easing. Adjacent dialogues follow the same glyphs through the overshoot.
+        duration = ms/1000
+        ticks = [(start, y+round(height*.05)), (start+duration*.47, y-round(height*.017)),
+                 (start+duration*.74, y+round(height*.008)), (start+duration, y)]
+        for (t0, y0), (t1, y1) in zip(ticks, ticks[1:]):
+            if clock(t1) != clock(t0):
+                yield t0, t1, rf"\move({x},{y0},{x},{y1},0,{max(1,round((t1-t0)*1000))})"
+        if clock(ticks[-1][0]) != clock(end):
+            yield ticks[-1][0], end, rf"\pos({x},{y})"
+    else:
+        yield start, end, entrance(animation, x, y, width, height, ms)
 
 
 def clock(seconds):
@@ -49,7 +113,7 @@ def cue_text(text, armenian, primary):
 
 
 def overlay_filter(edit, tmp, width, height, duration):
-    design = verified_design(edit["design"])
+    design = edit["design"]
     captions = edit.get("captions", [])
     if not isinstance(captions, list) or len(captions) > 150:
         raise ValueError("Invalid caption list")
@@ -62,7 +126,7 @@ def overlay_filter(edit, tmp, width, height, duration):
     if not cues:
         return None
     checked = []
-    for cue in cues:
+    for index, cue in enumerate(cues):
         if not isinstance(cue, dict) or cue.get("role") not in ROLES:
             raise ValueError("Invalid caption role")
         role, text, start, end = (cue.get(key) for key in ("role", "text", "start", "end"))
@@ -71,7 +135,7 @@ def overlay_filter(edit, tmp, width, height, duration):
                 or any(type(t) not in (int, float) or not math.isfinite(t) for t in (start, end))
                 or not 0 <= start < end <= duration + .002 or round(start*100) >= round(end*100)):
             raise ValueError("Invalid caption text or interval")
-        checked.append((role, text.strip(), start, end))
+        checked.append((role, text.strip(), start, end, hook is not None and index == 0))
 
     font_dir = tmp / "reel-fonts"
     font_dir.mkdir()
@@ -84,27 +148,23 @@ def overlay_filter(edit, tmp, width, height, duration):
     x = round((width + margins["left"] - margins["right"]) / 2)
     y_positions = {"title": max(margins["top"], round(height*.16)), "heading": round(height*.38),
                    "body": min(round(height*.63), height - margins["bottom"])}
-    sizes = {"title": .068, "heading": .053, "body": .043}
     lines = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}",
              "WrapStyle: 0", "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
              "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding"]
     for role in ROLES:
         family = FAMILIES[design[role]["font"]]
         if design[role]["font"] in fonts:
-            lines.append(f"Style: {role},{family},{round(width*sizes[role])},&H00FFFFFF,&H00FFFFFF,&H00141414,&H80000000,0,0,0,0,100,100,0,0,1,{max(1, round(width*.002))},1,8,{margins['left']},{margins['right']},0,1")
+            size = max(1, round(width * design[role]["size"] / 1080))
+            rgb = design[role]["color"][1:]
+            color = "&H00" + rgb[4:6] + rgb[2:4] + rgb[:2]
+            lines.append(f"Style: {role},{family},{size},{color},{color},&H00141414,&H80000000,0,0,0,0,100,100,0,0,1,{max(1, round(width*.002))},1,8,{margins['left']},{margins['right']},0,1")
     lines += ["", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
-    for role, text, start, end in checked:
-        y = y_positions[role]
-        animation = design[role]["animation"]
-        milliseconds = max(1, min(300, round((end - start)*500)))
-        position = rf"\pos({x},{y})"
-        if animation == "fade":
-            position += rf"\fad({milliseconds},0)"
-        elif animation == "slide":
-            position = rf"\move({x},{y+round(height*.035)},{x},{y},0,{milliseconds})"
-        elif animation == "pop":
-            position += rf"\fscx75\fscy75\t(0,{milliseconds},\fscx100\fscy100)"
+    for role, text, start, end, is_hook in checked:
+        hook_style = design["hook"]
+        animation = hook_style["animation"] if is_hook and hook_style["animation"] != "inherit" else design[role]["animation"]
+        seconds = hook_style["duration"] if is_hook else min(.3, (end-start)/2)
         text = cue_text(text, FAMILIES["armenian"], FAMILIES[design[role]["font"]])
-        lines.append(f"Dialogue: 0,{clock(start)},{clock(end)},{role},,0,0,0,,{{{position}}}{text}")
+        for t0, t1, tags in entrance_segments(animation, x, y_positions[role], width, height, start, end, seconds):
+            lines.append(f"Dialogue: 0,{clock(t0)},{clock(t1)},{role},,0,0,0,,{{{tags}}}{text}")
     (tmp / "reel-text.ass").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return "ass=filename=reel-text.ass:fontsdir=reel-fonts"

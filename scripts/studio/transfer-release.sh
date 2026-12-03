@@ -26,6 +26,14 @@ mode="${STUDIO_DEPLOY_SCOPE:-full}"
 cd payload
 if [[ "$font_source" = bundle ]]; then sha256sum brand-fonts.tar.gz >> checksums; fi
 sha256sum --check checksums
+# Retained artifacts predate streaming. Their web installer still takes the
+# original full snapshot and receives the original capacity calculation.
+stream_capable=0
+if [[ "$mode" = full && -f stream-runtime.sh && -f restore-runtime.sh ]]; then
+  if sha256sum stream-runtime.sh restore-runtime.sh | while IFS= read -r entry; do grep -Fxq -- "$entry" checksums || exit 1; done; then
+    stream_capable=1
+  fi
+fi
 asr_input=asr.tar.gz
 if [[ -f asr-installed.sha256 ]]; then
   [[ ! -e asr.tar.gz ]]
@@ -44,8 +52,10 @@ else
 fi
 app="$(gzip -l app.tar.gz | awk 'NR==2{print $2}')"
 [[ "$size" =~ ^[0-9]+$ && "$app" =~ ^[0-9]+$ && "$asr" =~ ^[0-9]+$ ]]
-ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$STUDIO_PREVIOUS' '$size' '$app' '$asr' '$remote' '$mode'" <<'PREFLIGHT'
-set -eu
+worker="$(gzip -l worker.tar.gz | awk 'NR==2{print $2}')"
+[[ "$worker" =~ ^[1-9][0-9]*$ ]]
+cat ../scripts/studio/stream-runtime.sh - <<'PREFLIGHT' | ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$STUDIO_PREVIOUS' '$size' '$app' '$asr' '$remote' '$mode' '$worker' '$stream_capable'"
+set -euo pipefail
 [[ "$(readlink -f /opt/content-factory/current)" = "/opt/content-factory/releases/$1" ]]
 systemctl is-active --quiet content-factory.service
 if [[ "$4" = 0 ]]; then
@@ -64,27 +74,43 @@ df -PB1 -T -x tmpfs -x devtmpfs -x overlay -x squashfs | awk 'NR>1 && $2 ~ /^(ex
 printf 'STUDIO_WEB_PREVIOUS_BYTES=%s STUDIO_WEB_RUNTIME_BYTES=%s\n' "$old" "$data"
 avail="$(df -PB1 /opt/content-factory | awk 'NR==2{print $4}')"
 stageavail="$(df -PB1 /var/tmp | awk 'NR==2{print $4}')"
+snapshot_mode=full
+if [[ "$6" = full && "$4" = 0 && "$8" = 1 ]] && (( avail < need )); then
+  stream_check_anchor || { echo STUDIO_STREAM_ANCHOR_UNAVAILABLE; exit 3; }
+  web_budget=$(stream_web_budget "$old" "$3")
+  studio_db=/var/lib/vernatun-content/web/studio.sqlite3
+  db=0
+  for file in "$studio_db" "$studio_db-wal"; do
+    if [[ -f "$file" ]]; then db=$((db + $(stat -c %s "$file"))); fi
+  done
+  need=$((web_budget + $2 + $7 + 2 * db + 33554432))
+  snapshot_mode=stream
+fi
+printf 'Studio snapshot mode: %s\n' "$snapshot_mode"
 printf 'Studio capacity: available=%s required=%s staging=%s\n' "$avail" "$need" "$2"
 if (( avail < need || stageavail < $2 + 268435456 )); then echo INSUFFICIENT_CAPACITY_FOR_BACKUP_AND_STAGING; exit 3; fi
 umask 077
 mkdir "$5"
+if [[ "$snapshot_mode" = stream ]]; then printf '%s\n' "$1" > "$5/runtime-snapshot-mode"; fi
 PREFLIGHT
 # Clean only the freshly created directory owned by this run, including after transfer failure.
 cleanup() {
-  timeout -k 5 25 ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,asr-installed.sha256,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,deploy-worker.sh,dataset.json,restore-runtime.sh}; rmdir -- '$remote'" || true
+  timeout -k 5 25 ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,asr-installed.sha256,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,deploy-worker.sh,dataset.json,restore-runtime.sh,stream-runtime.sh,runtime-snapshot-mode}; rmdir -- '$remote'" || true
   rm -rf "$temp"
 }
 trap cleanup EXIT
 files=(app.tar.gz worker.tar.gz "$asr_input" checksums web-release.sh apply-release.sh dataset.json)
+if [[ "$stream_capable" = 1 ]]; then
+  files+=(stream-runtime.sh restore-runtime.sh)
+elif [[ "$mode" = full && "$asr_input" = asr-installed.sha256 ]]; then
+  files+=(../scripts/studio/restore-runtime.sh)
+fi
 installer=apply-release.sh
 if [[ "$mode" = worker ]]; then files=("$asr_input" worker.tar.gz checksums deploy-worker.sh); installer=deploy-worker.sh; fi
 case "$font_source" in
   sealed) files+=(fonts.cms) ;;
   bundle) files+=(brand-fonts.tar.gz) ;;
 esac
-if [[ "$mode" = full && "$asr_input" = asr-installed.sha256 ]]; then
-  files+=(../scripts/studio/restore-runtime.sh)
-fi
 
 # Leave the rest of the activation job for backup, installation and verification.
 upload_deadline=$((SECONDS + 600))

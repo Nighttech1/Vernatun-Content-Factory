@@ -1,9 +1,10 @@
+import { renamedModuleLabels } from "@/modules/labels";
 import { z } from "zod";
 import type { ContentModuleManifest } from "@/types/module";
 
 export const manifest: ContentModuleManifest = {
   id: "heygen-reels",
-  title: "HeyGen AI-Аватар Reels",
+  title: renamedModuleLabels["heygen-reels"],
   description:
     "Говорящий аватар с синхроном губ и бренд-палитрой.",
   version: "0.2.0-mock",

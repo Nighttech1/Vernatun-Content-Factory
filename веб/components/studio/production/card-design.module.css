@@ -1,23 +1,50 @@
-.panel {color:var(--text-primary,#fff);min-width:0;display:grid;gap:12px;padding:clamp(8px,2vw,18px)}
-.header {display:flex;gap:12px;align-items:baseline;justify-content:space-between}
+.panel {display:grid;gap:14px;min-width:0;padding:clamp(8px,2vw,18px);color:var(--text-primary,#fff)}
+.header {display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .header h3 {margin:0;font-size:1.15rem}
-.header span {font-size:.82rem;color:var(--text-muted,#aaa)}
-.role {margin:0;padding:10px 14px 14px;min-width:0;border:1px solid var(--border-glass,#35332f);border-radius:12px}
-.role legend {padding:0 5px;font-size:.82rem;color:var(--text-secondary,#ddd)}
-.sample {min-width:0;display:flex;align-items:center;height:48px;margin-bottom:6px;transform-origin:left center}
-.sample img {max-width:100%;height:auto;object-fit:contain;object-position:left}
-.controls {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:8px}
-.controls label {font-size:.8rem;display:grid;gap:4px;min-width:0}
-.controls select {width:100%;min-width:0}
+.header span {color:var(--text-muted,#aaa);font-size:.82rem}
+.role,.hook {min-width:0;margin:0;padding:12px 14px 14px;border:1px solid var(--border-glass,#35332f);border-radius:12px}
+.role legend {padding:0 5px;color:var(--text-secondary,#ddd);font-size:.86rem}
+.hook p {margin:5px 0 12px;line-height:1.45}
+.sample {container-type:inline-size;width:100%;max-width:540px;overflow:hidden;margin-bottom:10px;border-radius:6px;background:linear-gradient(110deg,#32302f,#484443)}
+.animated {display:flex;align-items:center;width:100%;min-height:48px;transform-origin:20% center}
+.swatch {display:block;flex:none;width:var(--swatch-width);background:var(--sample-color);mask:var(--swatch-mask) left center / 100% 100% no-repeat}
+.swatch img {display:block;width:100%;height:auto;visibility:hidden}
+.fallback {margin-left:2px;color:var(--sample-color);font-size:var(--sample-text-size);line-height:1.25}
+.sampleUnavailable {display:block;padding:4px 8px;color:#eee;font-size:.76rem}
+.controls {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));align-items:end;gap:10px}
+.controls label {display:grid;gap:4px;min-width:0;font-size:.8rem}
+.controls :is(select,input[type=number]) {width:100%;min-width:0}
+.colorField {display:flex;align-items:center;gap:.55rem;height:42px;font-variant-numeric:tabular-nums}
+.colorField input[type=color] {width:44px;height:42px;min-height:0;padding:3px;cursor:pointer}
+.hook label.toggle {display:flex;align-items:center;gap:9px;color:var(--text-primary,#fff);font-size:.95rem}
+.toggle input[type=checkbox] {width:20px;height:20px;min-height:20px;flex:none;accent-color:var(--accent-gold,#e2c28a)}
 .replay {justify-self:start}
-.library {min-width:0;border-top:1px solid var(--border-glass,#35332f);padding-top:12px}
-.library summary {cursor:pointer;padding:4px 0}
-.library[open] summary {margin-bottom:12px}
 @media(prefers-reduced-motion:no-preference){
-.sample[data-animation=fade] {animation:design-in .5s ease-out both}
-.sample[data-animation=slide] {animation:design-slide .45s ease-out both}
-.sample[data-animation=pop] {animation:design-pop .4s ease-out both}
+  .animated[data-animation] {animation-duration:var(--sample-duration);animation-timing-function:ease-out;animation-fill-mode:both}
+  .animated[data-animation=fade] {animation-name:design-fade}
+  .animated[data-animation=slide] {animation-name:design-slide-up}
+  .animated[data-animation=slide-down] {animation-name:design-slide-down}
+  .animated[data-animation=slide-left] {animation-name:design-slide-left}
+  .animated[data-animation=slide-right] {animation-name:design-slide-right}
+  .animated[data-animation=pop] {animation-name:design-pop}
+  .animated[data-animation=zoom-out] {animation-name:design-zoom-out}
+  .animated[data-animation=bounce] {animation-name:design-bounce}
+  .animated[data-animation=pulse] {animation-name:design-pulse}
+  .animated[data-animation=rotate-left] {animation-name:design-rotate-left}
+  .animated[data-animation=rotate-right] {animation-name:design-rotate-right}
+  .animated[data-animation=stretch] {animation-name:design-stretch}
+  .animated[data-animation=blur] {animation-name:design-blur}
 }
-@keyframes design-in {from{opacity:0}to{opacity:1}}
-@keyframes design-slide {from{transform:translateY(10px);opacity:0}to{transform:translateY(0);opacity:1}}
-@keyframes design-pop {0%{transform:scale(.86);opacity:0}75%{transform:scale(1.025);opacity:1}100%{transform:scale(1)}}
+@keyframes design-fade {from{opacity:0}to{opacity:1}}
+@keyframes design-slide-up {from{transform:translateY(30%);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes design-slide-down {from{transform:translateY(-30%);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes design-slide-left {from{transform:translateX(17%);opacity:0}to{transform:translateX(0);opacity:1}}
+@keyframes design-slide-right {from{transform:translateX(-17%);opacity:0}to{transform:translateX(0);opacity:1}}
+@keyframes design-pop {from{transform:scale(.68);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes design-zoom-out {from{transform:scale(1.45);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes design-bounce {0%{transform:translateY(-30%);opacity:0}46%{transform:translateY(0);opacity:1}68%{transform:translateY(-13%)}100%{transform:translateY(0)}}
+@keyframes design-pulse {0%{transform:scale(.84);opacity:0}55%{transform:scale(1.14);opacity:1}100%{transform:scale(1)}}
+@keyframes design-rotate-left {from{transform:rotate(14deg);opacity:0}to{transform:rotate(0);opacity:1}}
+@keyframes design-rotate-right {from{transform:rotate(-14deg);opacity:0}to{transform:rotate(0);opacity:1}}
+@keyframes design-stretch {from{transform:scaleX(.55);opacity:0}to{transform:scaleX(1);opacity:1}}
+@keyframes design-blur {from{filter:blur(8px);opacity:0}to{filter:blur(0);opacity:1}}
