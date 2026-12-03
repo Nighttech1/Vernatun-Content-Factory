@@ -188,6 +188,8 @@ class ReferenceChatTests(unittest.TestCase):
             db.execute("INSERT INTO assets VALUES(?,?,?,?,?,?,?,?)",
                        (uid,card,json.dumps({"name":"лето.mp4","role":"footage","mime":"video/mp4"}),len(data),
                         len(data),hashlib.sha256(data).hexdigest(),"{}",0))
+        guide = {"id":"brand-guide","name":"Оформление клуба","markdown":"Титры на чёрном фоне"}
+        store.run({"op":"update","cardId":card,"fields":{"design":{"heading":{"font":"glanz","animation":"slide"}},"designGuide":guide}})
         send = {"op":"sendEditChat","cardId":card,"requestId":str(uuid4()),"message":"Где сменить план?", "assetId":uid,"time":3.0}
         with self.assertRaises(store.Problem):
             store.run({**send,"cardId":"other"})
@@ -203,6 +205,8 @@ class ReferenceChatTests(unittest.TestCase):
               patch("reference_chat.model_json",return_value={"reply":"Смена плана на отметке 3 с.","shootingPlan":proposal}) as model):
             self.queue.attempt(self.root / "queue" / (first["id"]+".json"))
             packet = json.loads(model.call_args.args[1].rsplit("\n",1)[1])
+            self.assertEqual(packet["design"]["heading"], {"font":"glanz","animation":"slide"})
+            self.assertEqual(packet["designGuide"]["markdown"], guide["markdown"])
             self.assertEqual(packet["sourceKind"],"footage")
             self.assertEqual(packet["time"],3)
             self.assertEqual(packet["frameSeconds"],[0,2,3,4])

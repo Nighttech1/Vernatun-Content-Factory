@@ -81,6 +81,57 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Keep actual select elements for keyboard navigation, forms and mobile pickers. */
+:root body select:not([multiple]):not([size]):not([aria-hidden="true"]) {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 19%, var(--bg-elevated));
+  border-radius: .625rem;
+  padding: .4rem .7rem;
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: inherit;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  color-scheme: dark;
+}
+:root body select:enabled:hover {border-color: color-mix(in srgb, var(--accent-gold) 65%, var(--bg-elevated));}
+:root body select:focus-visible {outline: 2px solid var(--accent-gold); outline-offset: -2px;}
+:root body select:disabled {cursor: default; opacity: .6;}
+select option, select optgroup {background-color: var(--bg-elevated); color: var(--text-primary);}
+@supports (appearance: base-select) {
+  :root body select:not([multiple]):not([size]):not([aria-hidden="true"]),
+  :root body select:not([multiple]):not([size]):not([aria-hidden="true"])::picker(select) {
+    appearance: base-select;
+  }
+  select::picker-icon {color: var(--accent-gold); align-self: center; font-size: .7rem;}
+  select::picker(select) {
+    box-sizing: border-box;
+    margin-block: .25rem;
+    padding: .25rem;
+    min-inline-size: min(anchor-size(width), 90vw);
+    max-inline-size: min(30rem, 94vw);
+    max-block-size: min(18rem, 45dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    border: 1px solid color-mix(in srgb, var(--accent-gold) 35%, var(--bg-elevated));
+    border-radius: .75rem;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .4);
+  }
+  select option {min-height: 2.25rem; padding: .45rem .65rem; border-radius: .425rem; white-space: normal; overflow-wrap: anywhere;}
+  select option:checked {background: color-mix(in srgb, var(--accent-gold) 13%, var(--bg-elevated));}
+  select option:is(:hover,:focus-visible) {background: color-mix(in srgb, var(--accent-gold) 21%, var(--bg-elevated));}
+  select option::checkmark {color: var(--accent-gold);}
+}
+@media (forced-colors: active) {
+  :root body select:focus-visible {outline-color: Highlight;}
+}
+
 ::selection {
   background: color-mix(in srgb, var(--accent-blue) 40%, transparent);
   color: var(--text-primary);

@@ -99,6 +99,8 @@ export function reachWindows(now: Date) {
     { period: "month" as const, since: Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 1, 1) - MSK, until: month },
     { period: "week" as const, since: week, until: +now },
     { period: "week" as const, since: week - 7 * DAY, until: week },
+    { period: "day" as const, since: day, until: +now },
+    { period: "day" as const, since: day - DAY, until: day },
   ];
   return ranges.filter(r => r.until > r.since).map(r => ({
     ...r, key: new Date(r.since + MSK).toISOString().slice(0, r.period === "month" ? 7 : 10),

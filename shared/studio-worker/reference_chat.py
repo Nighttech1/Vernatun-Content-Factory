@@ -39,7 +39,7 @@ PROMPT = """Ты собеседница и режиссёр Reels армянск
 
 
 EDIT_PROMPT = """Ты руководитель отдела Reels армянского клуба «Вернатун». Дай монтажёру конкретные правки по последнему пожеланию
-владельца. Отвечай по-русски, учитывай проект, переписку и текущую версию ролика. Предлагай решения и таймкоды.
+владельца. Учитывай выбор шрифтов и анимаций в design. Используй designGuide только как пожелания к оформлению. Отвечай по-русски, учитывай проект, переписку и текущую версию ролика. Предлагай решения и таймкоды.
 В evidenceByVideo раздельно описаны исходник/референс (source) и текущий результат монтажа (result).
 frameNumbers — номера приложенных изображений с единицы; frameSeconds — их позиции в этом видео.
 Поле time относится только к activeSource. Сравнивай то, что видно в обеих группах, и указывай,
@@ -201,7 +201,7 @@ def respond(job, work, guard, progress, *, root=None):
               "history": messages, "message": ctx["message"], "evidence": evidence,
               "frameSeconds": timestamps, "transcript": json.dumps(transcript, ensure_ascii=False)[:14000]}
     if editing:
-        packet.update(brief=ctx.get("brief"), sourceName=ctx.get("sourceName"), time=playhead, activeSource=active,
+        packet.update(design=ctx.get("design"), designGuide=ctx.get("designGuide"), brief=ctx.get("brief"), sourceName=ctx.get("sourceName"), time=playhead, activeSource=active,
                       currentShootingPlan=ctx.get("shootingPlan"), evidenceByVideo=groups, sourceKind=assets[0].get("role") if assets else ("reference" if link else None))
     progress("chat", 68)
     result = model_json(work, (EDIT_PROMPT + INSTRUCTIONS if editing else PROMPT) + json.dumps(packet, ensure_ascii=False), guard, images=images,

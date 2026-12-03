@@ -22,7 +22,7 @@ class ReferenceTest(unittest.TestCase):
                 public_url(url)
 
     def test_only_provider_numeric_metrics_are_forwarded(self):
-        self.assertEqual(observed_stats({"view_count": 42, "like_count": False, "repost_count": "9",
+        self.assertEqual(observed_stats({"view_count": 42, "like_count": False, "repost_count": 9,
                                         "comment_count": -1, "title": "ignored"}, "origin", "time"),
                          [{"metric": "views", "value": 42, "source": "origin", "observedAt": "time"}])
 

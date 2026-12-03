@@ -744,6 +744,7 @@ export function appendDesignLibrarySlotFifo(
     id?: string;
     createdAt?: string;
   },
+  activate = true,
 ): DesignLibrarySlot {
   const prev = readDesignLibrary();
   let library = prev;
@@ -767,7 +768,7 @@ export function appendDesignLibrarySlotFifo(
   const next = [...library, slot];
   const nextIds = new Set(next.map((s) => s.id));
   setMemoryLibrary(next);
-  writeActiveDesignId(slot.id);
+  if (activate) writeActiveDesignId(slot.id);
   void (async () => {
     await ensureSprint8Migrated();
     for (const old of prev) {
@@ -775,7 +776,7 @@ export function appendDesignLibrarySlotFifo(
         await apiDeleteDesignSlot(old.id);
       }
     }
-    await apiUpsertDesignSlot(slot, true);
+    await apiUpsertDesignSlot(slot, activate);
   })();
   return slot;
 }
@@ -784,7 +785,7 @@ export function appendDesignLibrarySlotFifo(
  * Seed golden dark_notes + bento_glass when library empty.
  * Idempotent — does not overwrite existing customized slots with same ids.
  */
-export function seedFactoryDesignPresets(): DesignLibrarySlot[] {
+export function seedFactoryDesignPresets(activate = true): DesignLibrarySlot[] {
   const existing = readDesignLibrary();
   if (existing.length > 0) return existing;
 
@@ -813,7 +814,7 @@ export function seedFactoryDesignPresets(): DesignLibrarySlot[] {
     },
   ];
   writeDesignLibrary(slots);
-  writeActiveDesignId(dark.id);
+  if (activate) writeActiveDesignId(dark.id);
   return slots;
 }
 

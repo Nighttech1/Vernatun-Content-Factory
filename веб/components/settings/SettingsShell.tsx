@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   DEFAULT_REELS_PAGE_SIZE,
   MAX_REELS_PAGE_SIZE,
@@ -10,8 +10,6 @@ import {
   writeReelsPageSizeToStorage,
 } from "@/lib/settings/reels-display";
 import { BrandPanel } from "@/components/settings/BrandPanel";
-import { DesignPreviewPanel } from "@/components/settings/DesignPreviewPanel";
-import { DesignLibraryCarousel } from "@/components/settings/DesignLibraryCarousel";
 import { LandscapesPanel } from "@/components/settings/LandscapesPanel";
 import { ReelRetentionSetting } from "./ReelRetentionSetting";
 import { GrowthInsightsSettings } from "./GrowthInsightsSettings";
@@ -19,7 +17,6 @@ import { PlatformsPanel } from "@/components/settings/PlatformsPanel";
 import { PublicistSettingsPanel } from "@/components/settings/PublicistSettingsPanel";
 import { ScheduleAutofillPanel } from "@/components/settings/ScheduleAutofillPanel";
 import { SettingsQuickNav } from "@/components/settings/SettingsQuickNav";
-import type { DesignLibrarySlot } from "@/lib/settings/design-library";
 
 /**
  * S52 + S55/S56 — Settings: Design → Brand → Персонажи (API landscapes) → …
@@ -28,22 +25,10 @@ import type { DesignLibrarySlot } from "@/lib/settings/design-library";
 export function SettingsShell() {
   const [reelsPageSize, setReelsPageSize] = useState(DEFAULT_REELS_PAGE_SIZE);
   const [hydrated, setHydrated] = useState(false);
-  const [designMd, setDesignMd] = useState("");
-  const [designFileName, setDesignFileName] = useState("DESIGN.md");
-  const [previewOpen, setPreviewOpen] = useState(false);
 
   useEffect(() => {
     setReelsPageSize(readReelsPageSizeFromStorage());
     setHydrated(true);
-  }, []);
-
-  const onActiveChange = useCallback((slot: DesignLibrarySlot | null) => {
-    setDesignMd(slot?.markdown ?? "");
-    setDesignFileName(slot?.name ?? "DESIGN.md");
-  }, []);
-
-  const onRequestPreviewOpen = useCallback(() => {
-    setPreviewOpen(true);
   }, []);
 
   function onReelsPageSizeChange(raw: string) {
@@ -63,41 +48,12 @@ export function SettingsShell() {
           Настройки
         </h1>
         <p className="max-w-xl text-sm leading-relaxed text-[var(--text-muted)]">
-          Дизайн, бренд, персонажи, площадки, расписание и рилсы.
+          Бренд, персонажи, площадки, расписание и рилсы.
         </p>
       </header>
 
       <SettingsQuickNav />
 
-      <section
-        id="settings-design"
-        data-testid="settings-design-panel"
-        aria-labelledby="settings-design-heading"
-        className="scroll-mt-24 flex flex-col gap-3 rounded-xl border border-[var(--border-glass)] bg-[var(--bg-elevated)] px-2 py-4 sm:px-3"
-      >
-        {/* Heading + toolbar live inside DesignLibraryCarousel (S52 LEFT) */}
-        <DesignLibraryCarousel
-          onActiveChange={onActiveChange}
-          onRequestPreviewOpen={onRequestPreviewOpen}
-        />
-
-        {/* S52 — tokens-only caption (no layout markup editor) */}
-        <p
-          className="text-xs text-[var(--text-muted)]"
-          data-testid="settings-design-colors-only-caption"
-        >
-          Только токены (цвета · типографика · текст-блоки · мелкие элементы) —
-          разметку придумает Дизайнер
-        </p>
-
-        <DesignPreviewPanel
-          markdown={designMd}
-          fileName={designFileName}
-          open={previewOpen}
-          onOpenChange={setPreviewOpen}
-          showToggle={false}
-        />
-      </section>
 
       <BrandPanel />
 

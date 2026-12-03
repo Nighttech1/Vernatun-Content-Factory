@@ -15,6 +15,7 @@ const sourceLabels = {instagram: "Instagram", picmany: "PicMany", imginn: "Imgin
 type Metric = keyof typeof metrics;
 type Prototype = Record<Metric, number | null> & {
   id: string; title: string; url: string; coverUrl?: string; caption?: string; sends?: number | null; tags: string[]; source: "manual" | "scout";
+  comparison?: {medianViews: number; medianLikes: number; sampleSize: number} | null;
   pinned: boolean; createdAt: string; expiresAt: string | null; author: string | null; metricsObservedAt: string | null; publishedAt: string | null;
   metricSource: keyof typeof sourceLabels | null; metricSourceUrl: string | null;
 };
@@ -133,7 +134,7 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
   });
   const tags = uniqueTags([...(data?.tags || []), ...enriched.flatMap(row => row.tags)]);
   const activeTag = tags.includes(tag) ? tag : "";
-  const rows = enriched.filter(row => (source === "all" || (source === "pinned" ? row.pinned : row.source === source)) && matchesReel(query, activeTag, row.tags, row.title, row.caption, row.author)).sort((a,b) => {
+  const rows = enriched.filter(row => (row.source === "manual" || row.comparison || source === "pinned") && (source === "all" || (source === "pinned" ? row.pinned : row.source === source)) && matchesReel(query, activeTag, row.tags, row.title, row.caption, row.author)).sort((a,b) => {
     if (sort === "title") return a.title.localeCompare(b.title,"ru");
     if (sort === "views" || sort === "likes") return (b[sort] ?? -1) - (a[sort] ?? -1) || b.createdAt.localeCompare(a.createdAt);
     if (sort === "tags") return Number(!a.tags.length) - Number(!b.tags.length) || (a.tags[0] || "").localeCompare(b.tags[0] || "","ru") || b.createdAt.localeCompare(a.createdAt);
@@ -169,7 +170,7 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
       const driveId = row.sourceUrl?.match(/^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/preview$/)?.[1];
       const cover = row.coverUrl || (driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w480` : undefined);
       return <ReelGalleryCard key={row.id} title={row.title} description={row.caption} cover={cover}
-        pinned={row.pinned} tags={row.tags} byline={row.author ? "@" + row.author.replace(/^@/, "") : undefined}
+        pinned={row.pinned} tags={row.tags} byline={[row.author && "@" + row.author.replace(/^@/, ""), row.comparison && liftLabel(row)].filter(Boolean).join(" · ")}
         counts={driveId ? undefined : {likes: row.likes, views: row.views, sends: row.sends}}
         onOpen={() => {setError(""); setSelected(row.id);}}/>;
     })}
@@ -213,6 +214,13 @@ function PrototypeForm({item, catalog, busy, onSave, onCancel}: {item?: Prototyp
   </form>;
 }
 
+function liftLabel(item: Prototype) {
+  const c = item.comparison;
+  if (!c || item.views == null || item.likes == null) return "";
+  const ratio = (value:number) => value.toLocaleString("ru-RU", {maximumFractionDigits:1});
+  return `Просмотры ×${ratio(item.views / c.medianViews)} · лайки ×${ratio(item.likes / c.medianLikes)}`;
+}
+
 function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis, close}: {item: Prototype; catalog:string[]; busy:boolean; error:string;
   save:(fields:Partial<Pick<Prototype,"tags"|"pinned"|"title">>)=>Promise<boolean>; remove:()=>void; openAnalysis:()=>void; close:()=>void}) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -230,6 +238,7 @@ function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis
       <p>{item.source === "manual" ? "Добавлен вами" : "Подборка для клуба"} · {item.expiresAt && !item.pinned ? `До ${date.format(new Date(item.expiresAt))}` : "Хранится до ручного удаления"}</p>
       {(item.source === "scout" || metricKeys.some(key => item[key] != null)) && <section className={styles.metrics} aria-label="Показатели рилса">
         <h3>Показатели рилса</h3>
+        {item.comparison && <div><strong>{liftLabel(item)}</strong><p>Медиана по {item.comparison.sampleSize} предыдущим рилсам автора: {count.format(item.comparison.medianViews)} просмотров и {count.format(item.comparison.medianLikes)} лайков.</p></div>}
         <dl>{metricKeys.map(key => <div key={key}><dt>{metrics[key]}</dt><dd>{item[key] == null ? "Нет данных" : count.format(item[key])}</dd></div>)}</dl>
         <small>Источник показателей · {item.metricSource && item.metricSourceUrl
           ? <a className={styles.metricSource} href={item.metricSourceUrl} target="_blank" rel="noopener noreferrer">{sourceLabels[item.metricSource]} <ArrowUpRight size={12}/></a>

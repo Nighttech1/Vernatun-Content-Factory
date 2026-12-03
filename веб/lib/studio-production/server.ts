@@ -1,6 +1,7 @@
+import { designFonts, designAnimations } from "./card-design";
 import { spawn } from "node:child_process";
 import { constants, type ReadStream } from "node:fs";
-import { open, realpath } from "node:fs/promises";
+import { open, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { z } from "zod";
@@ -24,6 +25,12 @@ const links = z.array(z.object({ url: z.string().max(2000).refine(value => {
 }), comment: note.default("") }).strict()).max(32);
 const cardFields = z.object({ title: z.string().trim().min(1).max(240), brief: note, links }).strict();
 const card = cardFields.extend({ brief: note.default(""), links: links.default([]) });
+const textStyle = z.object({font:z.enum(designFonts).optional(), animation:z.enum(designAnimations).optional()}).strict().refine(style => Object.keys(style).length > 0);
+const cardPatch = cardFields.partial().extend({
+  tags: z.array(z.string().trim().min(1).max(40)).max(16).optional(),
+  design: z.object({title:textStyle.optional(), heading:textStyle.optional(), body:textStyle.optional()}).strict().refine(styles => Object.keys(styles).length > 0).optional(),
+  designGuide: z.object({id:z.string().min(1).max(160),name:z.string().min(1).max(200),markdown:z.string().min(1).max(30000)}).strict().nullable().optional(),
+}).strict();
 const upload = z.object({
   name: fileLabel, size: z.number().int().min(1).max(8 * 1024 ** 3), mime: z.enum(supported),
   role: z.enum(["reference", "footage", "voice", "music", "background"]), comment: note.default(""), rights: z.string().max(2000).optional(),
@@ -187,6 +194,13 @@ async function chunkBody(req: Request, limit = CHUNK) {
 
 async function dispatch(req: Request, p: string[]) {
   const method = req.method;
+  if (p.length === 2 && p[0] === "design-samples" && method === "GET") {
+    const font = z.enum(designFonts).safeParse(p[1]);
+    if (!font.success) fail("not_found",404);
+    const sample = path.join("/opt/vernatun-media/fonts/samples",font.data+".png");
+    const png = await readFile(sample).catch(()=>fail("not_found",404));
+    return new Response(new Uint8Array(png),{headers:{"Content-Type":"image/png","Cache-Control":"private, max-age=3600","X-Content-Type-Options":"nosniff"}});
+  }
   if (p[0] === "prototypes") return json(await prototypeRoute(req, p, store));
   if (p.length === 2 && p[0] === "references-chat" && uuid.test(p[1])) {
     if (method === "GET") return json(await store("readReferenceChat", { refId: p[1] }));
@@ -209,7 +223,7 @@ async function dispatch(req: Request, p: string[]) {
   const cardId = p[1];
   if (p.length === 2) {
     if (method === "GET") return json(await store("card", { cardId }));
-    if (method === "PATCH") return json(await store("update", { cardId, fields: await body(req, cardFields.partial().extend({tags: z.array(z.string().trim().min(1).max(40)).max(16).optional()})) }));
+    if (method === "PATCH") return json(await store("update", { cardId, fields: await body(req, cardPatch) }));
   }
   if (p[2] === "shoot-plan.md" && p.length === 3 && method === "GET") {
     const doc = await store("readShootPlanMarkdown",{cardId});

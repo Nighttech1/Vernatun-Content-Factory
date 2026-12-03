@@ -75,9 +75,10 @@ async function verifyDelivery() {
       return Response.json({ data: [{ name: "reach", total_value: { value: 110 } }] });
     };
     await syncInstagramReach(new Date("2026-01-15T12:00:00Z"));
-    assert.equal(calls, 4);
+    assert.equal(calls, 6);
     const dashboard = await analyticsReport("2026-01", dir);
     assert.equal(dashboard.reach.instagram, 110);
+    assert.equal(dashboard.days.find(row=>row.key==="2026-01-15")?.reach.instagram, 110);
     assert.equal(dashboard.impact["V-202601-CAR-01"].desire, 1);
     assert.equal(dashboard.impact["Card-A"].desire, 1);
     assert.equal(dashboard.counts.desire, 2);

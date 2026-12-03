@@ -5,7 +5,6 @@ import { motion, useReducedMotion } from "framer-motion";
 import {
   CalendarDays,
   ChartNoAxesColumn,
-  FileText,
   Film,
   Images,
   KeyRound,
@@ -23,7 +22,6 @@ export type SettingsNavSection = {
 
 /** C-144 + S55/S56 — Design → Brand → Персонажи (API id landscapes) → … (no Scout / Agents / LLM). */
 export const SETTINGS_NAV_SECTIONS: SettingsNavSection[] = [
-  { id: "settings-design", label: "Дизайн", icon: FileText },
   { id: "settings-brand", label: "Бренд", icon: Sparkles },
   { id: "settings-landscapes", label: "Персонажи", icon: Images },
   { id: "settings-platforms", label: "Площадки", icon: KeyRound },

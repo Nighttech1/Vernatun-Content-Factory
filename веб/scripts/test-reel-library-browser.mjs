@@ -14,10 +14,10 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     const seen = new Date(Date.now() - 60_000).toISOString();
     const sample = [1, 2, 3].map(i => ({
       title: "QA · армянский рилс " + i, author: "fixture", url: `https://www.instagram.com/reel/QASchedule${i}/`,
-      tags: ["Юмор"], likes: 500 + i, comments: 0, metricSource: "picmany", metricSourceUrl: "https://picmany.com/fixture", discoveredAt: seen, metricsObservedAt: seen, publishedAt: seen,
+      tags: ["Юмор"], likes: 500 + i, views: 1000 + i, comparison:{version:1,author:"fixture",sampleSize:8,medianViews:100,medianLikes:200}, comments: 0, metricSource: "picmany", metricSourceUrl: "https://picmany.com/fixture", discoveredAt: seen, metricsObservedAt: seen, publishedAt: seen,
     }));
     await mkdir(scout, {recursive:true});
-    await writeFile(path.join(scout,"reel-prototypes.json"), JSON.stringify(sample));
+    await writeFile(path.join(scout,"reel-prototypes.json"), JSON.stringify([...sample, { ...sample[0], title:"Непроверенная подборка QA", comparison: undefined, url:"https://www.instagram.com/reel/QAUnscored/" }]));
     await writeFile(path.join(scout,"status.json"), JSON.stringify({status:"ready", deliveredCount:3, slotAt:seen,
       lastSuccessAt:seen, nextRunAt:new Date(Date.now() + 86400_000).toISOString()}));
     if (publicDevelopment) {
@@ -59,6 +59,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     }
     const found = library.getByRole("button",{name:/QA · армянский рилс/});
     assert.equal(await found.count(),3);
+    assert.equal(await library.getByText("Непроверенная подборка QA").count(),0);
     await library.getByLabel("Сортировка").selectOption("likes");
     await found.first().click();
     const statsDialog = page.getByRole("dialog",{name:sample[2].title});
@@ -66,7 +67,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     assert.equal(await stats.getByRole("link",{name:"PicMany"}).getAttribute("href"),"https://picmany.com/fixture");
     await stats.getByText("503",{exact:true}).waitFor();
     await stats.getByText("0",{exact:true}).waitFor();
-    assert.equal(await stats.getByText("Нет данных",{exact:true}).count(),3);
+    assert.equal(await stats.getByText("Нет данных",{exact:true}).count(),2);
     await statsDialog.getByRole("button",{name:"Закрыть прототип"}).click();
     const exclusions = path.join(storage,"cards",".prototype-exclusions.json");
     assert.deepEqual(JSON.parse(await readFile(exclusions, "utf8")).filter(code => code.startsWith("QASchedule")),

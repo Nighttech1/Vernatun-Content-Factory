@@ -37,6 +37,7 @@ def initialize(db):
     db.commit()
     db.execute("CREATE INDEX IF NOT EXISTS attendance_history ON events(kind,person,at)")
     db.execute("CREATE INDEX IF NOT EXISTS by_touch ON events(person,at) WHERE card IS NOT NULL")
+    db.execute("CREATE INDEX IF NOT EXISTS by_day ON events(date(at, '+3 hours'))")
     db.execute("CREATE INDEX IF NOT EXISTS by_month ON events(month)")
     db.execute("CREATE INDEX IF NOT EXISTS by_week ON events(week)")
     db.execute("CREATE INDEX IF NOT EXISTS reach_period ON events(kind,period,period_key,at)")
@@ -87,6 +88,19 @@ def months_ending_at(month):
     return [f"{index // 12:04}-{index % 12 + 1:02}" for index in range(start - 11, start + 1)]
 
 
+def days_in_month(month):
+    first = dt.date.fromisoformat(month + "-01")
+    return [first.replace(day=day).isoformat()
+            for day in range(1, calendar.monthrange(first.year, first.month)[1] + 1)]
+
+
+def bucket_expression(grain, table=""):
+    prefix = table + "." if table else ""
+    if grain == "day":
+        return f"date({prefix}at, '+3 hours')"
+    return prefix + {"week": "week", "month": "month"}[grain]
+
+
 def weeks_intersecting(month):
     first = dt.date.fromisoformat(month + "-01")
     last = first.replace(day=calendar.monthrange(first.year, first.month)[1])
@@ -124,8 +138,7 @@ STAGE_ROWS = """
 
 def periods(db, grain, keys):
     rows = scaffold(keys)
-    # grain is internal and is exactly one of the two physical indexed columns.
-    column = {"month": "month", "week": "week"}[grain]
+    column = bucket_expression(grain)
     cte = HISTORY + f"scoped AS (SELECT *, {column} AS bucket FROM events WHERE {column} BETWEEN ? AND ?), "
     for key, stage, count in db.execute(
             cte + "stages AS (" + STAGE_ROWS + ") SELECT bucket,stage,COUNT(DISTINCT person) "
@@ -148,19 +161,19 @@ def periods(db, grain, keys):
 
 
 def format_stages(grain):
-    column = {"month": "month", "week": "week"}[grain]
+    column = bucket_expression(grain, "e")
     # A tagged touch always wins. A subsequent event inherits the most recent
     # tagged touch of the same verified identity within the attribution window.
     return HISTORY + f"""
       scoped AS (
-        SELECT e.{column} AS bucket, e.person, e.at, e.kind,
+        SELECT {column} AS bucket, e.person, e.at, e.kind,
                COALESCE(e.card, (
                  SELECT t.card FROM events t WHERE t.person=e.person AND t.card IS NOT NULL
                    AND t.at<=e.at AND t.at>=strftime('%Y-%m-%dT%H:%M:%fZ',e.at,'-7 days')
                    AND t.kind IN ('referral','visit','registration','inquiry')
                  ORDER BY t.at DESC,t.event_id DESC LIMIT 1
                )) AS card
-        FROM events e WHERE e.{column} BETWEEN ? AND ? AND e.person IS NOT NULL
+        FROM events e WHERE {column} BETWEEN ? AND ? AND e.person IS NOT NULL
       ), stages AS (""" + STAGE_ROWS + ") "
 
 
@@ -178,7 +191,7 @@ def scoped_periods(db, grain, keys, module):
 
 def media_periods(db, grain, rows, module, impact_month=None):
     """Native period totals supersede sampled counter changes for the same publication."""
-    column = {"month": "month", "week": "week"}[grain]
+    column = bucket_expression(grain)
     first, last = rows[0]["key"], rows[-1]["key"]
     values = {}
     # Native platform data is routed only to a matching channel. A mislabelled link,
@@ -204,6 +217,18 @@ def media_periods(db, grain, rows, module, impact_month=None):
     for bucket, card, name, value in db.execute(query, (*params, last, first, last)):
         if value is not None:
             values[bucket, card, name] = max(value, 0)
+    # Native daily counts can feed longer intervals when no same-period counter exists.
+    # Average watch time is computed from additive seconds and their own denominator.
+    if grain != "day":
+        group_key = "substr(bucket,1,7)" if grain == "month" else "date(bucket, '-6 days', 'weekday 1')"
+        daily = f"""WITH latest AS (
+          SELECT bucket, f.owner AS card, name, value, ROW_NUMBER() OVER (
+            PARTITION BY bucket,f.owner,name ORDER BY at DESC,event_id DESC
+          ) n FROM media_observations {eligible} AND grain='day'
+            AND {group_key} BETWEEN ? AND ?
+        ) SELECT {group_key},card,name,SUM(value) FROM latest WHERE n=1 GROUP BY 1,2,3"""
+        for bucket, card, name, value in db.execute(daily, (*params, first, last)):
+            values.setdefault((bucket, card, name), value)
     query = f"""WITH ranked AS (
       SELECT bucket,f.owner AS card,name,value,ROW_NUMBER() OVER (
         PARTITION BY bucket,f.owner,name ORDER BY at DESC,event_id DESC
@@ -244,12 +269,15 @@ def report(db, month, module, formats, aliases):
         (card, "custom-reels" if fmt == "custom-clips-to-reels" else fmt, aliases.get(card, card))
         for card, fmt in formats.items() if fmt not in ("posters", "word-cards")))
     db.execute("INSERT OR IGNORE INTO card_formats SELECT card,format,card FROM observed_formats")
-    if module == "all":
-        months = periods(db, "month", months_ending_at(month))
-        weeks = periods(db, "week", list(weeks_intersecting(month)))
-    else:
-        months = scoped_periods(db, "month", months_ending_at(month), module)
-        weeks = scoped_periods(db, "week", list(weeks_intersecting(month)), module)
+    def measured_periods(grain, keys):
+        if module == "all":
+            return periods(db, grain, keys)
+        return scoped_periods(db, grain, keys, module)
+
+    months = measured_periods("month", months_ending_at(month))
+    weeks = measured_periods("week", list(weeks_intersecting(month)))
+    days = measured_periods("day", days_in_month(month))
+    media_periods(db, "day", days, module)
     media_periods(db, "week", weeks, module)
     impact_metrics = media_periods(db, "month", months, module, month)
     comparison = {}
@@ -268,7 +296,7 @@ def report(db, month, module, formats, aliases):
     for source, received in db.execute("SELECT source,MAX(received) FROM events GROUP BY source"):
         sources[source] = received
     return {"module": module, "metrics": months[-1]["metrics"], "impactMetrics": impact_metrics, "comparison": comparison, "month": month, "counts": months[-1]["counts"], "reach": months[-1]["reach"],
-            "months": months, "weeks": weeks, "impact": impact, "sources": sources,
+            "months": months, "weeks": weeks, "days": days, "impact": impact, "sources": sources,
             "updatedAt": max((value for value in sources.values() if value), default=None)}
 
 

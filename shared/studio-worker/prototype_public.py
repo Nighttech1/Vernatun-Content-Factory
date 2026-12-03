@@ -8,6 +8,7 @@ import sys
 import re
 import time
 from urllib.error import URLError
+from urllib.parse import urlencode
 from http.client import HTTPException
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -39,12 +40,16 @@ class ProfileCards(HTMLParser):
     def __init__(self, profile):
         super().__init__()
         self.profile = profile
-        self.items = []
+        self.reels = []
+        self.cursor = None
         self.card = None
         self.stack = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        cursor = attrs.get("data-next-cursor") if attrs.get("id") == "profile-client" else attrs.get("data-next") if "data-cards" in attrs else None
+        if cursor and re.fullmatch(r"[A-Za-z0-9_=-]{1,512}", cursor):
+            self.cursor = cursor
         classes = (attrs.get("class") or "").split()
         if tag == "article" and "media-card" in classes:
             self.card = {"caption": [], "by": [], "metrics": {}}
@@ -103,14 +108,35 @@ class ProfileCards(HTMLParser):
             return
         caption = " ".join("".join(card["caption"]).split())
         tags = topics(caption)
-        if not tags:
-            return
         url = f"https://www.instagram.com/reel/{card['code']}/"
-        self.items.append(({"url": url, "tags": tags}, {
+        self.reels.append(({"url": url, "tags": tags}, {
             "webpage_url": url, "uploader_id": self.profile, "description": caption,
             "timestamp": date.timestamp(), **card["metrics"],
             **({"thumbnail": card["thumbnail"]} if card.get("thumbnail") else {}),
         }))
+
+
+    @property
+    def items(self):
+        peers = peer_rows(self.reels)
+        return [(row, {**info, "peerReels": peers}) for row, info in self.reels if row["tags"]]
+
+
+def peer_rows(reels):
+    return [{"code": row["url"].split("/")[-2], "author": info["uploader_id"],
+             "published": info["timestamp"], "views": info.get("view_count"),
+             "likes": info.get("like_count")} for row, info in reels]
+
+
+def author_peers(owner, guard, deadline):
+    if not isinstance(owner, str) or not re.fullmatch(r"[A-Za-z0-9_.]{1,30}", owner):
+        return []
+    owner = owner.lower()
+    try:
+        return peer_rows(profile_reels(build_opener(NoRedirect()), owner, guard, deadline).reels)
+    except (OSError, URLError, HTTPException, UnicodeError, ValueError):
+        pass
+    return []
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -174,27 +200,45 @@ def read_public_html(opener, url, guard, deadline):
     return None
 
 
+def profile_reels(opener, profile, guard, deadline):
+    # Follow the public profile's chronological “Load more posts” control. Include
+    # off-topic reels in the baseline; the candidate filter runs after collection.
+    page = ROOT + profile
+    parser = ProfileCards(profile)
+    seen = set()
+    for _ in range(3):
+        guard()
+        try:
+            html = read_public_html(opener, page, guard, deadline)
+        except (OSError, URLError, HTTPException, UnicodeError, ValueError):
+            break
+        if not html:
+            break
+        parser.cursor = None
+        parser.feed(html)
+        cursor = parser.cursor
+        if not cursor or cursor in seen:
+            break
+        seen.add(cursor)
+        page = ROOT + "api/profile/" + profile + "/cards/posts?" + urlencode({"cursor": cursor})
+    parser.close()
+    return parser
+
+
 def public_cards(guard):
-    # Profiles, URLs, timeout and response size are independent of model/search output.
     opener = build_opener(NoRedirect())
-    deadline = time.monotonic() + 45
+    deadline = time.monotonic() + 75
     for profile in PROFILES:
         guard()
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        if time.monotonic() >= deadline:
             break
-        url = ROOT + profile
-        try:
-            html = read_public_html(opener, url, guard, deadline)
-            if html is None:
-                continue
-            parser = ProfileCards(profile)
-            parser.feed(html)
-            parser.close()
-            for row, info in parser.items:
-                yield row, info, url
-        except (OSError, URLError, HTTPException, UnicodeError, ValueError):
-            continue
+        parser = profile_reels(opener, profile, guard, deadline)
+        emitted = set()
+        for row, info in parser.items:
+            if row["url"] not in emitted:
+                emitted.add(row["url"])
+                yield row, info, ROOT + profile
+
 
 
 def detail_for(code, author, opener, guard, deadline):
@@ -230,15 +274,24 @@ COUNTERS = {"views": "view_count", "likes": "like_count", "comments": "comment_c
 BUNDLED = Path(__file__).resolve().parents[2] / "projects/vernatun/departments/reel/scout/public-metrics.json"
 
 
+def newest_peers(code, info):
+    profile = info["uploader_id"]
+    peers = {r["code"]:r for r in info.get("peerReels", []) if r["code"] != code and r["author"] == profile
+             and 0 < info["timestamp"] - r["published"] <= 90 * 86400
+             and all(type(r.get(k)) is int and 0 <= r[k] < 2**53 for k in ("views","likes"))}
+    return sorted(peers.values(), key=lambda r:(-r["published"],r["code"]))[:12]
+
+
 def public_snapshot(records, now):
     rows = []
     for row, info, source in records:
         rows.append({"code": row["url"].split("/")[-2], "author": info["uploader_id"],
                      "caption": info["description"], "publishedAt": datetime.fromtimestamp(
                          info["timestamp"], timezone.utc).isoformat(), "sourceUrl": source,
+                     "peerReels": newest_peers(row["url"].split("/")[-2], info),
                      **({"coverUrl": info["thumbnail"]} if info.get("thumbnail") else {}),
                      **{key: info[field] for key, field in COUNTERS.items() if field in info}})
-    return {"version": 1, "observedAt": datetime.fromtimestamp(now, timezone.utc).isoformat(), "cards": rows}
+    return {"version": 2, "observedAt": datetime.fromtimestamp(now, timezone.utc).isoformat(), "cards": rows}
 
 
 def timestamp(value):
@@ -260,7 +313,7 @@ def cached_cards(folder, now, bundled=BUNDLED, *, require_topics=True):
             data = json.loads(path.read_bytes())
         except (OSError, ValueError):
             continue
-        if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("cards"), list):
+        if not isinstance(data, dict) or data.get("version") not in (1, 2) or not isinstance(data.get("cards"), list):
             continue
         observed = timestamp(data.get("observedAt"))
         if observed is not None and 0 <= now - observed <= 7 * 86400:
@@ -286,7 +339,7 @@ def cached_cards(folder, now, bundled=BUNDLED, *, require_topics=True):
             url = f"https://www.instagram.com/reel/{code}/"
             metrics = {field: card[key] for key, field in COUNTERS.items() if key in card}
             yield ({"url": url, "tags": tags}, {"webpage_url": url, "uploader_id": author,
-                   "description": caption, "timestamp": published, **metrics,
+                   "description": caption, "timestamp": published, "peerReels": card.get("peerReels", []), **metrics,
                    **({"thumbnail": card["coverUrl"]} if card.get("coverUrl") else {})}, ROOT + author, observed)
 
 

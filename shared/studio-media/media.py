@@ -14,6 +14,7 @@ import tempfile
 from fractions import Fraction
 
 from vendor.ffmpeg_skill.platforms import safe_margins_px
+from text_overlays import overlay_filter
 
 SHARED = Path(__file__).resolve().parents[1]
 ASR = SHARED / "skills/reel-dialogue-transcription/transcribe_cpp.py"
@@ -196,7 +197,11 @@ def render(job, out, tmp):
         cmd += ["-map", "0:v:0", "-map", "0:a:0", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
     cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
     hook = edit.get("hook")
-    if hook:
+    if "design" in edit:
+        overlay = overlay_filter(edit, tmp, width, height, duration)
+        if overlay:
+            cmd += ["-vf", overlay]
+    elif hook:
         text = hook["text"]
         if not isinstance(text, str) or not 1 <= len(text.strip()) <= 200:
             raise ValueError("Invalid hook text")

@@ -100,16 +100,20 @@ try:
         raw = Path("/var/lib/vernatun-content/scout/reel-prototypes.json")
         rows = json.loads(raw.read_text()) if raw.is_file() else []
         urls = {r["url"] for r in rows if state.get("slotAt") and r.get("slotAt") == state["slotAt"]}
-        items = [r for r in library["items"] if r.get("source") == "scout" and r.get("url") in urls]
+        items = [r for r in library["items"] if r.get("source") == "scout" and r.get("url") in urls and r.get("comparison")]
         assert len(items) <= 3
         for row in items:
             assert re.fullmatch(r"https://www\.instagram\.com/reel/[A-Za-z0-9_-]{1,64}/", row["url"])
             metrics = {key: row[key] for key in ("views", "likes", "comments", "shares", "saves")
                        if type(row.get(key)) is int and row[key] >= 0}
-            assert metrics, "Missing public counters in the owner API"
+            comparison = row["comparison"]
+            assert 5 <= comparison["sampleSize"] <= 12
+            assert comparison["author"] == row["author"].lower()
+            assert 0 < 2 * comparison["medianViews"] <= metrics["views"]
+            assert 0 < 2 * comparison["medianLikes"] <= metrics["likes"]
             chat = api("references-chat/" + row["id"])
             assert isinstance(chat.get("turns"), list)
-            print("STUDIO_SCOUT_REEL", row["url"], json.dumps(metrics, sort_keys=True), "chat=accessible")
+            print("STUDIO_SCOUT_REEL", row["url"], json.dumps(metrics, sort_keys=True), json.dumps(comparison, sort_keys=True), "chat=accessible")
         outcome = "complete" if len(items) == 3 else "partial" if items else "empty"
         print(f"STUDIO_SCOUT_DELIVERY_VISIBLE count={len(items)} target=3 result={outcome}", flush=True)
         if args.analysis:

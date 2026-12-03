@@ -1,0 +1,7 @@
+.block {margin-block:24px; padding:clamp(16px,2vw,28px); border:1px solid var(--border-glass); border-radius:16px; background:var(--bg-panel,#111214); color:var(--text-primary)}
+.block h2 {display:flex;align-items:center;gap:10px;font-size:1.15rem;margin:0}
+.block h2 svg,.links a {color:var(--accent-blue,#e9bf65)}
+.block p {color:var(--text-secondary);margin:.6rem 0 1rem}
+.links {display:flex;flex-wrap:wrap;gap:10px}
+.links a {display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--border-glass);border-radius:8px;text-decoration:none}
+.links a:hover,.links a:focus-visible {border-color:currentColor}

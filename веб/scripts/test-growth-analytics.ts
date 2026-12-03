@@ -15,6 +15,8 @@ async function test() {
     const empty = await analyticsReport("2026-11", directory);
     assert.equal(empty.counts.desire, null);
     assert.equal(empty.months.length, 12);
+    assert.equal(empty.days.length,30);
+    assert.equal((await analyticsReport("2024-02", directory)).days.at(-1)?.key,"2024-02-29");
     assert.equal(empty.weeks[0].key, "2026-10-26");
 
     const registered = { id: "b1", kind: "registration", at: "2026-10-31T21:00:00Z", personId: "member:p1", contentId: "V-202611-REL-03" };
@@ -35,6 +37,10 @@ async function test() {
     assert.deepEqual(report.counts, {awareness:45, desire:1, registration:1, attendance:null, return:1, membership:1});
     assert.deepEqual(report.reach, { site:1, instagram:44 });
     assert.equal(report.impact["V-202611-REL-03"].desire, 1);
+    assert.equal(report.days[0].key,"2026-11-01");
+    assert.equal(report.days[0].counts.registration,1); // 21:00 UTC begins the next Moscow day
+    assert.equal(report.days[0].reach.instagram,null); // the monthly total is not a daily measurement
+    assert.equal(report.days[3].counts.return,1);
     assert.equal(report.weeks[0].counts.registration, 1);
     assert.equal(report.weeks[0].reach.instagram, null);
     assert.equal(report.months.at(-2)?.counts.attendance, 1);
@@ -106,6 +112,17 @@ async function test() {
     await recordAnalyticsEvents("instagram",[{...unknownBaseline,id:"older-ig-again",at:firstDec.at,metrics:{views:12004}}],directory,clock);
     assert.equal((await analyticsReport("2026-12",directory,"custom-reels",mediaFormats,aliases)).metrics?.views,45);
 
+    const day = { ...native, id:"daily-native",kind:"mediaPeriod",period:"day",key:"2026-12-01",contentId:"short2",metrics:{views:0, shares:2}};
+    const shortFormats = {...mediaFormats,short2:"youtube-shorts"};
+    await recordAnalyticsEvents("youtube",[day], directory,clock);
+    const shortReport = await analyticsReport("2026-12",directory,"youtube-shorts",shortFormats,aliases);
+    assert.equal(shortReport.days[0].metrics?.views,0);
+    assert.equal(shortReport.days[0].metrics?.shares,2);
+    assert.equal(shortReport.days[1].metrics?.shares,null);
+    assert.equal(shortReport.metrics?.views,21); // monthly result of another video + observed daily zero
+    assert.equal(shortReport.metrics?.shares,6);
+    assert.equal(shortReport.weeks[0].metrics?.shares,2);
+    await assert.rejects(recordAnalyticsEvents("instagram",[{...reach,period:"day",key:"2026-11-31"}],directory,clock),errorCode("invalid_reach_period"));
     console.log("Growth analytics: retries, concurrent writes, atomic conflicts, Moscow periods, lifetime backfill, reach snapshots, attribution, auth and unknowns passed");
   } finally { await rm(directory, {recursive:true, force:true}); }
 }

@@ -1,0 +1,23 @@
+.panel {color:var(--text-primary,#fff);min-width:0;display:grid;gap:12px;padding:clamp(8px,2vw,18px)}
+.header {display:flex;gap:12px;align-items:baseline;justify-content:space-between}
+.header h3 {margin:0;font-size:1.15rem}
+.header span {font-size:.82rem;color:var(--text-muted,#aaa)}
+.role {margin:0;padding:10px 14px 14px;min-width:0;border:1px solid var(--border-glass,#35332f);border-radius:12px}
+.role legend {padding:0 5px;font-size:.82rem;color:var(--text-secondary,#ddd)}
+.sample {min-width:0;display:flex;align-items:center;height:48px;margin-bottom:6px;transform-origin:left center}
+.sample img {max-width:100%;height:auto;object-fit:contain;object-position:left}
+.controls {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:8px}
+.controls label {font-size:.8rem;display:grid;gap:4px;min-width:0}
+.controls select {width:100%;min-width:0}
+.replay {justify-self:start}
+.library {min-width:0;border-top:1px solid var(--border-glass,#35332f);padding-top:12px}
+.library summary {cursor:pointer;padding:4px 0}
+.library[open] summary {margin-bottom:12px}
+@media(prefers-reduced-motion:no-preference){
+.sample[data-animation=fade] {animation:design-in .5s ease-out both}
+.sample[data-animation=slide] {animation:design-slide .45s ease-out both}
+.sample[data-animation=pop] {animation:design-pop .4s ease-out both}
+}
+@keyframes design-in {from{opacity:0}to{opacity:1}}
+@keyframes design-slide {from{transform:translateY(10px);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes design-pop {0%{transform:scale(.86);opacity:0}75%{transform:scale(1.025);opacity:1}100%{transform:scale(1)}}

@@ -70,7 +70,7 @@ async function test() {
     assert.equal((await ok("PATCH", "prototypes/"+ref.id, {tags:["Монтаж"]})).item.tags[0], "Монтаж");
     await mkdir(path.join(root, "scout"), {recursive:true});
     await writeFile(path.join(root, "scout", "reel-prototypes.json"), JSON.stringify([
-      {...linked, url:"https://instagram.com/reel/scouted-1/", discoveredAt:new Date().toISOString(), views:5200}
+      {...linked, url:"https://instagram.com/reel/scouted-1/", discoveredAt:new Date().toISOString(), metricsObservedAt:new Date().toISOString(), views:5200, likes:240, author:"club", comparison:{version:1,author:"club",sampleSize:8,medianViews:1500,medianLikes:70}}
     ]));
     const refs = await ok("GET", "prototypes");
     assert.equal(refs.items.find((row: {source: string}) => row.source === "scout").views, 5200);
@@ -127,6 +127,17 @@ async function test() {
     assert.equal((await ok("PATCH",planUrl,{shotId:shot.id,done:true})).revision,2);
     assert.equal((await ok("GET",planUrl)).shots[0].done,true);
 
+    const guide = {id:"ember",name:"Янтарный",markdown:"# Янтарный\nТёплая палитра."};
+    await Promise.all([
+      ok("PATCH",base,{design:{title:{font:"glanz"}},designGuide:guide}),
+      ok("PATCH",base,{design:{title:{animation:"fade"},body:{font:"noto-serif"}}}),
+    ]);
+    assert.deepEqual((await detail()).design?.title,{font:"glanz",animation:"fade"});
+    assert.equal((await detail()).design?.body.font,"noto-serif");
+    assert.equal((await detail()).designGuide?.id,"ember");
+    assert.equal((await ok("GET","cards/"+short.id)).design.title.font,"mv-weekend");
+    for (const invalid of [{body:{font:"bad"}},{title:{animation:"/path"}},{fourth:{font:"glanz"}}])
+      assert.equal((await req("PATCH",base,{design:invalid})).status,422);
     const studioChat = base+"/edit-chat";
     const edit = (text:string) => ok("POST",studioChat,{requestId:randomUUID(),message:text}).then(x=>x.turns.at(-1));
     const planEdit = await edit("Перепиши заголовок сценария и уточни действие первого кадра");
@@ -150,6 +161,8 @@ async function test() {
     assert.match(await md.text(),/## Встреча в клубе[\s\S]*\[x\] Кадр 1/);
     const conflict = await edit("Измени заголовок ещё раз");
     const queued = JSON.parse(await readFile(path.join(root,"queue",conflict.id+".json"),"utf8"));
+    assert.deepEqual(queued.context.design.title,{font:"glanz",animation:"fade"});
+    assert.deepEqual(queued.context.designGuide,guide);
     assert.equal(queued.context.shootingPlan.script,revisedPlan.script);
     await ok("PUT",planUrl,{...projections[0],script:"Сохранённая в другой вкладке редакция"});
     await finishPlan(conflict.id,"Запоздалая версия");
@@ -212,6 +225,8 @@ async function test() {
       assert(current,kind);
       const queued = JSON.parse(await readFile(path.join(root,"queue",current.id+".json"),"utf8"));
       assert.equal(queued.context.formatId,"custom-reels");
+      assert.deepEqual(queued.context.design.title,{font:"glanz",animation:"fade"});
+      assert.deepEqual(queued.context.designGuide,guide);
       if (kind==="reel_render") {
         render = current;
         await mkdir(path.join(root,"jobs",current.id,"output"),{recursive:true});

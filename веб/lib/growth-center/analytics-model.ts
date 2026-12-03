@@ -15,6 +15,7 @@ export type GrowthAnalytics = {
   reach: ReachBreakdown;
   months: AnalyticsPeriod[];
   weeks: AnalyticsPeriod[];
+  days: AnalyticsPeriod[];
   impact: Record<string, Counts>;
   sources: Record<"site" | "instagram" | "bot", string | null> & Partial<Record<"telegram" | "youtube", string | null>>;
   updatedAt: string | null;

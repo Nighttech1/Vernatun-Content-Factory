@@ -129,6 +129,14 @@ chmod 0755 /opt/vernatun-media/fonts
 find /opt/vernatun-media/fonts -maxdepth 1 -type f -name '*.otf' -exec chmod 0644 {} +
 install -m 0644 "$release/shared/brand/fonts/Glanz.otf" /opt/vernatun-media/fonts/Glanz.otf
 install -m 0644 "$release/веб/public/fonts/noto-sans-armenian.woff2" /opt/vernatun-media/fonts/NotoSansArmenian.woff2
+bash "$release/shared/studio-worker/deploy/build-design-samples.sh" /opt/vernatun-media/fonts "$release/shared/brand/fonts"
+# Render and decode the private installed typefaces as the actual worker before switching the website.
+(
+  cd "$link/shared/studio-media"
+  runuser -u vernatun-worker -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/tmp \
+    STUDIO_VERIFY_INSTALLED_DESIGN_FONTS=1 python3 -B -m unittest test_media.StudioMediaTest.test_rendered_caption_roles_fonts_and_entrances
+)
+echo STUDIO_VPS_TEXT_DESIGN_FRAMES_OK
 if [[ "$mode" = worker ]]; then
   systemctl enable --now vernatun-content-worker.service
   systemctl is-active --quiet vernatun-content-worker.service

@@ -17,10 +17,32 @@ export async function acceptLivePlanning({page,origin,cardId,title}) {
     otherDrafts.push(await response.json());
   }
   assert(otherDrafts.some(card => card.format === "youtube-shorts"), "Черновик YouTube Shorts создан");
+  for (const draft of otherDrafts) {
+    const vertical = draft.format === "youtube-shorts";
+    await page.goto(origin + "/studio/" + draft.format + (vertical ? "?edit=" + draft.id : ""));
+    if (!vertical) await page.getByTestId("production-card-select").selectOption(draft.id);
+    const tabs = vertical ? page.getByRole("group",{name:"Режим монитора"}) : page.getByLabel("Разделы карточки",{exact:true});
+    await tabs.getByRole("button",{name:"Дизайн",exact:true}).waitFor();
+    const labels = await tabs.getByRole("button").allTextContents();
+    assert.deepEqual(labels.slice(labels.indexOf("Исходники"), labels.indexOf("Результат") + 1),
+      ["Исходники","Дизайн","Результат"],draft.format + " порядок вкладок");
+    await tabs.getByRole("button",{name:"Дизайн",exact:true}).click();
+    await page.getByTestId("card-design-panel").waitFor();
+  }
+  const checkMenu = async () => {
+    const control = page.locator('select:not([aria-hidden=true]):visible').first();
+    if (await control.count()) assert.equal(await control.evaluate(el => getComputedStyle(el).colorScheme),"dark");
+  };
+  await page.goto(origin + "/settings");
+  await page.getByTestId("settings-shell").waitFor();
+  assert.equal(await page.getByTestId("settings-design-panel").count(),0);
+  await checkMenu();
+
   await page.goto(origin + "/plan");
   const board = page.getByTestId("growth-kanban");
   for (const draft of otherDrafts) await board.getByTestId("growth-open-" + draft.id).waitFor();
   await board.getByTestId("growth-open-" + cardId).waitFor();
+  await checkMenu();
   assert.equal(await page.getByRole("group",{name:"План или факт контента"}).count(),0);
 
   const releases = page.getByTestId("release-list");

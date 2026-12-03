@@ -21,7 +21,7 @@ const metrics = z.object({
 }).strict().refine(value => Object.keys(value).length > 0 &&
   (value.watchSeconds === undefined) === (value.watchedViews === undefined) &&
   !(value.watchedViews === 0 && value.watchSeconds), "invalid_media_metrics");
-const periodKey = { period: z.enum(["week", "month"]), key: z.string().max(10) };
+const periodKey = { period: z.enum(["day", "week", "month"]), key: z.string().max(10) };
 const input = z.discriminatedUnion("kind", [
   z.object({ ...common, ...periodKey, kind: z.literal("mediaPeriod"), contentId: card, metrics }).strict(),
   z.object({ ...common, kind: z.literal("mediaSnapshot"), contentId: card, observedFormat: z.enum(["custom-reels","carousel-engine"]).optional(), publishedDay: z.string().regex(/^20\d{2}-\d\d-\d\d$/).optional(), metrics }).strict(),
@@ -30,7 +30,7 @@ const input = z.discriminatedUnion("kind", [
   z.object({ ...person, kind: z.literal("referral"), contentId: card }).strict(),
   z.object({ ...person, kind: z.literal("registration") }).strict(),
   z.object({ ...person, kind: z.literal("attendance"), visitNumber: z.number().int().min(1).max(100000).optional() }).strict(),
-  z.object({ ...common, kind: z.literal("reach"), period: z.enum(["week", "month"]), key: z.string().max(10), value: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER / 2) }).strict(),
+  z.object({ ...common, ...periodKey, kind: z.literal("reach"), value: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER / 2) }).strict(),
 ]);
 const permitted: Record<AnalyticsSource, readonly string[]> = {
   site: ["visit", "inquiry"], bot: ["registration", "attendance"], instagram: ["inquiry", "reach", "referral", "mediaPeriod", "mediaSnapshot"],
@@ -87,10 +87,12 @@ export async function recordAnalyticsEvents(source: AnalyticsSource, events: rea
         throw new AnalyticsError("invalid_publication_date", 422);
     }
     if (event.kind === "reach" || event.kind === "mediaPeriod") {
-      const start = new Date((event.period === "week" ? event.key : event.key + "-01") + "T12:00:00Z");
+      const startDay = event.period === "month" ? event.key + "-01" : event.key;
+      const start = new Date(startDay + "T12:00:00Z");
       const validKey = event.period === "month" ? isAnalyticsMonth(event.key)
-        : /^20\d{2}-\d\d-\d\d$/.test(event.key) && Number.isFinite(+start) && start.toISOString().slice(0, 10) === event.key && start.getUTCDay() === 1;
-      if (!validKey || localDay < (event.period === "week" ? event.key : event.key + "-01"))
+        : /^20\d{2}-\d\d-\d\d$/.test(event.key) && Number.isFinite(+start) &&
+          start.toISOString().slice(0, 10) === event.key && (event.period !== "week" || start.getUTCDay() === 1);
+      if (!validKey || localDay < startDay)
         throw new AnalyticsError("invalid_reach_period", 422);
     }
     const digest = createHash("sha256").update(JSON.stringify(event)).digest("hex");

@@ -5,24 +5,22 @@ import { StudioModuleIcon } from "../studio/StudioModuleIcon";
 import { noProductionModules, useStudioCatalog } from "../studio/useStudioCatalog";
 import type { StudioModule } from "../studio/modules";
 import { useEffect, useMemo, useState } from "react";
-import { AnalyticsShell } from "../analytics/AnalyticsShell";
+import { ClubReviews } from "./ClubReviews";
 import { isAnalyticsMonth } from "@/lib/growth-center/analytics-model";
-import { getPlanFact, type GrowthCenterDataset } from "@/lib/growth-center/model";
 import type { WorkspaceStageId } from "@/lib/growth-center/workspace-model";
 import { useGrowthWorkspace } from "./useGrowthWorkspace";
 import { WorkspaceMobileNav } from "./WorkspaceMobileNav";
 import { motion, useReducedMotion } from "framer-motion";
 import { MonthSelector } from "./MonthSelector";
-import { ContentImpact, GrowthDynamics } from "./GrowthDynamics";
+import { GrowthDynamics } from "./GrowthDynamics";
 import { useGrowthAnalytics } from "./useGrowthAnalytics";
-import { analyticsModuleId, currentMonth, displayValue, funnelStages, metricLabels, metricValue, stageColors } from "./funnel-display";
+import { analyticsModuleId, currentMonth, displayValue, funnelStages, metricValue, stageColors } from "./funnel-display";
 import analyticsStyles from "./dynamics.module.css";
 import styles from "./workspace.module.css";
 
-const number = (value: number | null) => value === null ? "Нет данных" : new Intl.NumberFormat("ru-RU").format(value);
-type Props = {dataset:GrowthCenterDataset; productionModules?:StudioModule[]; initialModule?:string; initialMonth?:string};
+type Props = {productionModules?:StudioModule[]; initialModule?:string; initialMonth?:string};
 
-export function GrowthCenter({dataset, productionModules=noProductionModules, initialModule="all", initialMonth}:Props) {
+export function GrowthCenter({productionModules=noProductionModules, initialModule="all", initialMonth}:Props) {
   const catalog = useStudioCatalog(productionModules);
   const formats = useMemo(() => {
     const measurable = new Set(productionModules.map(format => format.id));
@@ -57,14 +55,7 @@ export function GrowthCenter({dataset, productionModules=noProductionModules, in
     if (period === currentMonth()) url.searchParams.delete("month"); else url.searchParams.set("month",period);
     if (url.href !== window.location.href) window.history.pushState(null,"",url);
   }
-  const firstVisits = formats.flatMap(f => {
-    const count = analytics.data?.comparison?.[f.id]?.attendance;
-    return count == null ? [] : [{...f,count}];
-  }).sort((a,b)=>b.count-a.count);
   const reduce = useReducedMotion();
-  const archiveLabels = Object.fromEntries(dataset.stages.map(item => [item.id, item.label])) as Record<WorkspaceStageId, string>;
-  const editorialStage = dataset.stages.find(item => item.id === selectedStage)!;
-  const editorialGoal = getPlanFact(dataset, selectedStage);
   return <div className={styles.workspace} data-testid="growth-center">
     <WorkspaceMobileNav current="/growth" />
     <header className={analyticsStyles.growthHeading}>
@@ -100,37 +91,9 @@ export function GrowthCenter({dataset, productionModules=noProductionModules, in
         </motion.button>
       ))}
     </section>
-    <GrowthDynamics data={analytics.data} month={month} stage={selectedStage} stages={stages}
-      archiveLabels={archiveLabels} allowArchive={moduleId === "all"} onStage={setSelectedStage} view={view} error={analytics.error} retry={analytics.retry} />
-    <div className={analyticsStyles.definition} data-testid="growth-stage-detail" data-stage-id={selectedStage}>
-      <strong>{selected.title}</strong><span>{selected.definition}</span>
-    </div>
-    {moduleId === "all" && <details className={analyticsStyles.editorialBrief}>
-      <summary>Редакционный план · {editorialStage.label}</summary>
-      <div className={styles.profile}>
-        <div><span>Аудитория</span><p>{editorialStage.audience}</p></div>
-        <div><span>Потребность</span><p>{editorialStage.job}</p></div>
-        <div><span>Барьер</span><p>{editorialStage.barrier}</p></div>
-      </div>
-      {editorialGoal.target && <p>Предложенная цель · {number(editorialGoal.planned)} за период {editorialGoal.target.periodStart} — {editorialGoal.target.periodEnd}</p>}
-    </details>}
-    {moduleId === "all" && analytics.data?.metrics && <section className={analyticsStyles.impact} aria-label="Сводка публикаций" data-testid="growth-media-summary">
-      <h3>Публикации всех форматов за месяц</h3>
-      <dl className={analyticsStyles.monthMetrics}>{Object.entries(analytics.data.metrics).map(([key, value]) => {
-        const id = key as keyof typeof metricLabels;
-        return <div key={id}><dt>{metricLabels[id]}</dt><dd data-metric={id}>{displayValue(id, value, "Нет данных")}</dd></div>;
-      })}</dl>
-    </section>}
-    <ContentImpact data={analytics.data} stage={selected} view={view} />
-    {moduleId === "all" && formats.length > 0 && <section className={analyticsStyles.impact} aria-label="Сравнение форматов" data-testid="growth-format-comparison">
-      <h3>Из каких форматов приходят впервые</h3>
-      {firstVisits.length > 0 ?
-        <ol>{firstVisits.map(f=><li key={f.id}><button type="button" className={styles.textButton} onClick={()=>choose(f.id,month)}>{f.label}</button>
-          <strong>{number(f.count)}</strong></li>)}</ol>
-        : <p>{analytics.data ? "За месяц пока нет данных о первых визитах с привязкой к формату." : "Загружаем данные первых визитов…"}</p>}
-    </section>}
+    <GrowthDynamics data={analytics.data} month={month} stage={selected} error={analytics.error} retry={analytics.retry} />
+    <ClubReviews />
     <Link className={styles.button} href={`/plan?stage=${selectedStage}`}>Контент этого этапа в плане</Link>
     {selectedFormat && <Link className={styles.button} href={`/studio/${selectedFormat.id}`}>Открыть в Студии · {selectedFormat.label}</Link>}
-    {selectedFormat && <AnalyticsShell key={selectedFormat.id} moduleId={selectedFormat.id} formatId={selectedFormat.id} label={selectedFormat.label}/>}
   </div>;
 }

@@ -82,6 +82,7 @@ def db_open():
     CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, card TEXT NOT NULL, info TEXT NOT NULL, size INTEGER NOT NULL, uploaded INTEGER NOT NULL DEFAULT 0, digest TEXT, metadata TEXT, touched REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS drive_transfers(asset TEXT PRIMARY KEY, receipt TEXT, cleaned INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS upload_chunks(asset TEXT, offset INTEGER, size INTEGER, sha TEXT NOT NULL, PRIMARY KEY(asset,offset));
+    CREATE TABLE IF NOT EXISTS card_design(card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE, styles TEXT NOT NULL, guide TEXT);
     CREATE TABLE IF NOT EXISTS reel_card_tags(card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,tags TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reel_draft_sources(card TEXT PRIMARY KEY,ref TEXT NOT NULL,title TEXT NOT NULL,url TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reel_shoot_plans(card TEXT PRIMARY KEY, revision INTEGER NOT NULL, script TEXT NOT NULL, shots TEXT NOT NULL);
@@ -447,6 +448,15 @@ def complete_stage(c, kind, jobs):
     return previous
 
 
+def card_design(db, card_id):
+    row = db.execute("SELECT styles,guide FROM card_design WHERE card=?", (card_id,)).fetchone()
+    styles = {role: {"font": font, "animation": "none"} for role,font in (
+        ("title", "mv-weekend"), ("heading", "aa-logotyper"), ("body", "glanz"))}
+    if row:
+        styles.update(json.loads(row["styles"]))
+    return {"design": styles, "designGuide": json.loads(row["guide"]) if row and row["guide"] else None}
+
+
 def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None):
     spec = stage_spec(c, kind)
     require(spec.get("availability") != "planning-only", "engine_unavailable", 409)
@@ -477,6 +487,11 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None):
                "notes": notes, "assets": [{k:v for k,v in a.items() if k != "url"} for a in assets],
                "previousJobIds": [j["id"] for j in all_jobs if j["type"] != "full" and j["status"] == "succeeded"],
                "approvedJobIds": [j["id"] for j in all_jobs if j["approved"]]}
+        ctx.update(card_design(db,c["id"]))
+        if parent and kind != "reel_revision":
+            full = db.execute("SELECT payload FROM jobs WHERE id=? AND card=? AND type='full'", (parent,c["id"])).fetchone()
+            if full:
+                ctx.update(json.loads(full["payload"]).get("context",{}))
         if kind == "reel_revision":
             versions = [v for v in all_jobs if v["type"] in {"reel_render","reel_revision"} and v["status"] == "succeeded"
                         and (v.get("playbackUrl") or v.get("driveVideo")) and HASH.fullmatch(str(review_data(v).get("masterSha256")))
@@ -791,7 +806,7 @@ def full_job(db, c, notes):
     id = str(uuid4())
     state = {"status":"running", "steps":steps, "cursor":0, "progress":0, "stage":steps[0]}
     db.execute("INSERT INTO jobs(id,card,type,notes,created,payload,state) VALUES(?,?,?,?,?,?,?)",
-               (id,c["id"],"full",notes,stamp(),"{}",encoded(state)))
+               (id,c["id"],"full",notes,stamp(),encoded({"context":card_design(db,c["id"])}),encoded(state)))
     return id
 
 
@@ -922,7 +937,7 @@ def card_view(db,c):
         else:
             approved_final = last_review["id"]
     tags = db.execute("SELECT tags FROM reel_card_tags WHERE card=?", (c["id"],)).fetchone()
-    return {"id":c["id"],"title":c["title"],"tags":json.loads(tags[0]) if tags else [],"format":c["format"],"brief":c["brief"],"links":json.loads(c["links"]),
+    return {**card_design(db,c["id"]), "id":c["id"],"title":c["title"],"tags":json.loads(tags[0]) if tags else [],"format":c["format"],"brief":c["brief"],"links":json.loads(c["links"]),
             "prototype":linked_prototype(db,c), "driveFolders":folder_views(db,c["id"]),
             "approvedScriptJobId":next((j["id"] for j in reversed(jobs) if j["approved"] and j["type"].endswith("_script")),None),
             "approvedFinalJobId":approved_final, "jobs":jobs,
@@ -1210,6 +1225,7 @@ def edit_chat(db, c, p):
                "time":p.get("time"), "activeSource":p.get("activeSource") or ("result" if p.get("jobId") else "source"),
                "assetId":source_id, "referenceId":ref_id, "jobId":output_id, "previousJobIds":[output_id] if output_id else []}
         sync_chat_plans(db,c["id"])
+        ctx.update(card_design(db,c["id"]))
         ctx["applyShootingPlan"] = True
         ctx["shootingPlan"] = get_shoot_plan(db,c["id"])
         payload = {"jobId":jid, "type":"reel_edit_chat", "cardId":c["id"],
@@ -1316,7 +1332,8 @@ def run(p):
                 db.execute("BEGIN IMMEDIATE")
                 path = ROOT / "cards" / ".prototype-exclusions.json"
                 codes = [row[0] for row in db.execute("""
-                    SELECT code FROM reel_prototypes WHERE code NOT LIKE 'drive:%'
+                    SELECT p.code FROM reel_prototypes p LEFT JOIN reel_prototype_metrics m ON m.ref=p.id
+                    WHERE p.code NOT LIKE 'drive:%' AND (p.source='manual' OR p.pinned=1 OR json_extract(m.payload,'$.comparison.version')=1)
                     UNION SELECT code FROM reel_prototype_hidden WHERE code NOT LIKE 'drive:%'
                     ORDER BY code""")]
                 payload = encoded(codes).encode()
@@ -1405,6 +1422,13 @@ def run(p):
         if op == "update":
             c = card_row(db, p["cardId"])  # Read untouched fields under the write lock, including appended chat answers.
             fields = p["fields"]
+            if "design" in fields or "designGuide" in fields:
+                current = card_design(db,c["id"])
+                for role,values in fields.get("design",{}).items():
+                    current["design"][role].update(values)
+                guide = fields.get("designGuide",current["designGuide"])
+                db.execute("INSERT OR REPLACE INTO card_design(card,styles,guide) VALUES(?,?,?)",
+                           (c["id"],encoded(current["design"]),encoded(guide) if guide else None))
             if "tags" in fields:
                 from studio_prototypes import clean_tags, ensure_tag_catalog, catalog_tags
                 tags = clean_tags(fields["tags"])

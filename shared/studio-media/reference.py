@@ -243,7 +243,7 @@ def inside(url, metadata_only=False, public_card=False):
 
 def observed_stats(item, url, observed_at):
     result = []
-    for metric, field in {"views": "view_count", "likes": "like_count", "shares": "repost_count",
+    for metric, field in {"views": "view_count", "likes": "like_count", "shares": "share_count",
                           "comments": "comment_count"}.items():
         value = item.get(field)
         if type(value) is int and 0 <= value <= 2**53 - 1:
@@ -303,7 +303,7 @@ def fetch(url, output, *, metadata_only=False, public_card=False):
             info = json.loads(metadata.read_text(encoding="utf-8"))
             return {key: info.get(key) for key in ("id", "webpage_url", "title", "description",
                     "uploader", "channel", "uploader_id", "view_count", "like_count", "comment_count",
-                    "repost_count", "save_count", "upload_date", "timestamp", "thumbnail")}
+                    "share_count", "save_count", "upload_date", "timestamp", "thumbnail")}
         file = results / "original"
         if file.is_symlink() or not file.is_file() or not 0 < file.stat().st_size <= MAX_FILE:
             raise ValueError("Public source unavailable; upload the original file")

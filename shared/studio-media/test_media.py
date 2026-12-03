@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -58,6 +59,49 @@ class StudioMediaTest(unittest.TestCase):
         self.assertEqual(qa["transfer"], "bt709")
         self.assertEqual(len(qa["frames"]), 3)
         self.assertIsNotNone(qa["signals"]["meanDb"])
+
+    def test_rendered_caption_roles_fonts_and_entrances(self):
+        """Measure the encoded frames. A changed manifest alone cannot satisfy these assertions."""
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=c=black:s=360x640:r=30:d=3", "-threads", "1", self.src], check=True)
+        self.manifest()
+        installed = os.environ.get("STUDIO_VERIFY_INSTALLED_DESIGN_FONTS") == "1"
+        title = {"font": "mv-weekend" if installed else "glanz", "animation": "fade"}
+        heading = {"font": "aa-logotyper" if installed else "noto-serif", "animation": "slide"}
+        body = {"font": "glanz", "animation": "pop"}
+        edit = {"clips": [{"assetId":"shot", "start":0, "end":3}], "width":360, "height":640,
+                "hook":{"text":"Привет", "start":0, "end":1},
+                "captions":[{"role":"heading", "text":"Привет", "start":1, "end":2},
+                            {"role":"body", "text":"Բարեւ", "start":2, "end":3}],
+                "design":{"title":title, "heading":heading, "body":body}}
+        def run_edit(out):
+            media.dump(self.job / "edit.json", edit)
+            with tempfile.TemporaryDirectory(dir=out) as scratch:
+                media.render(self.job, out, Path(scratch))
+            return out / "master.mp4"
+
+        def pixels(master, seconds):
+            raw = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(seconds), "-i", str(master),
+                                          "-frames:v", "1", "-threads", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+            self.assertEqual(len(raw), 360*640)
+            return [(i % 360, i // 360) for i, pixel in enumerate(raw) if pixel > 100]
+
+        master = run_edit(self.out)
+        self.assertFalse(pixels(master, 0), "fade starts with no visible white letters")
+        title_pixels = pixels(master, .6)
+        self.assertTrue(title_pixels)
+        start, end = pixels(master, 1.09), pixels(master, 1.6)
+        self.assertGreater(min(y for x,y in start)-min(y for x,y in end), 10, "heading slides up")
+        start, end = pixels(master, 2.09), pixels(master, 2.6)
+        self.assertGreater(len(end), len(start) * 1.2, "body grows on appearance")
+        self.assertTrue(all(15 < x < 335 and y < 535 for x,y in title_pixels + end), "safe area")
+        alternate = self.job / "alternate"
+        alternate.mkdir()
+        title.update(font="noto-serif", animation="none")
+        changed = run_edit(alternate)
+        other = pixels(changed, .6)
+        self.assertTrue(pixels(changed, 0), "static title appears immediately")
+        self.assertGreater(len(set(title_pixels) ^ set(other)), 50, "selected font changes encoded glyphs")
 
     def test_delivery_requires_exact_approvals_and_remote_download(self):
         master = self.out / "master.mp4"

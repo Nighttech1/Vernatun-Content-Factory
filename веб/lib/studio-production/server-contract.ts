@@ -1,3 +1,4 @@
+import type {CardDesign, DesignGuide} from "./card-design";
 export type ProductionRole = "reference" | "footage" | "voice" | "music" | "background";
 export type ProductionLink = { url: string; comment: string };
 export type ProductionMetadata = {
@@ -22,6 +23,7 @@ export type ProductionJob = {
   playbackUrl?: string; downloadUrl?: string; driveVideo?: DriveVideo; coverUrl?: string;
 };
 export type ProductionCard = {
+  design?: CardDesign; designGuide?: DesignGuide | null;
   driveFolders?: {id: string; status: string; message?: string; count?: number}[];
   tags?: string[];
   prototype?: {id: string; title: string; url: string} | null;

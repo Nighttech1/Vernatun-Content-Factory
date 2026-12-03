@@ -79,19 +79,28 @@ async function expectCount(page, stage, value) {
   }, { stage, value });
 }
 
-export async function checkPeriodNavigation(page, { firstMonth, secondMonth, contentId }) {
+export async function checkPeriodNavigation(page, { firstMonth, secondMonth }) {
   const current = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 7);
   await selectMonth(page, firstMonth);
   await expectCount(page, 'registration', 2);
   await expectCount(page, 'desire', 3);
   await expectCount(page, 'attendance', 1);
   await expectCount(page, 'awareness', 13);
-  const header = await page.request.get(new URL('/api/growth-workspace', page.url()).href);
-  const card = (await header.json()).cards.find(row => row.id === contentId);
   await page.getByTestId('growth-stage-registration').click();
-  const impact = page.getByRole('region', { name: 'Вклад контента' }).getByRole('listitem').filter({ hasText: card.title });
-  assert.equal(await impact.locator('strong').innerText(), '2');
-  await page.getByTestId('growth-stage-awareness').click();
+  await page.getByTestId('growth-dynamics').locator('summary').click();
+  const chart = page.getByTestId('growth-dynamics');
+  const table = chart.getByRole('table');
+  assert.equal(await table.locator('thead th').count(), 2);
+  assert.equal(await table.locator('tbody tr').count(), 30);
+  assert.deepEqual(await table.locator('tbody tr').last().locator('td').allTextContents(), ['2']);
+  for (const months of [3,6,12]) {
+    await chart.getByTestId('growth-range-' + months).click();
+    await page.waitForFunction(n => document.querySelector('[data-testid="growth-dynamics"]')?.dataset.range === String(n), months);
+    assert.equal(await table.locator('tbody tr').count(), months);
+    assert.deepEqual(await table.locator('tbody tr').last().locator('td').allTextContents(), ['2']);
+  }
+  await chart.getByTestId('growth-range-1').click();
+  await chart.locator('summary').click();
   await page.getByTestId('growth-period-next').click();
   await expectCount(page, 'return', 1);
   const snapshot = await page.request.get(new URL('/api/growth-workspace/analytics?month=' + secondMonth, page.url()).href);
@@ -99,43 +108,15 @@ export async function checkPeriodNavigation(page, { firstMonth, secondMonth, con
   assert.equal((await snapshot.json()).counts.return, 1);
   await page.getByTestId('growth-period-prev').click();
   await expectCount(page, 'registration', 2);
-  const chart = page.getByTestId('growth-dynamics');
-  const table = chart.getByRole('table');
-  await chart.getByText('Таблица значений', { exact: true }).click();
-  assert.equal(await table.locator('tbody tr').count(), 12);
-  assert.deepEqual(await table.locator('tbody tr').last().locator('td').allTextContents(), ['13','3','2','1','—','—']);
-  await page.getByTestId('growth-period-weeks').click();
-  await page.waitForFunction(() => document.querySelector('[data-testid="growth-dynamics"]')?.dataset.period === 'week');
-  assert.equal(await chart.count(), 1);
-  const week = table.getByRole('row').filter({ hasText: 'Неделя с 24.11' });
-  assert.deepEqual(await week.locator('td').allTextContents(), ['1','3','2','1','—','—']);
-  await chart.getByText('Таблица значений', { exact: true }).click();
-  await page.getByTestId('growth-period-months').click();
-  await page.waitForFunction(() => document.querySelector('[data-testid="growth-dynamics"]')?.dataset.period === 'month');
   await selectMonth(page, current);
 }
 
-export async function checkArchive(page, corrected) {
+export async function checkChartRange(page, month) {
+  await selectMonth(page, month);
   const chart = page.getByTestId('growth-dynamics');
-  await page.getByTestId('growth-period-weeks').click();
-  await selectMonth(page, corrected.weekKey.slice(0, 7));
-  const archiveButton = page.getByTestId('growth-archive');
-  if (await archiveButton.getAttribute('aria-pressed') !== 'true') await archiveButton.click();
-  const table = chart.locator('table');
-  await chart.getByText('Таблица значений', { exact: true }).click();
-  const date = corrected.weekKey.slice(8,10) + '.' + corrected.weekKey.slice(5,7);
-  const row = table.getByRole('row').filter({ hasText: 'Неделя с ' + date });
-  assert.deepEqual(await row.locator('td').allTextContents(), stages.map(stage =>
-    corrected.counts[stage] === null ? '—' : String(corrected.counts[stage])));
-  const lastStage = await chart.locator('thead th').last().textContent();
-  assert.notEqual(lastStage, 'Пришли на 3+ встречи');
-  await chart.getByText('Таблица значений', { exact: true }).click();
-  const keyIndex = await table.locator('tbody tr').evaluateAll((rows, key) =>
-    rows.findIndex(row => row.querySelector('th')?.textContent.includes(key)), date);
-  const dot = chart.locator('.recharts-line-dots').first().locator('circle').nth(keyIndex);
-  await dot.hover({ force: true });
-  await chart.getByText(corrected.source, { exact: true }).waitFor();
-  await chart.getByText('Исправленный снимок · версия ' + corrected.version, { exact: true }).waitFor();
+  await chart.getByTestId('growth-range-12').click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="growth-dynamics"]')?.dataset.range === '12');
+  assert.equal(await chart.getByRole('button', {name:'Архив недельных замеров'}).count(), 0);
   return chart;
 }
 

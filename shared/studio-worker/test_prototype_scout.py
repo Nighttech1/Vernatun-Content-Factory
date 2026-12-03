@@ -25,7 +25,10 @@ class ScoutTests(unittest.TestCase):
         self.row = {"url": self.url, "tags": ["Диаспора", "not allowed"], "views": 9999999}
         self.info = {"webpage_url": self.url, "timestamp": self.now - 86400, "uploader_id": "example",
                      "description": "Armenian diaspora", "view_count": 11000, "like_count": 600,
-                     "comment_count": 0, "save_count": -2, "repost_count": True}
+                     "comment_count": 0, "save_count": -2, "repost_count": 320}
+
+        self.info["peerReels"] = [{"author":"example","code":f"Other_{i}","views":3500,"likes":130,
+                                  "published":self.info["timestamp"]-100-i} for i in range(8)]
 
     def candidates(self, *ids):
         return [{**self.row, "url": f"https://www.instagram.com/reel/Valid_{i}/"} for i in ids]
@@ -127,8 +130,19 @@ class ScoutTests(unittest.TestCase):
         self.assertFalse(self.feed.exists())
         self.assertEqual(read_json(self.state)["checkedCodes"], ["Valid_1"])
         result = recommendation(self.row, {**self.info, "view_count": None, "like_count": 1000}, self.now)
-        self.assertNotIn("views", result[1])
-        self.assertEqual(result[1]["likes"], 1000)
+        self.assertIsNone(result)
+        base = self.info["peerReels"]
+        def rank(rows, **changes):
+            return recommendation(self.row, {**self.info, "peerReels":rows, **changes}, self.now)
+        self.assertIsNone(rank(base, like_count=250))
+        self.assertIsNone(rank(base, view_count=6999))
+        result = rank(base, view_count=7000, like_count=260)
+        self.assertEqual(result[1]["comparison"], {"version":1,"author":"example","sampleSize":8,"medianViews":3500,"medianLikes":130})
+        for invalid in ([base[0]]*10, base[:4], [{**r, "author":"another"} for r in base],
+                        [{**r, "published":self.now} for r in base], [{**r, "likes":None} for r in base],
+                        [{**r, "likes":0} for r in base], [{**r, "code":"Valid_1"} for r in base]):
+            self.assertIsNone(rank(invalid))
+
 
     def test_source_upgrade_resumes_same_partial_slot_without_double_pilot(self):
         state = self.run_at()
@@ -146,6 +160,21 @@ class ScoutTests(unittest.TestCase):
         for item in read_json(self.feed)[:2]:
             self.assertEqual(item["metricSource"], "picmany")
             self.assertEqual(item["metricSourceUrl"], "https://picmany.com/example")
+
+    def test_refresh_completed_legacy_thursday_from_verified_snapshot_before_discovery(self):
+        ts = utc(3) + 3800
+        state = self.run_at(utc(3), find=lambda *_: self.candidates(1, 2, 3))
+        old = [{k:v for k,v in r.items() if k != "comparison"} for r in read_json(self.feed)]
+        atomic_json(self.feed, old)
+        atomic_json(self.state, {**state, "sourceVersion":2, "checkedCodes":["Valid_1"]})
+        def cache(*_):
+            yield self.row, self.info, "https://picmany.com/example", ts-300
+        new = self.run_at(ts, cache=cache, logged_in=False, find=self.fail, fallback=self.fail)
+        self.assertEqual((new["status"], new["slotAt"], new["deliveredCount"]), ("partial", iso(utc(3)), 1))
+        row, = read_json(self.feed)
+        self.assertEqual(row["comparison"]["sampleSize"], len(row["baselineReels"]))
+        self.assertEqual(row["metricsObservedAt"], iso(ts-300))
+        self.assertEqual(new["nextRunAt"], iso(ts+120))
 
     def test_public_fallback_honors_quota_and_auth_and_uses_cached_observation_time(self):
         def fail(*_): raise Failure("quota")

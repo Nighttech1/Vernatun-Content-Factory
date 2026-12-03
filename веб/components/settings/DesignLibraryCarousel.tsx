@@ -28,11 +28,10 @@ import {
   appendDesignLibrarySlotFifo,
   dedupeDesignLibrarySlots,
   parseDesignPresetFile,
+  hydrateDesignLibraryFromApi,
   readActiveDesignId,
   readDesignLibrary,
   seedFactoryDesignPresets,
-  syncActiveDesignToServer,
-  writeActiveDesignId,
   writeDesignLibrary,
   type DesignLibrarySlot,
   type DesignPresetFile,
@@ -41,7 +40,9 @@ import { writeDesignPreviewOpen } from "@/lib/settings/design-preview-persist";
 
 export type DesignLibraryCarouselProps = {
   /** Called when active slot / library changes (preview MD, filename). */
-  onActiveChange: (slot: DesignLibrarySlot | null) => void;
+  selectedId: string | null;
+  disabled: boolean;
+  onSelect: (slot: DesignLibrarySlot) => void;
   /** Open floating MD code view (toolbar eye «код дизайн мд» only). */
   onRequestPreviewOpen: () => void;
 };
@@ -57,60 +58,33 @@ type DeconstructApiResponse = {
   source?: string;
 };
 
-/** Clear floating right SettingsQuickNav on xl+. */
-const DESIGN_NAV_CLEARANCE =
-  "xl:pr-[min(280px,calc(100vw-42rem))]";
-
 export function DesignLibraryCarousel({
-  onActiveChange,
+  selectedId, disabled, onSelect,
   onRequestPreviewOpen,
 }: DesignLibraryCarouselProps) {
   const [slots, setSlots] = useState<DesignLibrarySlot[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const activeId = selectedId;
   const [hydrated, setHydrated] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [api, setApi] = useState<CarouselApi>();
 
   const refreshFromStorage = useCallback(() => {
-    let library = readDesignLibrary();
-    const { slots: deduped, changed, activeId: keptActive } =
-      dedupeDesignLibrarySlots(library, readActiveDesignId());
-    if (changed) {
-      writeDesignLibrary(deduped);
-      if (keptActive) writeActiveDesignId(keptActive);
-      library = deduped;
-    }
-    const id = keptActive ?? readActiveDesignId();
-    setSlots(library);
-    const resolvedId =
-      id && library.some((s) => s.id === id) ? id : library[0]?.id ?? null;
-    setActiveId(resolvedId);
-    const slot =
-      (resolvedId ? library.find((s) => s.id === resolvedId) : null) ??
-      library[0] ??
-      null;
-    onActiveChange(slot);
-    return { library, slot };
-  }, [onActiveChange]);
+    const library = readDesignLibrary();
+    const {slots: deduped, changed} = dedupeDesignLibrarySlots(library, readActiveDesignId());
+    if (changed) writeDesignLibrary(deduped);
+    setSlots(deduped);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        let library = readDesignLibrary();
-        if (library.length === 0) {
-          library = seedFactoryDesignPresets();
-        }
+        await hydrateDesignLibraryFromApi();
         if (cancelled) return;
-        const { slot } = refreshFromStorage();
-        if (slot?.markdown) {
-          void syncActiveDesignToServer({
-            markdown: slot.markdown,
-            name: slot.name,
-            presetFile: slot.presetFile ?? null,
-          });
-        }
+        if (readDesignLibrary().length === 0) seedFactoryDesignPresets(false);
+        if (cancelled) return;
+        refreshFromStorage();
       } catch {
         if (!cancelled) refreshFromStorage();
       } finally {
@@ -129,19 +103,9 @@ export function DesignLibraryCarousel({
   }, [api, activeId, slots]);
 
   /** S51: card click selects only — never opens edit/context popup. */
-  const selectSlot = useCallback(
-    (slot: DesignLibrarySlot) => {
-      writeActiveDesignId(slot.id);
-      setActiveId(slot.id);
-      onActiveChange(slot);
-      void syncActiveDesignToServer({
-        markdown: slot.markdown,
-        name: slot.name,
-        presetFile: slot.presetFile ?? null,
-      });
-    },
-    [onActiveChange],
-  );
+  const selectSlot = useCallback((slot: DesignLibrarySlot) => {
+    if (!disabled) onSelect(slot);
+  }, [disabled, onSelect]);
 
   const openCodeMd = useCallback(() => {
     writeDesignPreviewOpen(true);
@@ -177,7 +141,7 @@ export function DesignLibraryCarousel({
           presetId: presetFile?.preset,
           colors: presetFile?.colors,
           cssVarOverrides: presetFile?.cssVarOverrides,
-        });
+        }, false);
         refreshFromStorage();
         selectSlot(slot);
         if (data.source === "mock") {
@@ -226,7 +190,7 @@ export function DesignLibraryCarousel({
           type="file"
           accept="image/jpeg,image/png,image/webp,image/gif"
           className="sr-only"
-          disabled={busy}
+          disabled={busy || disabled}
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) void onDeconstructImage(file);
@@ -254,7 +218,7 @@ export function DesignLibraryCarousel({
           type="file"
           accept="image/jpeg,image/png,image/webp,image/gif"
           className="sr-only"
-          disabled={busy}
+          disabled={busy || disabled}
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) void onDeconstructImage(file);
@@ -284,7 +248,7 @@ export function DesignLibraryCarousel({
   if (!hydrated) {
     return (
       <div
-        className={cn("flex flex-col gap-3", DESIGN_NAV_CLEARANCE)}
+        className="flex min-w-0 flex-col gap-3"
         data-testid="design-library-root"
       >
         <div
@@ -295,7 +259,7 @@ export function DesignLibraryCarousel({
             id="settings-design-heading"
             className="shrink-0 text-lg font-semibold tracking-tight text-[var(--text-primary)]"
           >
-            Дизайн
+            Библиотека стилей
           </h2>
           {toolbar}
         </div>
@@ -311,7 +275,7 @@ export function DesignLibraryCarousel({
 
   return (
     <div
-      className={cn("flex flex-col gap-3", DESIGN_NAV_CLEARANCE)}
+      className="flex min-w-0 flex-col gap-3"
       data-testid="design-library-root"
     >
       {/* S52: actions LEFT of «Дизайн» — clear of right Settings nav */}
@@ -323,7 +287,7 @@ export function DesignLibraryCarousel({
           id="settings-design-heading"
           className="shrink-0 text-lg font-semibold tracking-tight text-[var(--text-primary)]"
         >
-          Дизайн
+          Библиотека стилей
         </h2>
         {toolbar}
       </div>
@@ -353,7 +317,9 @@ export function DesignLibraryCarousel({
                   >
                     <div
                       role="button"
-                      tabIndex={0}
+                      tabIndex={disabled ? -1 : 0}
+                      aria-disabled={disabled}
+                      aria-pressed={isActive}
                       onClick={() => selectSlot(slot)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {

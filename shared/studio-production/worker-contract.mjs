@@ -54,7 +54,7 @@ const valueTypes = {
   sha256: "64 строчных hex-символа, SHA-256 байтов файла",
   checklist: "10 разных {criterion,observation} с таймкодами и наблюдениями. При BLOCKED укажи лишь реально проверенные пункты",
   findings: "массив {timecode,role,requirement}; пустой массив, если замечаний нет",
-  edit: "объект edit.json, clips:[{assetId,start,end,zoom?}], hook?:{text,start,end}, voice?:{assetId,start}, music?:{assetId,start,gain}, width,height,fps. Только идентификаторы разрешённых исходников; время в секундах",
+  edit: "объект edit.json, clips:[{assetId,start,end,zoom?}], hook?:{text,start,end} для первого титула, captions?:[{role:title|heading|body,text,start,end}] для остальных надписей, voice?:{assetId,start}, music?:{assetId,start,gain}, width,height,fps. Только идентификаторы разрешённых исходников; время в секундах",
   json: "JSON-файл в output/, например qa.json или transcript.json",
   png: "реальный PNG в output/",
   images: "несколько PNG в output/, отдельная запись artifacts с тем же key для каждого слайда по порядку",

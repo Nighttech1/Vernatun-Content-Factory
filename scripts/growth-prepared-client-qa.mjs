@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
-import {checkDashboardOrder, checkPlanColumns, checkArchive, checkHistoricalRows, checkMissingMetrics, checkMetricSettings, checkSampleMetrics} from './growth-monthly-browser-qa.mjs';
+import {checkDashboardOrder, checkPlanColumns, checkChartRange, checkHistoricalRows, checkMissingMetrics, checkMetricSettings, checkSampleMetrics} from './growth-monthly-browser-qa.mjs';
 import {startWorkspaceFixture} from './growth-workspace-qa-fixture.mjs';
 const require=createRequire(new URL('../веб/package.json',import.meta.url));
 const {chromium}=require('playwright');
@@ -62,9 +62,9 @@ try{
   const layout=await page.getByTestId('growth-kanban').evaluate(n=>({height:n.getBoundingClientRect().height,columns:[...n.querySelectorAll('section')].map(s=>s.getBoundingClientRect().height),viewport:innerHeight}));
   assert(layout.height<=layout.viewport&&Math.max(...layout.columns)-Math.min(...layout.columns)<=2,'Bounded board/graph layout regressed');await noOverflow();await page.screenshot({path:`${out}/prepared-client-hero-${width}.png`});
   const correction=await checkHistoricalRows(view);
-  const weekly=await checkArchive(dashboard, correction);
-  await weekly.screenshot({path:`${out}/prepared-client-weekly-${width}.png`});
-  await dashboard.getByTestId('growth-period-months').click();
+  const yearly=await checkChartRange(dashboard, correction.weekKey.slice(0,7));
+  await yearly.screenshot({path:`${out}/prepared-client-year-${width}.png`});
+  await dashboard.getByTestId('growth-range-1').click();
   const selected=view.cards.find(card=>ids.has(card.id)),id=selected.id,details=view.preparedDetails[id];
   action='inline task/provenance instead of Git brief';await page.getByTestId('growth-open-'+id).click();const dialog=page.getByTestId('growth-card-dialog');await dialog.waitFor();
   const briefText=await page.getByTestId('growth-card-brief').innerText();for(const field of ['goal','audience','barrier','keyMessage','cta','deliverable'])assert(briefText.includes(details.brief[field]),'Brief missing '+field);for(const value of details.brief.requirements)assert(briefText.includes(value),'Brief requirements omitted');

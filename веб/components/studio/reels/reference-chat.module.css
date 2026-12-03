@@ -24,7 +24,9 @@
 .montage .history {grid-auto-rows:max-content;overflow-y:auto;overflow-x:hidden;}
 .montage .history li {align-content:start;}
 .montage textarea {max-height:min(24dvh,160px);}
-.montage form {position:relative;background:var(--bg-card,#171814);padding:6px 2px 2px;}
+.montage form {position:relative;grid-template-columns:minmax(0,1fr);padding:5px 4px 4px;}
+.chat.montage form textarea {box-sizing:border-box;min-width:0;max-width:100%;border-radius:10px;}
+.chat.montage form textarea:focus-visible {outline:2px solid var(--desk-gold);outline-offset:-2px;}
 .montage .actions {flex-wrap:wrap;gap:4px;}
 .montage .actions button {padding-inline:8px;}
 .chat.montage .history :is(.user,.reply,.reply p),.chat.montage form textarea {color:#fff;}

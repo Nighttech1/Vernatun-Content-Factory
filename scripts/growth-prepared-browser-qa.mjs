@@ -1,6 +1,6 @@
 /** Real bundle browser checks. Synthetic approved content lives only in temporary server state. */
 import fs from 'node:fs';import path from 'node:path';import {randomUUID} from 'node:crypto';import {createRequire} from 'node:module';
-import {checkDashboardOrder, checkPlanColumns, seedMeasuredPeriods, checkPeriodNavigation, checkArchive, checkHistoricalRows, checkLiveRefresh} from './growth-monthly-browser-qa.mjs';
+import {checkDashboardOrder, checkPlanColumns, seedMeasuredPeriods, checkPeriodNavigation, checkChartRange, checkHistoricalRows, checkLiveRefresh} from './growth-monthly-browser-qa.mjs';
 import {startWorkspaceFixture} from './growth-workspace-qa-fixture.mjs';
 const require=createRequire(new URL('../веб/package.json',import.meta.url)),{chromium}=require('playwright');
 const widths=[1440,412,390,360],stages=['awareness','desire','registration','attendance','return','membership'],columns=['task','shooting','development','approval','release'];
@@ -41,9 +41,9 @@ try{
   await stage(page,'awareness');
   action='legacy weekly corrections';
   const correction=await checkHistoricalRows(view);
-  const chart=await checkArchive(dashboard,correction);
-  await chart.screenshot({path:`${output}/prepared-weekly-${width}.png`});
-  await dashboard.getByTestId('growth-period-months').click();
+  const chart=await checkChartRange(dashboard,correction.weekKey.slice(0,7));
+  await chart.screenshot({path:`${output}/prepared-year-${width}.png`});
+  await dashboard.getByTestId('growth-range-1').click();
   const colors=await page.locator('section[data-testid^="growth-column-"]:not([data-testid="growth-column-result"])>h3').evaluateAll(ns=>ns.map(n=>getComputedStyle(n).color));
   assert(colors.length===5&&colors.every(color=>{const [r,g,b]=color.match(/[\d.]+/g).map(Number);return b>r&&b>g}),'Five workflow column headings not blue');
   const geometry=await page.getByTestId('growth-kanban').evaluate(n=>({height:n.getBoundingClientRect().height,heights:[...n.querySelectorAll('section')].map(c=>c.getBoundingClientRect().height),viewport:innerHeight}));assert(geometry.height<=geometry.viewport&&Math.max(...geometry.heights)-Math.min(...geometry.heights)<=1,'Unbounded or unequal columns');

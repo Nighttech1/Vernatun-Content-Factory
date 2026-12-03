@@ -28,6 +28,14 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       assert((await page.goto(origin + route)).ok(), route);
       await page.getByTestId(testId).first().waitFor();
     }
+    async function selectTheme(label) {
+      const controls = await page.locator('select:not([aria-hidden=true]):visible').evaluateAll(nodes => nodes.map(node => {
+        const css = getComputedStyle(node);
+        return [css.colorScheme,parseFloat(css.borderRadius),css.backgroundColor];
+      }));
+      for (const [scheme,radius,surface] of controls)
+        assert(scheme === "dark" && radius > 0 && surface !== "rgba(0, 0, 0, 0)",label + ": оформление списка");
+    }
     async function withinScreen(locator, label) {
       const box = await locator.boundingBox();
       const width = page.viewportSize().width;
@@ -62,6 +70,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       ["/studio/inspect/mobile-qa", "hitl-toolbar"],
     ]) {
       await visit(route, anchor);
+      await selectTheme(route);
       if (route.endsWith("/mesh")) assert.equal(new URL(page.url()).pathname,route === "/admin/mesh" ? "/studio" : "/studio/custom-reels");
       assert.equal(await page.locator('a[href$="/mesh"]').count(),0,route + ": вход в команду");
       assert.equal(await page.getByTestId("module-top-analytics").count(),0);
@@ -146,6 +155,39 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       }
       await withinScreen(page.getByTestId("growth-center-funnel"),key + " воронка");
     }
+
+    await selectTheme("Ситцентр");
+    const dynamics = page.getByTestId("growth-dynamics");
+    const reviews = page.getByTestId("growth-reviews");
+    await reviews.waitFor();
+    for (const title of ["Источники данных","Редакционный план","Публикации всех форматов за месяц","Вклад контента","Из каких форматов приходят впервые"]) {
+      assert.equal(await page.getByRole("heading",{name:title,exact:true}).count(),0,title);
+    }
+    assert.equal(await page.locator("summary").filter({hasText:"Редакционный план"}).count(),0);
+    await page.getByTestId("growth-stage-registration").tap();
+    await page.waitForFunction(() => document.querySelector('[data-testid="growth-dynamics"]')?.dataset.stageId === "registration");
+    for (const range of [3,6,12,1]) {
+      const button = dynamics.getByTestId("growth-range-" + range);
+      await button.tap();
+      assert.equal(await button.getAttribute("aria-pressed"),"true");
+      assert.equal(await dynamics.getAttribute("data-range"),String(range));
+    }
+    assert.equal(await dynamics.getByRole("combobox").count(),0);
+    await page.getByTestId("growth-stage-awareness").tap();
+    await dynamics.locator("summary").filter({hasText:"Таблица значений"}).tap();
+    for (const range of [3,6,12]) {
+      await dynamics.getByTestId("growth-range-" + range).tap();
+      const table = dynamics.getByRole("table");
+      await table.waitFor();
+      assert.equal(await table.locator("tbody tr").count(),range);
+      assert.equal(await table.locator("thead th").count(),2,"Только выбранный этап в обобщённой воронке");
+    }
+    for (const platform of ["Instagram","Telegram"]) {
+      const link = reviews.getByRole("link",{name:platform,exact:true});
+      await link.waitFor();
+      assert.match(await link.getAttribute("href"),platform === "Instagram" ? /^https:\/\/(www\.)?instagram\.com\// : /^https:\/\/t\.me\//);
+    }
+    await reviews.getByText("Сбор ещё не подключён",{exact:false}).waitFor();
 
     const published = Array.from({length:12},(_,j) => j + 1).map(i => ({
       id:"own-qa-" + i, source:"ours", sourceMode:"live", mediaType:"VIDEO", username:"mosarmclub",
@@ -250,6 +292,13 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     for (const width of [320,360,390,768,1440]) {
       await page.setViewportSize({width,height:800});
       const chatBox = await withinScreen(chat, "Чат");
+      const messageField = chat.getByRole("textbox",{name:"Сообщение"});
+      await messageField.focus();
+      const margins = await messageField.evaluate(el => {
+        const box = el.getBoundingClientRect(), pane = el.closest("form").getBoundingClientRect();
+        return [box.left-pane.left,pane.right-box.right];
+      });
+      assert(margins.every(gap => gap >= 2),"Рамка поля сообщения обрезана при ширине " + width);
       if (width < 768) {
         const deskBox = await withinScreen(desk,"Монтажная");
         const tabsBox = await withinScreen(modes,"Вкладки");
@@ -264,7 +313,34 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       }
     }
     await page.setViewportSize({width: 360, height: 800});
-    assert.deepEqual(await modes.getByRole("button").allTextContents(),["Чат","Сценарий","Исходники","Результат"]);
+    assert.deepEqual(await modes.getByRole("button").allTextContents(),["Чат","Сценарий","Исходники","Дизайн","Результат"]);
+    const composer = chat.getByRole("textbox",{name:"Сообщение"});
+    await composer.fill("Черновик указаний для титров");
+    await tab("Дизайн");
+    const design = desk.getByTestId("card-design-panel");
+    const font = design.getByTestId("design-font-heading");
+    const animation = design.getByTestId("design-animation-heading");
+    for (const role of ["title","heading","body"]) {
+      await design.getByTestId("design-font-" + role).waitFor();
+      await design.getByTestId("design-animation-" + role).waitFor();
+    }
+    const change = async (field, option) => {
+      const saved = page.waitForResponse(res => res.url().endsWith("/cards/" + cardId) && res.request().method() === "PATCH");
+      await field.selectOption(option);
+      assert((await saved).ok(),"Дизайн карточки сохранён");
+    };
+    assert.equal(await font.evaluate(el => getComputedStyle(el).colorScheme),"dark");
+    const nextFont = (await font.inputValue()) === "glanz" ? "mv-weekend" : "glanz";
+    const nextAnimation = (await animation.inputValue()) === "fade" ? "pop" : "fade";
+    await change(font,nextFont);
+    await change(animation,nextAnimation);
+    await tab("Чат");
+    assert.equal(await composer.inputValue(),"Черновик указаний для титров");
+    await page.reload();
+    await tab("Дизайн");
+    await design.waitFor();
+    assert.equal(await font.inputValue(),nextFont);
+    assert.equal(await animation.inputValue(),nextAnimation);
     await modes.getByRole("button",{name:"Сценарий"}).tap();
     const plan = desk.getByTestId("reel-storyboard");
     assert.equal(await plan.locator("textarea,input:not([type=checkbox]),[contenteditable=true]").count(),0);
@@ -336,6 +412,14 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     assert.equal(await chat.getByRole("textbox",{name:"Сообщение"}).inputValue(),spoken);
     await tab("Исходники");
     const source = desk.getByLabel("Видео в мониторе");
+    for (const width of [320,390,1440]) {
+      await page.setViewportSize({width,height:840});
+      const sourceBox = await withinScreen(source,"Выбор исходника");
+      const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+      assert(sourceBox.width <= 22*rem + 1,"Выбор исходника занимает слишком много места");
+      await selectTheme("Исходники");
+    }
+    await page.setViewportSize({width:360,height:800});
     const reference = source.locator('optgroup[label="Рилсы-прототипы"] option').first();
     await reference.waitFor({state: "attached"});
     await source.selectOption(await reference.getAttribute("value"));
@@ -385,7 +469,6 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     assert.equal(await chat.getByRole("button",{name:"В задание на монтаж"}).count(),0);
     const history = chat.locator("ol");
     assert(await history.evaluate(el => el.scrollHeight > el.clientHeight + 1), "Длинный ответ должен прокручиваться внутри чата");
-    const composer = chat.getByRole("textbox",{name:"Сообщение"});
     const before = await composer.boundingBox();
     await history.evaluate(el => {el.scrollTop=0;});
     const after = await composer.boundingBox();
@@ -443,7 +526,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await desk.getByText(/Файлы папки добавлены в очередь импорта/).waitFor();
     await acceptLivePlanning({page,origin,cardId,title});
     assert.deepEqual(errors, [], "Необработанная ошибка мобильной Студии");
-    return {liveCrossFormatPlanning:true, scopedGrowthFunnels:true, mobileStudioScreens: true, reelsSideBySide: true, montageSourceTimelineAndChat: true};
+    return {stageRangeAndReviews:true, reelDesignPersistence:true, liveCrossFormatPlanning:true, scopedGrowthFunnels:true, mobileStudioScreens: true, reelsSideBySide: true, montageSourceTimelineAndChat: true};
   } finally {
     await context.close();
   }

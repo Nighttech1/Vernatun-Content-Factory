@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { readScoutSnapshot } from "@/lib/studio/scout-snapshot-store";
 
 export type ScoutedPrototype = {
   url: string; caption?: string; coverUrl?: string; visualObservedAt?: string; title?: string; tags?: string[]; author?: string; views?: number; likes?: number; comments?: number;
+  comparison?: {version: number; author: string; sampleSize: number; medianViews: number; medianLikes: number};
   shares?: number; saves?: number; sends?: number; metricSource?: string; metricSourceUrl?: string; metricsObservedAt?: string; publishedAt?: string; discoveredAt: string;
 };
 const states = ["waiting", "running", "ready", "partial", "empty", "auth_required", "quota", "unavailable"] as const;
@@ -34,7 +34,7 @@ export async function getScoutedPrototypes(): Promise<ScoutedPrototype[]> {
   // published code/author pairs, also for editions selected before cover capture.
   const snapshot = publicMetrics as { cards?: unknown; visuals?: unknown; observedAt?: string; version?: number } | null;
   const observed = date(snapshot?.observedAt);
-  if (snapshot?.version === 1 && observed && Date.parse(observed) <= Date.now() && Array.isArray(snapshot.cards)) {
+  if ((snapshot?.version === 1 || snapshot?.version === 2) && observed && Date.parse(observed) <= Date.now() && Array.isArray(snapshot.cards)) {
     const mediaRows = [...snapshot.cards.slice(0, 200), ...(Array.isArray(snapshot.visuals) ? snapshot.visuals.slice(0, 12) : [])];
     const byCode = new Map(mediaRows.filter(card =>
       card && typeof card.code === "string" && typeof card.author === "string" &&
@@ -49,24 +49,7 @@ export async function getScoutedPrototypes(): Promise<ScoutedPrototype[]> {
       item.visualObservedAt = observed;
     }
   }
-  // Preserve links from the existing trusted Reels feed. Carousel/QA fixtures cannot enter the library.
-  const old = readScoutSnapshot("custom-reels");
-  const legacy: ScoutedPrototype[] = [];
-  if (old && date(old.updatedAt)) {
-    for (const post of old.competitors.slice(0, 200)) {
-      if (!post || post.source !== "competitor" || post.sourceMode !== "live" || post.mediaType !== "VIDEO"
-        || !post.permalink || !/^https:\/\/(?:www\.)?instagram\.com\/reels?\/[A-Za-z0-9_-]+\/?(?:\?.*)?$/.test(post.permalink)
-        || (typeof post.username === "string" && post.username.toLowerCase() === "mosarmclub")) continue;
-      // Older feed mappers use 0 for unavailable counters as well as actual zero.
-      const recorded = (value?: number) => value && Number.isSafeInteger(value) && value > 0 ? value : undefined;
-      legacy.push({url: post.permalink, title: post.title, coverUrl: post.thumbUrl, caption: post.description,
-        sends: post.reelMetrics?.sends ?? undefined, tags: post.topicTags, author: post.username,
-        views: recorded(post.metrics?.views), likes: recorded(post.metrics?.likes), comments: recorded(post.metrics?.comments),
-        shares: recorded(post.metrics?.shares), saves: recorded(post.metrics?.saves), metricsObservedAt: old.updatedAt,
-        metricSource: "legacy", discoveredAt: old.updatedAt});
-    }
-  }
-  return [...fresh, ...legacy].slice(0, 200);
+  return fresh;
 }
 
 export async function getPrototypeScoutStatus(): Promise<PrototypeScoutStatus> {

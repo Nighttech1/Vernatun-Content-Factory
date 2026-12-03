@@ -498,6 +498,7 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     checks.shortsCreationAndEditor = true;
     await board.goto(origin + "/studio/aesthetic-graphics");
     const graphic = await cardFromUi(board, origin, "Контрольная инфографика");
+    await board.getByRole("button",{name:"Исходники",exact:true}).click();
     await board.getByTestId("production-upload-background").setInputFiles(png);
     await board.getByTestId("production-send-background").click();
     await board.getByRole("img", { name: path.basename(png), exact: true }).waitFor();
@@ -507,6 +508,7 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     assert.deepEqual(graphicView.assets[0].metadata, { width: 720, height: 900 });
     await board.goto(origin + "/studio/heygen-reels");
     const avatar = await cardFromUi(board, origin, "Контрольный сценарий аватара");
+    await board.getByRole("button",{name:"Результат",exact:true}).click();
     const unavailable = board.getByTestId("production-job-heygen_reels_produce");
     await unavailable.waitFor();
     assert(await unavailable.isDisabled());

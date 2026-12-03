@@ -96,8 +96,9 @@
 .shots li input {width:18px;min-height:18px;height:18px;accent-color:var(--desk-gold);}
 .shots li span {font-size:.8rem;color:var(--desk-gold);}
 .shots li p {color:#fff;white-space:pre-line;}
-.right .picker {display:grid;min-width:0;gap:4px;font-size:.82rem;}
-.right .picker select {width:100%;max-width:100%;}
+.right .picker {display:grid;justify-self:start;min-width:0;width:min(100%,22rem);gap:4px;font-size:.82rem;}
+.right .picker select {width:100%;max-width:100%;min-height:2.375rem;font-size:.875rem;}
+@media (pointer:coarse) {.right .picker select {min-height:44px;font-size:1rem;}}
 .inserts {display:grid;gap:6px;min-width:0;}
 .inserts h3 {font-size:.9rem;margin:0;}
 .inserts>div {display:flex;gap:6px;overflow-x:auto;overscroll-behavior-x:contain;padding-bottom:3px;}

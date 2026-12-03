@@ -7,6 +7,7 @@ import { usesReelEditor } from "../modules";
 import { ReelEditDesk } from "../reels/ReelEditDesk";
 import { AssetUpload } from "./AssetUpload";
 import { DriveVideoCover } from "./DriveVideoCover";
+import { CardDesignPanel } from "./CardDesignPanel";
 import { CardBrief } from "./CardBrief";
 import { MasterInspection } from "./MasterInspection";
 import { fieldsOf, JobResult } from "./JobResult";
@@ -43,6 +44,7 @@ function JobState({job}: {job: Job}) {
 type Props = {id: string; format: Format; csrf: string; onExpired: () => void};
 export function ProductionCard({id, format, csrf, onExpired}: Props) {
   const [card, setCard] = useState<Card | null>(null);
+  const [cardTab, setCardTab] = useState("brief");
   const [notes, setNotes] = useState("");
   const [rename, setRename] = useState<string | null>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
@@ -221,7 +223,9 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
         onClick={() => act(job, "approveScript")}>{type === "reel_script" ? "Согласовать сценарий" : "Согласовать раскадровку"}</button>
     </div>;
   });
-  const targets = [["references","Задание"],...(!isArticle ? [["sources","Материалы"]] : []),["stages","Этапы"]];
+  const targets = [["brief","Задание"],["sources","Исходники"],["design","Дизайн"],["result","Результат"],["history","История"]];
+  const designPanel = <CardDesignPanel key={card.id} card={card} busy={busy} motion={!isGraphics && !isArticle}
+    onSave={patch => write("",patch,"PATCH")}/>;
   return <motion.article className={styles.card} initial={reduceMotion ? false : {y: 4}} animate={{y: 0}} transition={{duration: reduceMotion ? 0 : .18}}>
     {isReel && rename !== null ? <form className={styles.titleForm} onSubmit={async event => {
       event.preventDefault();
@@ -246,19 +250,26 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
     {actionError && <p className={styles.error} role="alert">{actionError}</p>}
     <span role="status" className={styles.notice}>{notice}</span>
     {!isReel && <div>
-    <nav className={styles.navigation} aria-label="Разделы карточки">{targets.map(([anchor,label]) => <a href={`#${anchor}`} key={anchor}>{label}</a>)}<a href="#history">История</a></nav>
+    <div className={styles.navigation} role="group" aria-label="Разделы карточки">{targets.map(([id,label]) =>
+      <button key={id} type="button" aria-pressed={cardTab === id} onClick={()=>setCardTab(id)}>{label}</button>)}</div>
+    <div hidden={cardTab !== "brief"}>
     <Section id="references" name="Творческое задание">
       <CardBrief brief={card.brief} links={card.links} busy={busy} onSave={patch => write("",patch,"PATCH")} />
+    </Section>
+    </div>
+    <div hidden={cardTab !== "sources"}>
+    <Section id="sources" name="Исходники">
       {uploads("reference")}
       {showImports("reference")}
-    </Section>
-    {!isArticle && <Section id="sources" name="Материалы">
       <p>После паузы или перезагрузки выберите тот же файл, чтобы продолжить с сохранённого места.</p>
       {showImports("footage")}
       {partialUploads.length > 0 && <details><summary>Незавершённые загрузки</summary><ul>{partialUploads.map(u => <li key={u.id}>{u.name} · {Math.floor(100*u.offset/u.size)}%</li>)}</ul></details>}
-      {isGraphics ? <><p>{format.id === "carousel-engine" ? "Загрузите семь принятых PNG-фонов по порядку слайдов. Перед следующим файлом дождитесь сохранения предыдущего." : "Загрузите подготовленный PNG с утверждённым текстом для фирменной сборки."}</p>{uploads("background")}</> :
+      {isArticle ? null : isGraphics ? <><p>{format.id === "carousel-engine" ? "Загрузите семь принятых PNG-фонов по порядку слайдов. Перед следующим файлом дождитесь сохранения предыдущего." : "Загрузите подготовленный PNG с утверждённым текстом для фирменной сборки."}</p>{uploads("background")}</> :
         <div className={styles.sourceGrid}>{uploads("footage")}{uploads("voice")}{uploads("music")}</div>}
-    </Section>}
+    </Section>
+    </div>
+    {cardTab === "design" && designPanel}
+    <div hidden={cardTab !== "result"}>
     <Section id="stages" name="Этапы производства">
       <label>Пожелания и замечания владельца<textarea rows={3} value={notes} maxLength={12000} onChange={e => setNotes(e.target.value)} placeholder="Что изменить? Для правки укажите таймкод и желаемый результат."/></label>
       {format.fullMode && <div className={styles.actions}><button className={styles.primary} data-testid="production-job-full" disabled={busy || hasFull || anyActive} onClick={() => start("full")}>Полное производство</button>
@@ -267,6 +278,8 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
       </div>}
       {format.stages.map(stage => stageView(stage))}
     </Section>
+    </div>
+    <div hidden={cardTab !== "history"}>
     <Section id="history" name="История версий и заданий">
       <ol className={styles.history} data-testid="production-version-history">{jobs.map(job => <li key={job.id}><details>
         <summary><span>{stages.get(job.type)?.label || (job.type === "full" ? "Полное производство" : job.type)}</span><time dateTime={job.createdAt}>{when(job.createdAt)}</time><span>{statusLabel[job.status] || job.status}</span></summary>
@@ -275,8 +288,9 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
       </details></li>)}</ol>
       {!jobs.length && <p>Заданий пока нет.</p>}
     </Section>
+    </div>
     </div>}
-    {isReel && <ReelEditDesk key={card.id} card={card} csrf={csrf} refresh={refresh} onExpired={onExpired}
+    {isReel && <ReelEditDesk designPanel={designPanel} key={card.id} card={card} csrf={csrf} refresh={refresh} onExpired={onExpired}
       scriptApprovals={scriptApprovals.some(Boolean) ? scriptApprovals : null} resultActions={resultActions}
       onBuild={async (instructions,baseJobId) => {
         const type = versionJobs.length ? "reel_revision" : "full";

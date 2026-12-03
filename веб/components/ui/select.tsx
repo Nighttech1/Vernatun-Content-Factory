@@ -81,7 +81,7 @@ const SelectContent = React.forwardRef<
     <SelectPrimitive.Content
       ref={ref}
       className={cn(
-        "relative z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-xl border border-[var(--border-glass)]",
+        "relative z-50 max-h-[min(18rem,var(--radix-select-content-available-height))] max-w-[min(30rem,94vw)] min-w-[8rem] overflow-hidden rounded-xl border border-[var(--border-glass)]",
         "bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-md",
         "data-[state=open]:animate-in data-[state=closed]:animate-out",
         "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
@@ -100,7 +100,7 @@ const SelectContent = React.forwardRef<
         className={cn(
           "p-1 font-[family-name:var(--font-ui)]",
           position === "popper" &&
-            "h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)]",
+            "w-full min-w-[min(var(--radix-select-trigger-width),90vw)]",
         )}
       >
         {children}
@@ -135,7 +135,7 @@ const SelectItem = React.forwardRef<
     className={cn(
       "relative flex w-full cursor-default select-none items-center rounded-lg py-1.5 pl-2 pr-8",
       "font-[family-name:var(--font-ui)] text-sm outline-none",
-      "focus:bg-[var(--bg-hover)] focus:text-[var(--text-primary)]",
+      "focus:bg-[var(--bg-hover)] focus:text-[var(--text-primary)] data-[state=checked]:text-[var(--accent-gold)]",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-40",
       className,
     )}

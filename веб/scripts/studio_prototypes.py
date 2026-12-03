@@ -170,6 +170,20 @@ def cover_url(raw):
     return None
 
 
+def verified_comparison(entry, author, counters):
+    proof = entry.get("comparison")
+    if not isinstance(proof, dict) or proof.get("version") != 1 or not author or proof.get("author") != author.lower().lstrip("@"):
+        return None
+    n = proof.get("sampleSize")
+    if type(n) is not int or not 5 <= n <= 12:
+        return None
+    for key, field in (("views", "medianViews"), ("likes", "medianLikes")):
+        typical = proof.get(field)
+        if type(typical) not in (int, float) or not 0 < typical <= 2**53-1 or counters.get(key, -1) < typical * 2:
+            return None
+    return {key: proof[key] for key in ("version","author","sampleSize","medianViews","medianLikes")}
+
+
 def ingest(db, suggestions, cutoff, now):
     count = db.execute("SELECT COUNT(*) FROM reel_prototypes").fetchone()[0]
     for entry in suggestions[:200]:
@@ -190,6 +204,10 @@ def ingest(db, suggestions, cutoff, now):
         if origin is None:
             continue
         counters = {key: value for key in COUNTERS if type(value := entry.get(key)) is int and 0 <= value <= 2**53-1}
+        observed = discovered(entry.get("metricsObservedAt"))
+        comparison = verified_comparison(entry, author, counters)
+        if not comparison or not observed or observed > now or origin["metricSource"] == "legacy":
+            continue
         existing = db.execute("SELECT id,source FROM reel_prototypes WHERE code=?", (code,)).fetchone()
         if existing:
             ref_id = existing["id"]
@@ -203,7 +221,6 @@ def ingest(db, suggestions, cutoff, now):
                        (ref_id, code, url, title.strip()[:240] or f"Reel {code}", json.dumps(catalog_tags(db, tags)), date, author,
                         counters.get("views")))
             count += 1
-        observed = discovered(entry.get("metricsObservedAt"))
         cover = cover_url(entry.get("coverUrl"))
         caption = entry.get("caption")
         caption = " ".join(caption.split())[:2200] if isinstance(caption, str) else None
@@ -219,21 +236,19 @@ def ingest(db, suggestions, cutoff, now):
                              COALESCE(excluded.caption,caption) IS NOT caption OR excluded.observed_at>observed_at)""",
                        (ref_id, cover, caption, visual_date))
         if observed and observed <= now and counters:
-            payload = {**counters, **origin, "publishedAt": discovered(entry.get("publishedAt"))}
+            payload = {**counters, **origin, "comparison": comparison, "publishedAt": discovered(entry.get("publishedAt"))}
             db.execute("""INSERT INTO reel_prototype_metrics(ref,payload,observed_at) VALUES(?,?,?)
                           ON CONFLICT(ref) DO UPDATE SET payload=excluded.payload, observed_at=excluded.observed_at
-                          WHERE excluded.observed_at > reel_prototype_metrics.observed_at""",
+                          WHERE excluded.observed_at > reel_prototype_metrics.observed_at OR
+                          (excluded.observed_at = reel_prototype_metrics.observed_at AND json_extract(reel_prototype_metrics.payload,'$.comparison') IS NULL)""",
                        (ref_id, json.dumps(payload), observed))
-        elif not observed and counters.get("views") is not None and existing and existing["source"] == "scout":
-            # Older snapshots carry views only and have no observation timestamp.
-            db.execute("UPDATE reel_prototypes SET views=? WHERE id=?", (counters["views"], ref_id))
 
 
 def metric_view(row):
     values = json.loads(row["metrics"]) if row["metrics"] else {"views": row["views"]}
     return {**{key: values.get(key) for key in COUNTERS}, "metricsObservedAt": row["observed_at"],
             "publishedAt": values.get("publishedAt"), "metricSource": values.get("metricSource"),
-            "metricSourceUrl": values.get("metricSourceUrl")}
+            "metricSourceUrl": values.get("metricSourceUrl"), "comparison": values.get("comparison")}
 
 
 def view(row, days):
@@ -272,7 +287,8 @@ def run(db, p, require, now=None, cancel_chat=None):
             ingest(db, p.get("suggestions", []), cutoff, iso(now))
             if action == "prototypeMaintain":
                 return {"ok": True}
-            rows = db.execute(READ_PROTOTYPES + " ORDER BY p.created_at DESC,p.id ASC")
+            rows = db.execute(READ_PROTOTYPES + """ WHERE p.source='manual' OR p.pinned=1 OR
+                json_extract(m.payload,'$.comparison.version')=1 ORDER BY p.created_at DESC,p.id ASC""")
             return {"items": [view(row, days) for row in rows], "retentionDays": days, "tags":all_tags(db)}
         if action == "prototypeRetention":
             return {"retentionDays": days}
