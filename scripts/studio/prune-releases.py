@@ -151,8 +151,11 @@ def main(stage):
             prune(WORKER / "releases" / version, stage / (version + ".tgz"), git=True)
 
 
-def reclaim_archived_web(current, rollback, archive_digest):
-    """Reclaim at most the verified web build superseded by our rollback release."""
+def reclaim_archived_web(current, rollback, archive_digest, backup_release=None):
+    """Remove only an unused release whose complete archived tree was verified."""
+    backup_release = backup_release or rollback
+    if not re.fullmatch(r"[0-9a-f]{40}", backup_release) or backup_release == current:
+        raise RuntimeError("invalid archive release")
     if any(not re.fullmatch(r"[0-9a-f]{40}", value) for value in (current, rollback)) or current == rollback:
         raise RuntimeError("expected distinct current and rollback release hashes")
     if not re.fullmatch(r"[0-9a-f]{64}", archive_digest):
@@ -162,11 +165,11 @@ def reclaim_archived_web(current, rollback, archive_digest):
         versions = (current, rollback, rollback)
         require_live_versions(*versions)
         if shutil.disk_usage(WEB).free < 7120000000:
-            records = sorted((WEB / "backups").glob("*-" + rollback + "/old-current"))
+            records = sorted((WEB / "backups").glob("*-" + backup_release + "/old-current"))
             if len(records) != 1:
                 raise RuntimeError("missing or ambiguous predecessor backup")
             record = records[0]
-            if record.resolve(strict=True) != record or not re.fullmatch(r"\d{8}T\d{6}Z-" + rollback, record.parent.name):
+            if record.resolve(strict=True) != record or not re.fullmatch(r"\d{8}T\d{6}Z-" + backup_release, record.parent.name):
                 raise RuntimeError("unexpected rollback backup location")
             root = Path(record.read_text().strip())
             if root.parent != WEB / "releases" or not re.fullmatch(r"[0-9a-f]{40}", root.name) or root.name in versions:
