@@ -162,6 +162,18 @@ def reclaim_archived_web(current, rollback, archive_digest, backup_release=None)
         raise RuntimeError("expected audited archive checksum")
     with open("/run/lock/vernatun-studio-install.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # A release can stop at the capacity preflight, before switching current.
+        # In that case derive the real rollback tree from the installed release's
+        # backup receipt and protect it with the same process and archive checks.
+        if (WEB / "current").resolve(strict=True) == WEB / "releases" / rollback:
+            installed = rollback
+            receipts = sorted((WEB / "backups").glob("????????T??????Z-" + installed + "/old-current"))
+            if len(receipts) != 1 or receipts[0].resolve(strict=True) != receipts[0]:
+                raise RuntimeError("missing or ambiguous installed release receipt")
+            previous = Path(receipts[0].read_text().strip())
+            if previous.parent != WEB / "releases" or not re.fullmatch("[a-f0-9]{40}", previous.name) or previous.name == installed:
+                raise RuntimeError("invalid installed rollback release")
+            current, rollback = installed, previous.name
         versions = (current, rollback, rollback)
         require_live_versions(*versions)
         if shutil.disk_usage(WEB).free < 7120000000:
