@@ -1,4 +1,5 @@
 {
-  "operation": "storage-audit",
-  "attempt": 3
+  "operation": "reclaim-archived-web",
+  "sha256": "9f94b4dd82ccb26f8126a25488fa5e321eb4c107e176d1261f5188e0914e48b5",
+  "attempt": 1
 }
