@@ -104,16 +104,19 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
     try {
       const r=await productionRequest<Runs>("/intelligence/runs",{signal});
       if(signal?.aborted || runSequence.current!==sequence)return;
-      setRuns(r);setRunError("");
       const receipt=[r.status.runId,r.status.lastAttemptAt,r.status.status,r.status.deliveredCount].join("/");
       if(terminalSignature.current && receipt!==terminalSignature.current && !r.pending && !["running","queued","retrying"].includes(textValue(r.status.status))) {
+        // Committing terminal state restarts the polling effect and aborts its signal.
+        // Finish importing the edition before switching out of the fast polling interval.
         await refresh(signal);
-        if(!signal?.aborted && showNew.current){
+        if(signal?.aborted || runSequence.current!==sequence)return;
+        if(showNew.current){
           showNew.current=false;
           requestAnimationFrame(()=>toolbar.current?.closest("section")?.scrollTo({top:0}));
         }
       }
       terminalSignature.current=receipt;
+      setRuns(r);setRunError("");
     } catch(e) {if(!signal?.aborted && runSequence.current===sequence)setRunError(errorText(e));}
   },[refresh]);
   useEffect(()=>{
@@ -129,7 +132,6 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
       ++runSequence.current;
       setRuns(old=>({status:old?.status||{},runs:old?.runs||[],pending:receipt}));
       setSort("recent");setExtra({});setQuery("");setTag("");
-      void poll();
     });
   }
   async function change(action: () => Promise<void>) {
