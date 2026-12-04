@@ -1,4 +1,4 @@
 {
-  "operation": "storage-audit",
-  "attempt": 2
+  "operation": "verify-growth-candidate",
+  "attempt": 1
 }

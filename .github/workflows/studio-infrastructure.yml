@@ -51,6 +51,12 @@ jobs:
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
           fi
           op="$(jq -r .operation .github/ops/studio-infrastructure.json)"
+          if [[ "$op" = verify-growth-candidate ]]; then
+            candidate="$(jq -er .source .github/ops/studio-release.json)"
+            [[ "$candidate" =~ ^[a-f0-9]{40}$ ]]
+            ssh "${ssh_args[@]}" "$host" "systemd-run --quiet --wait --pipe --collect --property=User=content-factory --property=Group=content-factory --property=UMask=0077 --property=NoNewPrivileges=true --property=PrivateTmp=true --property=RuntimeMaxSec=100 /usr/bin/python3 -I -B - '$candidate'" < scripts/studio/verify-growth-candidate.py
+            exit 0
+          fi
           if [[ "$op" = verify-studio-tools ]]; then
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/inventory.sh
             ssh "${ssh_args[@]}" "$host" 'systemctl is-active --quiet vernatun-content-worker.service &&
