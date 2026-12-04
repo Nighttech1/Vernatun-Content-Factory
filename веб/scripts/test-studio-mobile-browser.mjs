@@ -257,6 +257,22 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       await page.setViewportSize({width, height: 880});
       const left = await withinScreen(ours, "Наши");
       const right = await withinScreen(references, "Референсы");
+      const tab = label => ours.getByRole("button",{name:label,exact:true});
+      for (const label of ["Опубликовано","Черновики"]) {
+        assert.equal((await tab(label).textContent()).trim(),"");
+        await tab(label).locator("svg").waitFor();
+        const box = await tab(label).boundingBox();
+        assert(box.x >= left.x && box.x + box.width <= left.x + left.width + 1);
+      }
+      const publishedPosition = await ours.evaluate(el => {el.scrollTop = 120; return el.scrollTop;});
+      const outerPosition = await page.evaluate(() => window.scrollY);
+      const tabPosition = await tab("Черновики").boundingBox();
+      await tab("Черновики").tap();
+      await tab("Опубликовано").tap();
+      assert.equal(await ours.evaluate(el => el.scrollTop),publishedPosition);
+      assert.deepEqual(await tab("Черновики").boundingBox(),tabPosition);
+      assert.equal(await page.evaluate(() => window.scrollY),outerPosition);
+      await ours.evaluate(el => {el.scrollTop=0;});
       assert(left.x + left.width <= right.x + 1 && Math.abs(left.y - right.y) < 5, "Ленты не стоят рядом при " + width);
       for (const label of ["Добавить рилс","Создать тег"]) {
         const action = await references.getByRole("button",{name:label}).boundingBox();

@@ -19,6 +19,12 @@ export function ContentPlan({ content, initialStage, productionModules }: { cont
   const [stage, setStage] = useState<StageFilter>(initialStage);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [pendingMarks, setPendingMarks] = useState<Record<string, {at: string | null}>>({});
+  const completions = {...view?.releaseCompletions};
+  for (const [id, mark] of Object.entries(pendingMarks)) {
+    if (mark.at) completions[id] = mark.at;
+    else delete completions[id];
+  }
   const activeIds = new Set(view?.activeCardIds);
   const cards = view ? getStageCards(view, stage === "all" ? undefined : stage).filter(
     card => activeIds.has(card.id),
@@ -41,9 +47,17 @@ export function ContentPlan({ content, initialStage, productionModules }: { cont
     return Boolean(saved);
   }
   async function markRelease(releaseId: string, completed: boolean) {
-    setNotice("");
-    if (await workspace.run({type:"set_release_completed", releaseId, completed})) {
-      setNotice(completed ? "Выполнение отмечено." : "Отметка снята.");
+    const mark = {at: completed ? new Date().toISOString() : null};
+    setPendingMarks(previous => ({...previous, [releaseId]: mark}));
+    try {
+      await workspace.run({type:"set_release_completed", releaseId, completed});
+    } finally {
+      setPendingMarks(previous => {
+        if (previous[releaseId] !== mark) return previous;
+        const next = {...previous};
+        delete next[releaseId];
+        return next;
+      });
     }
   }
   const selectedCard = view?.cards.find(card => card.id === selectedCardId);
@@ -61,7 +75,7 @@ export function ContentPlan({ content, initialStage, productionModules }: { cont
     {loading && !view && <p role="status" className={styles.loading}>Загружаем контент-план…</p>}
     {view?.studioDraftsIncomplete && <p role="status" className={styles.notice}>Не удалось обновить все черновики студии. Показываем последние сохранённые карточки.</p>}
     {view && <EditorialPlan productionModules={productionModules} cards={view.cards.filter(card => activeIds.has(card.id))} plans={planById}
-      editorial={view.editorial} completions={view.releaseCompletions ?? {}} onComplete={markRelease} onAssign={assignDate} canWrite={view.capabilities.writeEnabled && !busy} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }} />}
+      editorial={view.editorial} completions={completions} canComplete={view.capabilities.writeEnabled} onComplete={markRelease} onAssign={assignDate} canWrite={view.capabilities.writeEnabled && !busy} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }} />}
     <section className={styles.boardSection}>
       <div className={styles.sectionHeading}>
         <h2>Канбан разработки</h2>

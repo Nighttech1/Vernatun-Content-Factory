@@ -292,7 +292,7 @@ def ingest(db, suggestions, cutoff, now):
             platform = "youtube" if code.startswith("youtube:") else "tiktok" if code.startswith("tiktok:") else "instagram"
             if (not checked or checked > now or not intel.get("source_urls") or not intel.get("evidence")
                     or intel.get("platform") != platform or intel.get("platform_video_id") != code.split(":")[-1]
-                    or intel.get("virality_status") not in {"confirmed_viral","confirmed_popular","growing_trend"}
+                    or intel.get("virality_status") not in {"confirmed_viral","confirmed_popular","growing_trend","verified_topic"}
                     or intel.get("video_analysis_method") == "metadata_only"):
                 continue
             author = " ".join(str(intel.get("author") or "").split())[:100] or None
@@ -393,7 +393,7 @@ def view(row, days, compact=False):
         if intel:
             if title == (intel.get("adaptation_title") or "")[:150]:
                 title = "Рилс @" + (row["author"] or "").lstrip("@") if row["author"] else "Рилс"
-            caption = next((e["excerpt"] for e in intel.get("evidence", []) if isinstance(e, dict)
+            caption = intel.get("original_excerpt") or next((e["excerpt"] for e in intel.get("evidence", []) if isinstance(e, dict)
                             and e.get("fact") == "original_joke_mechanism" and isinstance(e.get("excerpt"), str)
                             and canonical(e.get("source_url")) == canonical(row["url"])), None)
     return {"intelligence":({k:v for k,v in intel.items() if k in SUMMARY} if intel and compact else intel),"decision":decision,"id": row["id"], "url": row["url"], "title": title, "tags": json.loads(row["tags"]),

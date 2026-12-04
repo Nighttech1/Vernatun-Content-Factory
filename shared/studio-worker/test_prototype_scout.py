@@ -8,6 +8,8 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from intelligence_evidence import WEIGHTS, Rejected, confirms_count, iso, normalize
+from intelligence_publishers import add_publisher_evidence
+from intelligence_search import search
 from intelligence_web import WebReceipt, clean_text, public_url, verify_sources
 from prototype_scout import REPO, REQUEST, atomic_json, load_defaults, read, run_scout, schedule
 from runtime import Failure, run
@@ -72,9 +74,43 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(Rejected):
             self.check(c,tr)
         c["metric_snapshots"][0]["value"]=300000
-        self.assertEqual(self.check(c)["virality_status"],"hypothesis")
+        self.assertEqual(self.check(c)["virality_status"],"verified_topic")
         self.assertTrue(confirms_count("1.2M views","views",1200000))
         self.assertFalse(confirms_count("120K likes","views",120000))
+
+    def test_publisher_evidence_is_scoped_to_the_exact_shorts_entry(self):
+        c=candidate()
+        url="https://www.youtube.com/shorts/ShortsTest1"
+        feed="https://www.youtube.com/feeds/videos.xml?channel_id=UC_yoNMPdmbZFK-ctvNJ_2Kg"
+        c["original_url"]=url
+        for proof in [*c["evidence"],*c["metric_snapshots"]]:
+            proof["source_url"]=feed
+        source="\n".join([url,*[e["excerpt"] for e in c["evidence"]],c["metric_snapshots"][0]["evidence_excerpt"]])
+        tr={"queries":["publisher"],"urls":[],"opened":[],"page_text":{}}
+        add_publisher_evidence(tr,[{"url":url,"source_url":feed,"text":source}])
+        intel=self.check(c,tr)
+        self.assertEqual(intel["virality_status"],"confirmed_viral")
+        self.assertEqual(intel["metric_snapshots"][0]["source_type"],"original_platform")
+        c["original_url"]="https://www.youtube.com/shorts/ShortsTest2"
+        add_publisher_evidence(tr,[{"url":c["original_url"],"source_url":feed,"text":"Another story"}])
+        with self.assertRaises(Rejected):
+            self.check(c,tr)
+
+    def test_budget_recovery_uses_no_further_web_queries(self):
+        settings={**self.settings,"max_queries":1}
+        def model(work,prompt,guard,**options):
+            receipt=options.get("search_receipt")
+            if receipt:
+                for n in (1,2):
+                    receipt.event(json.dumps({"type":"item.completed","item":{"id":str(n),"type":"web_search",
+                        "action":{"type":"search","query":"query "+str(n),"sources":[{"url":"https://www.instagram.com/reel/QATopic/","snippet":"Armenian family"}]}}}))
+            self.assertFalse(options.get("public_search"))
+            self.assertIn("Armenian family",prompt)
+            return {"candidates":[]}
+        with patch("intelligence_search.model_json",side_effect=model) as call, patch("intelligence_search.publisher_shorts",return_value=[]):
+            result,tr=search(Path("."),lambda:None,TS,settings,[],[])
+        self.assertEqual(call.call_count,2)
+        self.assertEqual((result["candidates"],tr["queries"]),([],["query 1"]))
 
     def test_mismatched_profile_and_claimed_video(self):
         for field,value in (("adaptation_actor_count",5),("video_analysis_method","full_video"),
@@ -166,13 +202,14 @@ class Runs(unittest.TestCase):
         self.request()
         r=candidate()
         state=self.tick([r,r,candidate("Absent",views=None),candidate("Older",age=16*86400)])
-        self.assertEqual((state["deliveredCount"],state["reserveCount"],state["hypothesisCount"],state["status"]),(1,1,1,"partial"))
+        self.assertEqual((state["deliveredCount"],state["reserveCount"],state["hypothesisCount"],state["status"]),(2,1,0,"partial"))
+        self.assertEqual((state["popularCount"],state["thematicCount"]),(1,1))
         self.tick();self.assertEqual(self.calls,1)
         self.request()
         state=self.tick([r,candidate("Newest")],ts=TS+600)
         self.assertEqual((state["updatedCount"],state["deliveredCount"]),(1,1))
         items=read(self.scout/"reel-prototypes.json",[])
-        self.assertEqual([i["intelligence"]["platform_video_id"] for i in items],["Newest","Abc123"])
+        self.assertEqual([i["intelligence"]["platform_video_id"] for i in items],["Newest","Abc123","Absent"])
         self.assertEqual(items[1]["discoveredAt"],iso(TS))
         self.assertEqual(len(items[1]["intelligence"]["metric_snapshots"]),2)
 

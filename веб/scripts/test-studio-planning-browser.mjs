@@ -82,10 +82,34 @@ export async function acceptLivePlanning({page,origin,cardId,title}) {
       const command = r.request().postDataJSON();
       return command.type === "set_release_completed" && command.releaseId === cardId && command.completed === completed;
     });
-    await completion.click();
+    await completion.scrollIntoViewIfNeeded();
+    const geometry = () => completion.evaluate(input => {
+      const row = input.closest("[data-release-timing]");
+      return [window.scrollY,row.parentElement.scrollTop,row.getBoundingClientRect().y,row.getBoundingClientRect().height];
+    });
+    const before = await geometry();
+    const endpoint = origin + "/api/growth-workspace";
+    let releaseRequest;
+    const gate = new Promise(resolve => { releaseRequest = resolve; });
+    const holdSave = async route => {
+      if (route.request().method() === "POST") await gate;
+      await route.continue();
+    };
+    await page.route(endpoint,holdSave);
+    try {
+      await completion.click();
+      assert.equal(await completion.isChecked(),completed,"Отметка видна до ответа API");
+      assert.deepEqual(await geometry(),before,"При нажатии сохраняются прокрутка и размеры строки");
+    } finally {
+      releaseRequest();
+      await page.unroute(endpoint,holdSave);
+    }
     const saved = await response;
     assert(saved.ok(), "Выполнение сохраняется через API");
-    return (await saved.json()).releaseCompletions[cardId];
+    const marks = (await saved.json()).releaseCompletions;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.deepEqual(await geometry(),before,"После сохранения карточка остаётся на месте");
+    return marks[cardId];
   };
   const checkedAt = await mark(true);
   assert(Number.isFinite(Date.parse(checkedAt)));

@@ -13,7 +13,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { MonthSelector } from "./MonthSelector";
 import { GrowthDynamics } from "./GrowthDynamics";
 import { useGrowthAnalytics } from "./useGrowthAnalytics";
-import { analyticsModuleId, currentMonth, displayValue, funnelStages, metricValue, stageColors } from "./funnel-display";
+import { analyticsModuleId, currentMonth, displayMonth, displayValue, funnelStages, metricValue, stageColors } from "./funnel-display";
 import analyticsStyles from "./dynamics.module.css";
 import styles from "./workspace.module.css";
 
@@ -54,6 +54,8 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
     if (period === currentMonth()) url.searchParams.delete("month"); else url.searchParams.set("month",period);
     if (url.href !== window.location.href) window.history.pushState(null,"",url);
   }
+  const priorMonth = analytics.data?.previousAvailableMonth;
+  const monthIsEmpty = analytics.data && Object.values(analytics.data.counts).every(value => value == null);
   const reduce = useReducedMotion();
   return <div className={styles.workspace} data-testid="growth-center">
     <header className={analyticsStyles.growthHeading}>
@@ -89,6 +91,10 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
         </motion.button>
       ))}
     </section>
+    {monthIsEmpty && priorMonth && <button type="button" className={styles.button}
+      data-testid="growth-last-measured-month" onClick={() => choose("all", priorMonth)}>
+      Последние данные · {displayMonth(priorMonth)}
+    </button>}
     <GrowthDynamics data={analytics.data} month={month} stage={selected} error={analytics.error} retry={analytics.retry} />
     <ClubReviews />
     <Link className={styles.button} href={`/plan?stage=${selectedStage}`}>Контент этого этапа в плане</Link>

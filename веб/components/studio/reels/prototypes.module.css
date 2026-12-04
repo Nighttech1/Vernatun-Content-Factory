@@ -5,7 +5,7 @@
   border:1px solid var(--line); border-radius:16px;
 }
 .panel { display:flex; flex-flow:column; gap:14px; padding:16px; min-width:0; min-height:0; overflow:auto; }
-.heading,.actions,.segments,.tags,.selects {display:flex; align-items:center; flex-wrap:wrap; gap:8px;}
+.heading,.actions,.segments,.tags {display:flex; align-items:center; flex-wrap:wrap; gap:8px;}
 .heading {gap:10px; flex-wrap:nowrap;}
 .heading h2 {font-size:clamp(1.1rem,1.6vw,1.45rem); font-weight:650; line-height:1.2; overflow-wrap:anywhere;}
 .heading :first-child:is(svg) {color:var(--accent);flex-shrink:0;}
@@ -30,8 +30,6 @@
 .segments {gap:4px;}
 .segments button {font-size:12px; border-radius:999px; padding:5px 9px; min-height:30px; background:transparent;}
 .segments button[aria-pressed=true] {border-color:var(--accent); color:var(--accent);}
-.selects {align-items:end;}
-.selects label {flex:1 1 105px;}
 .panel small,.dialog small,.status,.empty,.locked p,.controls>p {font-size:13px;color:var(--muted);}
 .rows {display:grid;align-content:start;gap:6px;}
 .panel .row {padding:10px; min-width:0;width:100%; justify-content:flex-start;gap:10px;border-radius:9px;}
@@ -111,11 +109,10 @@
 .searchPanel label {min-width:0;}
 .searchPanel h3 {font-weight:650;}
 .statusLine {font-size:.8rem;color:var(--accent);overflow-wrap:anywhere;}
-.extraFilters {width:100%;}
-.extraFilters summary {font-size:.78rem;cursor:pointer;color:var(--muted);}
-.extraFilters[open] {max-height:20vh;overflow:auto;}
 
 @container(max-width:175px) {
   .panel .headingActions {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;gap:2px;}
   .panel .headingActions button {width:100%;height:auto;aspect-ratio:1;max-width:28px;}
 }
+
+.topicHeading {grid-column:1/-1; margin:.5rem 0 0; font-size:.9rem;}

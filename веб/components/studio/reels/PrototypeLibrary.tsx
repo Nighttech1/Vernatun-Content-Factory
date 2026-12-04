@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { FeedPost } from "@/lib/studio/feed-types";
 import { ArrowUpRight, Bookmark, Film, RefreshCw, Search, Plus, Tag, Trash2, X } from "lucide-react";
 import { errorText, ProductionError, productionRequest, type CardSummary } from "../production/client";
@@ -9,7 +9,7 @@ import { ReelFilters, matchesReel, uniqueTags, type ReelSort } from "./ReelFilte
 import { ReelGalleryCard } from "./ReelGalleryCard";
 import { ProductionVideoPicker } from "./ProductionVideoPicker";
 import { FindReels, type Launch, type Runs } from "./FindReels";
-import { type Intel, ReferenceEvidence, filterFields, type GalleryFilters, intelSummary, label, matchesIntel, num, objects, safeLink, textValue } from "./ReferenceEvidence";
+import { type Intel, ReferenceEvidence, intelSummary, label, num, objects, safeLink, textValue } from "./ReferenceEvidence";
 import styles from "./prototypes.module.css";
 
 const metrics = {views: "Просмотры", likes: "Лайки", comments: "Комментарии", shares: "Репосты", saves: "Сохранения"};
@@ -60,7 +60,6 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
   const [runs,setRuns] = useState<Runs|null>(null);
   const [find,setFind] = useState(false);
   const [similar,setSimilar] = useState<Intel|null>(null);
-  const [extra,setExtra] = useState<GalleryFilters>({});
   const [runError,setRunError] = useState("");
   const terminalSignature=useRef("");
   const runSequence=useRef(0);
@@ -131,7 +130,7 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
       terminalSignature.current="queued/"+receipt.requestId;
       ++runSequence.current;
       setRuns(old=>({status:old?.status||{},runs:old?.runs||[],pending:receipt}));
-      setSort("recent");setExtra({});setQuery("");setTag("");
+      setSort("recent");setQuery("");setTag("");
     });
   }
   async function change(action: () => Promise<void>) {
@@ -191,7 +190,9 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
   });
   const tags = uniqueTags([...(data?.tags || []), ...enriched.flatMap(row => row.tags)]);
   const activeTag = tags.includes(tag) ? tag : "";
-  const rows = enriched.filter(row => matchesIntel(row.intelligence,extra,row.decision) && matchesReel(query,activeTag,row.tags,row.title,row.caption,row.author,textValue(row.intelligence?.adaptation_description))).sort((a,b) => {
+  const rows = enriched.filter(row => row.decision === "active" && matchesReel(query,activeTag,row.tags,row.title,row.caption,row.author,textValue(row.intelligence?.adaptation_description))).sort((a,b) => {
+    const category = Number(a.intelligence?.virality_status==="verified_topic") - Number(b.intelligence?.virality_status==="verified_topic");
+    if (category) return category;
     if (sort === "score" || sort==="growth") {
       const key=sort==="score"?"total_score":"outlier_multiplier";
       return (num(b.intelligence?.[key]) ?? -1)-(num(a.intelligence?.[key]) ?? -1) || b.createdAt.localeCompare(a.createdAt);
@@ -206,7 +207,6 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
       || (num(b.intelligence?.total_score) ?? -1)-(num(a.intelligence?.total_score) ?? -1);
   });
   const detail = full?.id===selected ? full : all.find(row => row.id===selected);
-  function updateFilter(k:string,value:string){setExtra(v=>({...v,[k]:value}));}
   return <>
     <div ref={toolbar} data-reel-toolbar><header className={styles.heading}>
       <Film size={21} aria-hidden/><h2>Референсы</h2>
@@ -222,14 +222,7 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
         {data?.scout?.lastSuccessAt ? <time dateTime={data.scout.lastSuccessAt}>{moscowTime.format(new Date(data.scout.lastSuccessAt))} МСК</time> : data ? "Ещё не обновлялась" : "Загрузка…"}
       </small>
     </header>
-    <ReelFilters query={query} setQuery={setQuery} tag={activeTag} setTag={setTag} tags={tags} sort={sort} setSort={setSort} active={Object.values(extra).some(Boolean)}>
-      <details className={styles.extraFilters}><summary>Параметры референсов</summary><div className={styles.selects}>
-        {Object.entries(filterFields).map(([k,title])=><label key={k}>{title}<select value={extra[k]||""} onChange={e=>updateFilter(k,e.target.value)}><option value="">Любые</option>
-          {[...new Set(all.map(r=>r.intelligence?.[k]).filter(v=>typeof v==="string"||typeof v==="number").map(String))].sort((a,b)=>a.localeCompare(b,"ru",{numeric:true})).map(v=><option key={v} value={v}>{label(v)}</option>)}</select></label>)}
-        <label>Свежесть<select value={extra.freshness||""} onChange={e=>updateFilter("freshness",e.target.value)}><option value="">Любая</option>{[1,3,7,14,30].map(v=><option key={v} value={v}>{v} дн.</option>)}</select></label>
-        <label>Решение<select value={extra.decision||"active"} onChange={e=>updateFilter("decision",e.target.value)}><option value="active">В подборке</option><option value="unverified">Требуют проверки тематики</option><option value="deferred">Отложенные</option><option value="rejected">Отклонённые</option></select></label>
-      </div></details>
-    </ReelFilters></div>
+    <ReelFilters query={query} setQuery={setQuery} tag={activeTag} setTag={setTag} tags={tags} sort={sort} setSort={setSort}/></div>
     {(searching || (runState && runState !== "empty") || runError) && <p role="status" aria-live="polite" className={styles.statusLine}>{runError || (searching ? (runState==="running"?"Разведка ищет референсы…":runState==="retrying"?"Повторяем поиск…":"Поиск поставлен в очередь") : [label(runState),typeof runs?.status.deliveredCount==="number" && "Новых: "+runs.status.deliveredCount,textValue(runs?.status.reason || runs?.status.shortfall_reason)].filter(Boolean).join(" · "))}</p>}
     {addingTag && <form className={styles.form} onSubmit={createTag}>
       <label>Новый тег<input value={newTag} maxLength={40} required pattern="[^,]+" placeholder="Армянская кухня" onChange={e => setNewTag(e.target.value)}/></label>
@@ -238,13 +231,15 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
     {addedTag && <small role="status">Тег «{addedTag}» доступен для рилсов.</small>}
     {add && <PrototypeForm catalog={tags} busy={busy} onSave={fields => save(null, fields)} onCancel={() => setAdd(false)}/>}
     {error && !detail && <div role="alert" className={styles.error}>{error} <button type="button" onClick={() => void refresh()}>Обновить</button></div>}
-    <div className={styles.rows}>{rows.map(row => {
+    <div className={styles.rows}>{rows.map((row, index) => {
       const driveId = row.sourceUrl?.match(/^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/preview$/)?.[1];
       const cover = row.coverUrl || (driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w480` : undefined);
-      return <ReelGalleryCard key={row.id} title={row.title} description={row.caption} cover={cover}
+      const startsTopical = row.intelligence?.virality_status==="verified_topic" && rows[index-1]?.intelligence?.virality_status!=="verified_topic";
+      return <Fragment key={row.id}>{startsTopical && <h3 className={styles.topicHeading}>Тематические оригиналы · популярность не подтверждена</h3>}
+        <ReelGalleryCard title={row.title} description={row.caption} cover={cover}
         pinned={row.pinned} tags={row.tags} byline={[row.intelligence && intelSummary(row.intelligence), row.intelligence && row.publishedAt && date.format(new Date(row.publishedAt)), row.author && "@" + row.author.replace(/^@/, ""), row.comparison && liftLabel(row)].filter(Boolean).join(" · ")}
         counts={driveId ? undefined : {likes: row.likes, views: row.views, sends: row.sends}}
-        onOpen={() => {setError(""); setSelected(row.id);}}/>;
+        onOpen={() => {setError(""); setSelected(row.id);}}/></Fragment>;
     })}
     {!rows.length && <p className={styles.empty}>{!data ? (error ? "Список недоступен" : "Загрузка прототипов…") : all.length ? "По этому фильтру рилсов пока нет." : "Добавьте ссылку на первый рилс. Здесь же появятся рекомендации для клуба."}</p>}</div>
     {detail && <PrototypeDetail key={detail.id} catalog={tags} item={detail} busy={busy} error={error} save={fields => save(detail.id,fields)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import styles from "./reel-filters.module.css";
 
 export const sortLabels = {recent:"Сначала новые", oldest:"Сначала старые", views:"По просмотрам", likes:"По лайкам", tags:"По тегам", title:"По названию", freshness:"По свежести публикации", growth:"По подтверждённому росту",score:"По редакционной оценке"};
@@ -22,16 +22,15 @@ export function matchesReel(query: string, tag: string, tags: string[], ...field
   return (!tag || tags.some(t => lower(t) === lower(tag))) &&
     lower([...fields,...tags].join(" ")).includes(lower(query.trim().replace(/^#/, "")));
 }
-export function ReelFilters({ours, query, setQuery, tag, setTag, tags, sort, setSort, metrics = true, children, active}: {
+export function ReelFilters({ours, query, setQuery, tag, setTag, tags, sort, setSort, metrics = true}: {
   ours?:boolean; query:string; setQuery:(v:string)=>void; tag:string; setTag:(v:string)=>void; tags:string[];
-  sort:ReelSort; setSort:(v:ReelSort)=>void; metrics?:boolean; children?:ReactNode; active?:boolean;
+  sort:ReelSort; setSort:(v:ReelSort)=>void; metrics?:boolean;
 }) {
   const [open,setOpen] = useState(false);
   const suffix = ours ? " наших рилсов" : "";
   return <div className={styles.root}>
-    <button className={styles.toggle} type="button" aria-expanded={open} onClick={() => setOpen(v=>!v)}>Фильтры{(active || tag || query.trim() || sort !== "recent") ? " •" : ""}</button>
+    <button className={styles.toggle} type="button" aria-expanded={open} onClick={() => setOpen(v=>!v)}>Фильтры{(tag || query.trim() || sort !== "recent") ? " •" : ""}</button>
     <div className={styles.controls} data-open={open}>
-      {children}
       <label>Поиск<input type="search" aria-label={ours ? "Поиск наших рилсов" : "Поиск референсов"} placeholder="Название, описание, тег" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <div className={styles.selects}>
         <label>Тег<select aria-label={"Тег"+suffix} value={tag} onChange={e=>setTag(e.target.value)}><option value="">Все теги</option>{tags.map(t=><option key={t}>{t}</option>)}</select></label>

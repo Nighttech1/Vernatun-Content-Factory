@@ -2,6 +2,7 @@
 import json
 from intelligence_evidence import WEIGHTS, iso
 from intelligence_web import WebReceipt, verify_sources
+from intelligence_publishers import publisher_shorts, add_publisher_evidence
 from runtime import Failure, model_json
 
 
@@ -43,6 +44,9 @@ SCHEMA = obj({"candidates":array(CANDIDATE),"source_checks":array(obj({"source":
 def search(work, guard, ts, settings, tags, excluded):
     selected = {k:v for k,v in settings.items() if k not in ("profiles","prompts")}
     profiles = [p for p in settings["profiles"] if p["id"] in settings["profile_ids"]]
+    native = publisher_shorts(settings,ts,set(excluded),guard)
+    # Give the primary platform an opportunity, then spend remaining queries on promising originals.
+    planned = max(1, min(settings["max_queries"], settings["target_count"]+1, 8))
     prompt = f"""{settings["prompts"]["system"]}
 
 Задание на {iso(ts)}. Используй встроенный ЖИВОЙ web search, затем open по точным адресам оригиналов и подтверждающих страниц.
@@ -52,9 +56,18 @@ def search(work, guard, ts, settings, tags, excluded):
 Параметры: {json.dumps(selected,ensure_ascii=False)}
 Теги ручного запуска: {json.dumps(tags,ensure_ascii=False)}
 Активные отдельные промпты: {json.dumps(profiles,ensure_ascii=False)}
-Ищи от 3 к 7 и 14 дням в рамках настроенных окон. 30 дней — резерв. Проверяй разные механизмы.
+Профили описывают допустимые типы, а не отдельные задания. Ищи для всего набора вместе.
+Сначала 1–2 точных запроса на приоритетной площадке по конкретным авторам/репликам.
+Если нет прямых ссылок, смени площадку и расширь до разрешённого окна одним запросом вместо повторов по каждому дню и языку.
+Целевой бюджет {planned} строк. После него прекрати искать и верни лучшую имеющуюся подборку. Open найденных оригиналов не расходует поисковую строку.
+Не трать запросы на статьи о трендах, общие каталоги или повтор отдельного профиля.
+Эти записи уже получены из официальных публичных каналов YouTube. Один блок соответствует только одному оригиналу.
+Используй их наряду с Instagram. Для них source_url в evidence и metric_snapshots — точная ссылка RSS из блока, original_url — ссылка самого Shorts.
+Доступная подпись — third_party_description (метод чтения описания), не заявляй о просмотре кадров.
+{json.dumps(native,ensure_ascii=False)}
+Отсутствие числа просмотров или недостижение порога не повод выбрасывать проверенный тематический оригинал. Такие видео выносятся отдельно с честной маркировкой. Все ограничения актёров, свежести и армянской шутки действуют.
 Лимит поисковых запросов {settings["max_queries"]}, включая каждую отдельную строку в пакетном запросе.
-Отдай до {min(50, settings["target_count"]+8)} конкретных кандидатов. Старые ID для исключения из новых: {json.dumps(excluded[:120])}.
+Отдай до {min(50, settings["target_count"]+3)} конкретных кандидатов. Старые ID для исключения из новых: {json.dumps(excluded[:120])}.
 При повторной встрече известного оригинала можно вернуть свежий доказанный замер.
 Во всех поисковых профилях отбирай только юмор об Армении, армянах, армянском языке, быте или диаспоре в самом оригинале.
 Армянская фамилия автора, теги, геометка и возможность местной адаптации сами по себе не подходят.
@@ -77,8 +90,17 @@ baseline_samples: прежние ролики того же автора, зам
         result = model_json(work,prompt,guard,schema=SCHEMA,public_search=True,search_receipt=receipt)
         trace = receipt.export()
     except Failure as error:
-        error.receipt={"queries":receipt.queries,"urls":sorted(receipt.urls)}
-        raise
+        if error.code != "search_budget" or not receipt.finished:
+            error.receipt={"queries":receipt.queries,"urls":sorted(receipt.urls)}
+            raise
+        # A hard stop must not discard completed, paid-for-in-subscription discovery.
+        # Synthesis has no network or search tools and cannot exceed the configured budget.
+        trace=receipt.export()
+        allowed = {u:snips for u,snips in trace["snippets"].items() if snips}
+        evidence = json.dumps({u:" ".join(snips)[:1800] for u,snips in list(allowed.items())[:50]},ensure_ascii=False)
+        offline = prompt + "\nЛимит поиска исчерпан. Поиск отключен. Сейчас верни итог строго по найденным выше RSS и следующим источникам. При нехватке доказательств верни меньше.\n" + evidence
+        result=model_json(work,offline,guard,schema=SCHEMA)
+    add_publisher_evidence(trace,native)
     if not isinstance(result.get("candidates"),list) or len(result["candidates"])>100:
         raise Failure("invalid_result")
     verify_sources(result['candidates'],trace,guard)

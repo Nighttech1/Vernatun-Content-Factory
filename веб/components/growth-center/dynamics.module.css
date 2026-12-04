@@ -39,3 +39,6 @@
 .metricPair strong {margin:0;font-size:clamp(.82rem,1.2vw,1rem);font-variant-numeric:tabular-nums;}
 .metricPair small {overflow-wrap:anywhere;}
 @media(min-width:1101px){.funnelFive{grid-template-columns:repeat(5,minmax(0,1fr));}}
+
+.monthSummary { display:flex; height:100%; flex-direction:column; align-items:center; justify-content:center; gap:4px; color:var(--text-muted); }
+.monthSummary strong { color:var(--text-primary); font-size:1.75rem; font-variant-numeric:tabular-nums; }

@@ -61,7 +61,7 @@ def merge_history(existing, new):
     return merged
 
 
-def rank(rows, target, settings):
+def rank(rows, target, settings, *, favorite=True):
     def order(row):
         i=row["intelligence"]
         return (i["freshness_window_days"], -i["total_score"], i["difficulty"], i["shooting_minutes"],
@@ -77,7 +77,7 @@ def rank(rows, target, settings):
         pending.remove(item)
         used.add(item["intelligence"]["humor_mechanism"].casefold())
         selected.append(item)
-    if selected:
+    if selected and favorite:
         selected[0]["intelligence"]["is_daily_favorite"]=True
     return selected,pending
 
@@ -101,7 +101,7 @@ def source_checks(result, trace, settings):
 
 def edition(result, trace, settings, tags, ts, state, previous, excluded):
     seen=set()
-    main,updates,reserve,hypotheses=[],[],[],[]
+    main,updates,reserve,hypotheses,topical=[],[],[],[],[]
     rejected=Counter()
     old={key(r):r for r in previous if key(r)}
     def fingerprint(item):
@@ -141,13 +141,20 @@ def edition(result, trace, settings, tags, ts, state, previous, excluded):
             hypotheses.append(item)
         elif intel["freshness_window_days"]>14 or intel["virality_status"]=="growing_trend":
             reserve.append(item)
+        elif intel["virality_status"]=="verified_topic":
+            topical.append(item)
         else:
             main.append(item)
     primary, overflow = rank(main,state["availableToday"],settings)
-    reserve.extend(overflow)
+    popular_count=len(primary)
+    extra,extra_overflow=rank(topical,state["availableToday"]-popular_count,settings,favorite=False)
+    primary.extend(extra)
+    reserve.extend(overflow+extra_overflow)
     shortfall=len(primary)<settings["target_count"]
     reason=(str(result.get("shortfall_reason") or "")[:650] or "Недостаточно новых оригиналов с подтверждёнными датой, механизмом шутки и метриками.") if shortfall else None
-    if overflow and state["availableToday"]<settings["target_count"]:
+    if extra:
+        reason=f"Подтверждённый порог популярности: {popular_count}. Отдельно добавлены тематические оригиналы без подтверждения порога: {len(extra)}."
+    if (overflow or extra_overflow) and state["availableToday"]<settings["target_count"]:
         reason=f"За московские сутки уже добавлено {state['previouslyDeliveredToday']}. Дополнительные проверенные оригиналы сохранены в резерве."
     status=("partial" if primary else "empty") if shortfall else "ready"
     checked=source_checks(result,trace,settings)
@@ -157,7 +164,7 @@ def edition(result, trace, settings, tags, ts, state, previous, excluded):
         status="unavailable"
         reason=str(result.get("shortfall_reason") or "Проверка публичных источников недоступна.")[:650]
     completed=state["completedAt"]
-    state.update(status=status,reason=reason,deliveredCount=len(primary),updatedCount=len(updates),
+    state.update(status=status,reason=reason,deliveredCount=len(primary),popularCount=popular_count,thematicCount=len(extra),updatedCount=len(updates),
                  reserveCount=len(reserve),hypothesisCount=len(hypotheses),sourceChecks=checked,
                  queries=trace["queries"],rejections=dict(rejected),foundCount=len(result["candidates"]),
                  verifiedCount=len(seen),rejectedCount=sum(rejected.values()),lastSuccessAt=state["lastSuccessAt"] if complete_failure else completed)
@@ -165,7 +172,7 @@ def edition(result, trace, settings, tags, ts, state, previous, excluded):
         "prompt_version":settings["prompt_version"],"status":status,"source_checks":checked,"search_queries":trace["queries"],
         "freshness_windows_used":sorted({r["intelligence"]["freshness_window_days"] for r in primary+reserve+hypotheses+updates}),
         "references":primary,"existing_reference_updates":updates,"reserve_candidates":reserve,"hypotheses":hypotheses,
-        "rejections":dict(rejected),"favorite_reference_id":primary[0]["intelligence"]["reference_id"] if primary else None,
+        "rejections":dict(rejected),"favorite_reference_id":primary[0]["intelligence"]["reference_id"] if popular_count else None,
         "shortfall_reason":reason}
 
 

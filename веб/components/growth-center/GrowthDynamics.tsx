@@ -25,6 +25,7 @@ export function GrowthDynamics({ data, month, stage, error, retry }: Props) {
     key: period.key, values: Object.fromEntries(stage.series.map(item => [item.id, metricValue(period, item.id)])),
   }));
   const hasNumbers = rows.some(row => stage.series.some(item => row.values[item.id] != null));
+  const monthlyOnly = daily && !hasNumbers && data && stage.series.some(item => metricValue(data, item.id) != null);
   const hasDuration = stage.series.some(item => item.id === "averageWatchSeconds");
   const caption = daily ? displayMonth(month) : displayMonth(moveMonth(month, 1 - months)) + " — " + displayMonth(month);
   const periodLabel = (key: string) => daily ? fullDay.format(new Date(key + "T12:00:00Z")) : displayMonth(key);
@@ -62,7 +63,11 @@ export function GrowthDynamics({ data, month, stage, error, retry }: Props) {
         {stage.series.map(item => <Line key={item.id} yAxisId={item.id === "averageWatchSeconds" ? "duration" : "count"} type="linear"
           dataKey={`values.${item.id}`} name={item.label} stroke={item.color} strokeWidth={2.5} dot={{ r: 3 }}
           connectNulls={false} isAnimationActive={false} />)}
-      </LineChart></ResponsiveContainer> : <p className={styles.empty}>{!data ? (error ? "График недоступен." : "Загрузка показателей…") : "За этот период ещё нет измерений."}</p>}
+      </LineChart></ResponsiveContainer> : monthlyOnly ? <div className={styles.monthSummary} data-testid="growth-month-total">
+        <span>Итог за {displayMonth(month)}</span>
+        {stage.series.map(item => <strong key={item.id}>{stage.series.length > 1 && item.label + " · "}{displayValue(item.id, metricValue(data, item.id))}</strong>)}
+        <small>Разбивка по дням отсутствует</small>
+      </div> : <p className={styles.empty}>{!data ? (error ? "График недоступен." : "Загрузка показателей…") : "За этот период ещё нет измерений."}</p>}
     </motion.div>
     {hasNumbers && <details className={styles.details}><summary>Таблица значений</summary><div className={styles.scroll}>
       <table><caption>{stage.title} · {caption}</caption><thead><tr><th scope="col">{daily ? "Дата" : "Месяц"}</th>{stage.series.map(item => <th key={item.id} scope="col">{item.label}</th>)}</tr></thead>

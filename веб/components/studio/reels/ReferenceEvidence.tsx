@@ -7,7 +7,7 @@ export const num = (value: unknown) => typeof value === "number" && Number.isFin
 export const objects = (value: unknown): Intel[] => Array.isArray(value) ? value.filter(v => v && typeof v === "object" && !Array.isArray(v)) : [];
 export const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter(v => typeof v === "string") : [];
 const labels: Record<string,string> = {
-  instagram:"Instagram", youtube:"YouTube Shorts", tiktok:"TikTok", confirmed_viral:"Подтверждённая вирусность", confirmed_popular:"Подтверждённая популярность", growing_trend:"Растущий тренд", hypothesis:"Гипотеза",
+  instagram:"Instagram", youtube:"YouTube Shorts", tiktok:"TikTok", confirmed_viral:"Подтверждённая вирусность", confirmed_popular:"Подтверждённая популярность", verified_topic:"Популярность не подтверждена", growing_trend:"Растущий тренд", hypothesis:"Гипотеза",
   status_source:"Статус источника",source:"Источник",original_opened:"Оригинал открылся",source_link:"Ссылка из подтверждённого источника",full_video:"Видео просмотрено полностью",partial_video:"Просмотрен фрагмент видео",transcript:"По транскрипту",third_party_description:"По описанию стороннего источника",metadata_only:"По метаданным",original_platform:"Площадка оригинала",evidence_excerpt:"Цитата источника",excerpt:"Цитата",
   verified:"Подтверждено", verified_original:"Оригинал подтверждён", visual:"Просмотр видео", direct_video:"Просмотр видео", text_only:"Только текст", source_description:"По описанию источника", third_party:"Сторонний замер",
   virality:"Вирусность", original_virality:"Вирусность оригинала", shareability:"Потенциал пересылки", production:"Производство", ease:"Простота съёмки", simplicity:"Простота съёмки", audience_fit:"Аудитория", audience:"Аудитория", freshness:"Свежесть", hook:"Хук",
@@ -62,21 +62,4 @@ export function ReferenceEvidence({intel}:{intel:Intel}) {
       <Value value={snapshots}/></details>}
     {intel.draft_script!=null && <details open><summary>Черновик сценария</summary><Value value={intel.draft_script}/></details>}
   </div>;
-}
-
-export const filterFields = {
-  humor_mechanism:"Тип юмора",adaptation_actor_count:"Актёры", total_crew_count:"Вся команда", meme_insert_count:"Мем-вставки", difficulty:"Сложность",
-  shooting_minutes:"Съёмка, мин", cuts_count:"Склейки", platform:"Платформа", virality_status:"Вирусность", video_analysis_method:"Метод проверки",
-};
-export type GalleryFilters = Record<string,string>;
-export function matchesIntel(i:Intel|undefined|null, filters:GalleryFilters, decision:string) {
-  if(decision !== (filters.decision || "active")) return false;
-  return Object.entries(filters).every(([k,v])=>{
-    if(!v || k==="decision") return true;
-    if(k==="freshness"){
-      const when=Date.parse(textValue(i?.published_at));
-      return Number.isFinite(when) && Date.now()-when <= Number(v)*86400000;
-    }
-    return String(i?.[k] ?? "") === v;
-  });
 }

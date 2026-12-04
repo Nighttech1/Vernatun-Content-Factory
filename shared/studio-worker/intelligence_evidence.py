@@ -142,9 +142,10 @@ def normalize(candidate, settings, trace, ts, tags):
     def supported(u):
         u=public_url(u)
         return u and u in traced and source_type(u) in settings["sources"]
+    publisher = trace.get("publisher_entries", {}).get(url, {})
     def quoted(u, excerpt):
         return (supported(u) and text(excerpt,750) and len(excerpt.strip())>=3
-                and clean_text(excerpt) in trace.get("page_text",{}).get(public_url(u),""))
+                and clean_text(excerpt) in publisher.get(u, trace.get("page_text",{}).get(public_url(u),"")))
     evidence = c.get("evidence", [])
     require(isinstance(evidence,list) and len(evidence) <= 40, "Некорректные доказательства")
     evidence = [dict(fact=e["fact"],source_url=e["source_url"],excerpt=e["excerpt"])
@@ -152,6 +153,8 @@ def normalize(candidate, settings, trace, ts, tags):
                 and text(e.get("excerpt"),750) and text(e.get("fact"),40)]
     # An excerpt about an unrelated video on the same platform cannot substantiate this candidate.
     def about_original(u):
+        if u in publisher:
+            return True
         direct=video_url(u)
         if direct:
             return direct[:2]==parsed[:2]
@@ -164,7 +167,7 @@ def normalize(candidate, settings, trace, ts, tags):
     require(original_seen or embedded, "Нет прослеживаемой ссылки на конкретный оригинал")
     require({"published_at","original_joke_mechanism","author"} <= facts, "Нет источника даты или механизма юмора")
     original_facts = {e["fact"]:e["excerpt"] for e in evidence
-                      if (video_url(e["source_url"]) or ())[:2] == parsed[:2]}
+                      if (video_url(e["source_url"]) or ())[:2] == parsed[:2] or e["source_url"] in publisher}
     topic = original_facts.get("armenian_context", "")
     require(topic and armenian_context(topic), "Армянская тема не подтверждена цитатой из оригинала")
     description = original_facts.get("original_joke_mechanism")
@@ -244,7 +247,7 @@ def normalize(candidate, settings, trace, ts, tags):
             measured=None
         item = {"metric":row["metric"],"value":value,"source_url":u,"evidence_excerpt":excerpt,
                 "checked_at":iso(ts),"measured_at":iso(measured) if measured is not None else None,
-                "source_type":"original_platform" if proof_video else "third_party"}
+                "source_type":"original_platform" if proof_video or u in publisher else "third_party"}
         snapshots.append(item)
         prev = metrics.get(item["metric"])
         if prev is None or (item["measured_at"] or "") > (prev["measured_at"] or ""):
@@ -290,13 +293,15 @@ def normalize(candidate, settings, trace, ts, tags):
             trend[peer[:2]]={k:row[k] for k in ("original_url","source_url","excerpt","published_at")}
     if status=="hypothesis" and len(trend)>=2:
         status="growing_trend"
+    if status=="hypothesis" and method!="metadata_only":
+        status="verified_topic"
     if method=="metadata_only":
         status="hypothesis"
     if not views:
         scores={**scores,"virality":{"score":0,"reason":"Подтверждённого замера просмотров нет."}}
     known = {k:v for k,v in c.items() if k in fields+list(constraints)+["props","rights_notes","meme_alternative","meme_insert_count",
              "meme_description","meme_duration_seconds","meme_position","audio_source_url","shooting_steps","original_joke_mechanism","original_actor_count","original_title","country","language","audio_required","camera_operator_required","video_analysis_method","published_at","published_at_precision"]}
-    known.update(armenian_context_excerpt=topic,trend_samples=list(trend.values()),platform=platform,platform_video_id=code,original_url=url,author=c["author"],evidence=evidence,
+    known.update(original_excerpt=description,armenian_context_excerpt=topic,trend_samples=list(trend.values()),platform=platform,platform_video_id=code,original_url=url,author=c["author"],evidence=evidence,
                  source_urls=list(dict.fromkeys(e["source_url"] for e in evidence)), metric_snapshots=snapshots,
                  search_profile_ids=[p["id"] for p in eligible],tags=labels,virality_status=status,
                  verification_status="original_opened" if any(video_url(u)==parsed for u in trace.get("opened",[])) else "source_link",

@@ -7,6 +7,7 @@ type ReportedMonth = { revision: number; recordedAt: string };
 export type AnalyticsPeriod = { key: string; reportedFact?: ReportedMonth; metrics?: MediaFunnelMetrics; counts: Counts; reach: ReachBreakdown };
 
 export type GrowthAnalytics = {
+  previousAvailableMonth?: string | null;
   reportedFact?: ReportedMonth | null;
   module?: string;
   metrics?: MediaFunnelMetrics;

@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { analyticsReport, saveMonthlyFact, recordAnalyticsEvents, authorizedEventSource, AnalyticsError } from "../lib/growth-center/analytics-store";
+import { analyticsReport, archiveClosedAnalyticsMonths, saveMonthlyFact, recordAnalyticsEvents, authorizedEventSource, AnalyticsError } from "../lib/growth-center/analytics-store";
 
 async function test() {
   const directory = await mkdtemp(path.join(os.tmpdir(), "growth-analytics-"));
@@ -145,6 +145,26 @@ async function test() {
     await assert.rejects(saveMonthlyFact(correctedMonth, directory, clock), errorCode("monthly_revision_conflict"));
     assert.equal((await saveMonthlyFact({ ...correctedMonth, expectedRevision: 1 }, directory, clock)).revision, 2);
     await assert.rejects(saveMonthlyFact({ ...submitted, month: "2027-12" }, directory, clock), errorCode("invalid_monthly_fact"));
+    // Freeze a month on Moscow midnight, catch up after downtime, accept late events,
+    // and keep the owner's independent correction. December data must never enter January.
+    const isolated = path.join(directory, "rollover");
+    const beforeClose = new Date("2026-12-31T20:59:59Z");
+    const afterClose = new Date("2026-12-31T21:00:00Z");
+    const entry = { kind: "registration", id: "rollover-reg", personId: "guest", at: beforeClose.toISOString() };
+    await recordAnalyticsEvents("bot", [entry], isolated, beforeClose);
+    assert.equal((await archiveClosedAnalyticsMonths(isolated, beforeClose)).changed, 0);
+    assert.equal((await archiveClosedAnalyticsMonths(isolated, afterClose)).changed, 1);
+    assert.equal((await archiveClosedAnalyticsMonths(isolated, new Date("2027-04-15T10:00Z"))).changed, 0);
+    const january = await analyticsReport("2027-01", isolated);
+    assert.equal(january.previousAvailableMonth, "2026-12");
+    assert.equal(january.counts.registration, null);
+    assert.equal(january.months.at(-2)?.counts.registration, 1);
+    const correctedCounts = { ...submitted.counts, registration: 12 };
+    await saveMonthlyFact({ month: "2026-12", counts: correctedCounts, expectedRevision: 0 }, isolated, afterClose);
+    await recordAnalyticsEvents("bot", [{ ...entry, id: "late", personId: "other" }], isolated, afterClose);
+    assert.equal((await analyticsReport("2026-12", isolated)).counts.registration, 12);
+    assert.equal((await archiveClosedAnalyticsMonths(isolated, afterClose)).changed, 0);
+    assert.equal((await analyticsReport("2028-02", isolated)).previousAvailableMonth, "2026-12");
     console.log("Growth analytics: retries, concurrent writes, atomic conflicts, Moscow periods, lifetime backfill, reach snapshots, attribution, auth and unknowns passed");
   } finally { await rm(directory, {recursive:true, force:true}); }
 }

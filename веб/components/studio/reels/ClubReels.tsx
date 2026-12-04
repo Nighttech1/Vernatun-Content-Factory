@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Archive, Radio } from "lucide-react";
 import { ReelFilters, matchesReel, reelTags, uniqueTags, type ReelSort } from "./ReelFilters";
 import { ReelGalleryCard } from "./ReelGalleryCard";
@@ -26,6 +26,16 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
   const [sort, setSort] = useState<ReelSort>("recent");
   const [tag, setTag] = useState("");
   const published = tab ? tab === "published" : loading || posts.length > 0 || drafts.length === 0;
+  const lane = useRef<HTMLElement>(null);
+  const positions = useRef({published:0, drafts:0});
+  function changeTab(next: "published" | "drafts") {
+    positions.current[published ? "published" : "drafts"] = lane.current?.scrollTop ?? 0;
+    setTab(next);
+    setPlaying(null);
+  }
+  useLayoutEffect(() => {
+    if (lane.current) lane.current.scrollTop = positions.current[published ? "published" : "drafts"];
+  }, [published]);
   const sources = useMemo(() => ({
     published: posts.map(post => ({
       title:post.title, description:post.description, author:post.username, counts:post.reelMetrics,
@@ -81,15 +91,15 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
   else if (ranking === "title") filtered.sort((a,b)=>a.title.localeCompare(b.title,"ru"));
   else if (ranking === "tags") filtered.sort((a,b)=>Number(!a.tags.length)-Number(!b.tags.length) || (a.tags[0] || "").localeCompare(b.tags[0] || "","ru"));
   const visible = published ? filtered.slice(0,limit) : filtered;
-  return <section aria-label={shorts ? "Наши Shorts" : "Наши рилсы"} data-testid="carousel-ours" tabIndex={0} className={styles.club}>
+  return <section ref={lane} aria-label={shorts ? "Наши Shorts" : "Наши рилсы"} data-testid="carousel-ours" tabIndex={0} className={styles.club}>
     <div data-reel-toolbar><header className={styles.heading}>
       <h2>Наши</h2>
       <div className={styles.tabs} role="group" aria-label={shorts ? "Наши Shorts" : "Наши рилсы"}>
-        <button type="button" aria-label="Опубликовано" title="Опубликовано" aria-pressed={published} onClick={() => {setTab("published"); setPlaying(null);}}>
-          <Radio size={16} aria-hidden/><span>Опубликовано</span>
+        <button type="button" aria-label="Опубликовано" title="Опубликовано" aria-pressed={published} onClick={() => changeTab("published")}>
+          <Radio size={16} aria-hidden/>
         </button>
-        <button type="button" aria-label="Черновики" title="Черновики" aria-pressed={!published} onClick={() => {setTab("drafts"); setPlaying(null);}}>
-          <Archive size={16} aria-hidden/><span>Черновики</span>
+        <button type="button" aria-label="Черновики" title="Черновики" aria-pressed={!published} onClick={() => changeTab("drafts")}>
+          <Archive size={16} aria-hidden/>
         </button>
       </div>
     </header>

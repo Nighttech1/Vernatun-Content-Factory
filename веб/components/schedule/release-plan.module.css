@@ -36,8 +36,12 @@
 .check { position:absolute; top:0; right:0; display:grid; place-items:center; width:44px; height:44px; cursor:pointer }
 .check input { width:18px; height:18px; min-height:0; margin:0; cursor:pointer; accent-color:var(--accent-gold,#e2c28a) }
 .check input:focus-visible { outline:2px solid #ffd4a6; outline-offset:3px }
-.timing { color:var(--release-accent); font-size:.78rem; font-weight:600 }
-.entry[data-release-timing="done-undated"] .timing { color:#d6dbe2 }
+.releaseMeta { display:flex; align-items:center; gap:.55rem; min-width:0 }
+.releaseMeta .date { flex:none; white-space:nowrap; flex-wrap:nowrap }
+.timing { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1; color:var(--release-accent); font-size:.78rem; font-weight:600 }
+.entry[data-release-timing="done-undated"] .releaseMeta { display:flex; align-items:center; gap:.55rem; min-width:0 }
+.releaseMeta .date { flex:none; white-space:nowrap; flex-wrap:nowrap }
+.timing { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1; color:#d6dbe2 }
 
 .picker { position:relative; padding-right:3.4rem }
 .closePicker { position:absolute; right:.3rem; top:.15rem; display:grid; place-items:center; width:44px; height:44px; border-radius:.5rem; color:#ff969c; background:transparent }

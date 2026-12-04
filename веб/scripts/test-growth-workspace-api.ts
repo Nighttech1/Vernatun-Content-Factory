@@ -7,10 +7,12 @@ import { emptyCounts } from "../lib/growth-center/workspace-model";
 
 async function main() {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "growth-workspace-api-"));
-  const keys = ["GROWTH_ADMIN_SECRET", "GROWTH_ALLOWED_ORIGIN", "GROWTH_WORKSPACE_DATA_DIR", "GROWTH_GITHUB_REPOSITORY", "GROWTH_GITHUB_BRANCH", "GROWTH_GITHUB_TOKEN", "GROWTH_SCOUT_BRANCH", "GROWTH_WORKSPACE_SCHEDULER"];
+  const keys = ["GROWTH_ADMIN_SECRET", "GROWTH_ALLOWED_ORIGIN", "GROWTH_WORKSPACE_DATA_DIR", "GROWTH_GITHUB_REPOSITORY", "GROWTH_GITHUB_BRANCH", "GROWTH_GITHUB_TOKEN", "GROWTH_SCOUT_BRANCH", "GROWTH_WORKSPACE_SCHEDULER", "GROWTH_EDITORIAL_SYNC", "STUDIO_PRODUCTION_ROOT"];
   const original = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   for (const key of keys) delete process.env[key];
   process.env.GROWTH_WORKSPACE_DATA_DIR = directory;
+  process.env.GROWTH_EDITORIAL_SYNC = "0";
+  process.env.STUDIO_PRODUCTION_ROOT = path.join(directory,"studio");
   const origin = "https://localhost:3443", secret = randomBytes(32).toString("base64url");
   try {
     const api = await import("../app/api/growth-workspace/route");

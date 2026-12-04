@@ -205,6 +205,8 @@ def verify_sources(candidates, trace, guard):
                 if not isinstance(e,dict):
                     continue
                 u=public_url(e.get("source_url"))
+                if u in trace.get("publisher_entries",{}).get(c.get("original_url"),{}):
+                    continue
                 if u in urls:
                     quote=e.get("excerpt") or e.get("evidence_excerpt")
                     if isinstance(quote,str) and 3<=len(quote)<=750:

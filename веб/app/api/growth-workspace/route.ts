@@ -26,6 +26,7 @@ export async function POST(request: Request) {
     const result = await store.mutate(parsed.data);
     // Local durable save precedes all network work. Delivery metadata is applied under its own lock.
     void flushWorkspaceGit(store).catch(() => undefined);
-    return NextResponse.json({ ...workspaceView(await store.read(), await capabilities(request)), commandReceipt: result.receipt }, { headers });
+    const state = parsed.data.type === "set_release_completed" ? result.state : await store.read();
+    return NextResponse.json({ ...workspaceView(state, await capabilities(request)), commandReceipt: result.receipt }, { headers });
   } catch (error) { return failure(error); }
 }

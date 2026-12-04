@@ -37,7 +37,7 @@ function rowDeadline(row: PlanRelease) {
   return row.startsAt ? Date.parse(row.startsAt) : releaseDeadline(row.date, row.time);
 }
 
-export function ScheduleShell({ releases = [], canWrite = false, onAssign, productionModules, completions = {}, onComplete }: { productionModules?: StudioModule[]; releases?: PlanRelease[]; completions?: Record<string,string>; onComplete?: (id: string, completed: boolean) => Promise<void>; canWrite?: boolean; onAssign?: (id: string, date: string) => Promise<boolean> }) {
+export function ScheduleShell({ releases = [], canWrite = false, canComplete = canWrite, onAssign, productionModules, completions = {}, onComplete }: { productionModules?: StudioModule[]; releases?: PlanRelease[]; completions?: Record<string,string>; onComplete?: (id: string, completed: boolean) => Promise<void>; canWrite?: boolean; canComplete?: boolean; onAssign?: (id: string, date: string) => Promise<boolean> }) {
   const [month, setMonth] = useState(() => moscowCalendarDate(new Date()));
   const [now, setNow] = useState<number | null>(null);
   const [day, setDay] = useState<Date | null>(null);
@@ -223,8 +223,8 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign, produ
             const timing = releaseTiming(deadline, completedAt, now);
             const label = {pending:"", overdue:"Просрочено", late:"Выполнено с опозданием", "on-time":"Выполнено в срок", "done-undated":"Выполнено · без срока"}[timing];
             const body = <>
-              <span className={styles.date}><CalendarDays size={14} aria-hidden />{row.date ? prettyDate.format(new Date(row.date + "T12:00:00")) : "Без даты"}{row.time ? " · " + row.time + " МСК" : ""}</span>
-              {label && <span className={styles.timing}>{label}</span>}
+              <span className={styles.releaseMeta}><span className={styles.date}><CalendarDays size={14} aria-hidden />{row.date ? prettyDate.format(new Date(row.date + "T12:00:00")) : "Без даты"}{row.time ? " · " + row.time + " МСК" : ""}</span>
+              {label && <span className={styles.timing} title={label}>{label}</span>}</span>
               <strong>{row.title}</strong><span className={styles.tags}>
                 <span className={styles.format}><StudioModuleIcon moduleId={row.moduleId} icon={mod?.icon} size={14}/>{mod?.label ?? row.format}</span><span className={styles.status}>{row.status}</span>
                 {row.tags.map(tag => <span key={tag}>{tag}</span>)}
@@ -237,7 +237,7 @@ export function ScheduleShell({ releases = [], canWrite = false, onAssign, produ
                 {row.details?.map((text, i) => <p key={i}>{text}</p>)}</details>}
               {onComplete && <label className={styles.check}>
                 <input type="checkbox" aria-label={`Выполнение: ${row.title}`}
-                  checked={Boolean(completedAt)} disabled={!canWrite || busy}
+                  checked={Boolean(completedAt)} disabled={!canComplete || busy}
                   onChange={event => { void onComplete(row.id, event.currentTarget.checked); }} />
               </label>}
             </div>;

@@ -126,6 +126,38 @@ export async function saveMonthlyFact(input: unknown, directory?: string, now = 
   return result;
 }
 
+export async function archiveClosedAnalyticsMonths(directory?: string, now = new Date()) {
+  const result = await storage<{ changed: number }>({ op: "archiveClosedMonths", received: now.toISOString() }, directory);
+  if (!directory && result.changed) recentReports.clear();
+  return result;
+}
+
+let archiveTimer: ReturnType<typeof setInterval> | undefined;
+
+export function startMonthlyAnalyticsArchive() {
+  if (archiveTimer) return;
+  let completedMonth = "";
+  let running = false;
+  const tick = async () => {
+    const now = new Date();
+    const month = currentAnalyticsMonth(now);
+    if (running || completedMonth === month) return;
+    running = true;
+    try {
+      await archiveClosedAnalyticsMonths(undefined, now);
+      completedMonth = month;
+    } catch {
+      // Retry on the next tick. Startup also catches up after VPS downtime.
+      console.error("[growth] Не удалось сохранить итоги закрытых месяцев");
+    } finally {
+      running = false;
+    }
+  };
+  void tick();
+  archiveTimer = setInterval(() => void tick(), 60000);
+  archiveTimer.unref();
+}
+
 // Multiple open dashboards share the same short-lived aggregate. All retained values
 // are anonymous aggregates; the private SQLite file remains the source of truth.
 const recentReports = new Map<string, { expires: number; response: Promise<GrowthAnalytics> }>();

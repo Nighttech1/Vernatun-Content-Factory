@@ -15,13 +15,14 @@ type Props = {
   plans: Record<string, { plannedDate: string | null; product: string }>;
   editorial?: EditorialView;
   canWrite: boolean;
+  canComplete: boolean;
   completions: Record<string,string>;
   onComplete: (releaseId: string, completed: boolean) => Promise<void>;
   onAssign: (id: string, date: string) => Promise<boolean>;
   onOpen: (id: string) => void;
 };
 
-export function EditorialPlan({ cards, plans, editorial, onOpen, canWrite, onAssign, completions, onComplete, productionModules }: Props) {
+export function EditorialPlan({ cards, plans, editorial, onOpen, canWrite, canComplete, onAssign, completions, onComplete, productionModules }: Props) {
   const units = new Map(editorial?.plan.units.map(unit => [unit.id, unit]));
   const rows: PlanRelease[] = cards.map(card => {
     const unit = units.get(card.id);
@@ -42,6 +43,6 @@ export function EditorialPlan({ cards, plans, editorial, onOpen, canWrite, onAss
   return <>
     {editorial?.status === "stale" && <p role="status" className={styles.notice}>{editorial.message}</p>}
     {editorial && editorial.conflicts.length > 0 && <p role="status" className={styles.notice}>Есть локальные правки к карточкам: {editorial.conflicts.join(", ")}.</p>}
-    <ScheduleShell productionModules={productionModules} releases={rows} completions={completions} onComplete={onComplete} canWrite={canWrite} onAssign={onAssign} />
+    <ScheduleShell productionModules={productionModules} releases={rows} completions={completions} onComplete={onComplete} canWrite={canWrite} canComplete={canComplete} onAssign={onAssign} />
   </>;
 }

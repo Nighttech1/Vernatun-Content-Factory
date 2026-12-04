@@ -12,13 +12,17 @@ export function useGrowthWorkspace() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const inFlight = useRef(false);
+  const pending = useRef(0);
+  const tail = useRef(Promise.resolve());
+  const latest = useRef<WorkspaceView | null>(null);
   const readSequence = useRef(0);
   const invalidateReads = useCallback(() => { readSequence.current++; }, []);
   const unconfirmed = useRef<{ intent: string; command: WorkspaceCommand } | null>(null);
 
   const apply = useCallback((next: WorkspaceView) => {
-    setView((previous) => !previous || next.revision >= previous.revision ? next : previous);
+    if (latest.current && next.revision < latest.current.revision) return;
+    latest.current = next;
+    setView(next);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -37,21 +41,20 @@ export function useGrowthWorkspace() {
   useEffect(() => {
     let alive = true;
     refresh().catch((failure: Error) => { if (alive) setError(failure.message); }).finally(() => { if (alive) setLoading(false); });
-    const update = () => { if (!inFlight.current && document.visibilityState === "visible") void refresh().catch(() => {}); };
+    const update = () => { if (!pending.current && document.visibilityState === "visible") void refresh().catch(() => {}); };
     const interval = window.setInterval(update, 15000);
     window.addEventListener("focus", update);
     return () => { alive = false; invalidateReads(); window.clearInterval(interval); window.removeEventListener("focus", update); };
   }, [refresh, invalidateReads]);
 
-  const run = useCallback(async (input: CommandInput): Promise<WorkspaceView | null> => {
-    if (inFlight.current || !view) return null;
+  const send = useCallback(async (input: CommandInput): Promise<WorkspaceView | null> => {
+    const view = latest.current;
+    if (!view) return null;
     if (!view.capabilities.writeEnabled || !view.capabilities.csrfToken) {
       setError("Для изменения данных нужен доступ владельца.");
       return null;
     }
-    inFlight.current = true;
-    setBusy(true);
-    setError(null);
+
     const intent = JSON.stringify(input);
     const command = unconfirmed.current?.intent === intent
       ? unconfirmed.current.command
@@ -87,11 +90,20 @@ export function useGrowthWorkspace() {
         setError(`Ответ о сохранении не получен. ${current ? "Показана актуальная серверная версия." : "Не удалось проверить общую версию."} Повтор этого действия отправит тот же запрос.`);
       } else setError(failure instanceof Error ? failure.message : "Не удалось подтвердить сохранение.");
       return null;
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
     }
-  }, [view, apply, refresh]);
+  }, [apply, refresh]);
+
+  const run = useCallback((input: CommandInput): Promise<WorkspaceView | null> => {
+    if (!latest.current || (pending.current && input.type !== "set_release_completed")) return Promise.resolve(null);
+    if (!pending.current) setError(null);
+    pending.current++;
+    setBusy(true);
+    const result = tail.current.then(() => send(input));
+    tail.current = result.then(() => {}, () => {});
+    return result.finally(() => {
+      if (--pending.current === 0) setBusy(false);
+    });
+  }, [send]);
 
   const unlock = useCallback(async (secret: string) => {
     const response = await fetch(ENDPOINT + "/session", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ secret }) });

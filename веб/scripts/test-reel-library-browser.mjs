@@ -60,7 +60,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     const checked=new Date().toISOString(), url="https://www.youtube.com/shorts/QAVideoTest", title="QA · новый Shorts из разведки";
     const fresh={title,url,author:"fixture",tags:["Юмор"],discoveredAt:checked,metricSource:"live_web",
       intelligence:{armenian_context_excerpt:"Шутка про армянское застолье",platform:"youtube", platform_video_id:"QAVideoTest",original_url:url,author:"fixture",last_checked_at:checked,
-        virality_status:"confirmed_popular",video_analysis_method:"transcript",source_urls:[url],evidence:[{source_url:url,excerpt:"QA"}],
+        virality_status:"confirmed_popular",video_analysis_method:"transcript",source_urls:[url],evidence:[{source_url:url,fact:"armenian_context",excerpt:"Шутка про армянское застолье"},{source_url:url,fact:"original_joke_mechanism",excerpt:"Гость берёт ещё одну долму после третьего прощания"}],
         metrics_source_url:url,views:234567,likes:null,metrics_measured_at:null,is_daily_favorite:true}};
     const result={...receipt,runId:receipt.requestId,status:"partial",reason:"Подтверждён один оригинал",deliveredCount:1,targetCount:5,lastAttemptAt:checked,lastSuccessAt:checked};
     await writeFile(path.join(scout,"reel-prototypes.json"),JSON.stringify([fresh,...sample,...rejected]));
@@ -81,9 +81,21 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     const ink = await library.getByRole("button",{name:"Добавить рилс"}).locator("svg").evaluate(el => getComputedStyle(el).color);
     assert(ink.match(/\d+/g)?.slice(0,3).every(value => Number(value) < 50),"Плюс должен быть тёмным: " + ink);
     assert.equal(await library.getByRole("button",{name:/QA · армянский рилс/}).count(),0);
-    await library.getByText("Параметры референсов",{exact:true}).click();
-    await library.getByLabel("Решение").selectOption("unverified");
-    await library.getByRole("button",{name:/QA · армянский рилс/}).first().waitFor();
+    assert.equal(await library.getByText("Параметры референсов",{exact:true}).count(),0);
+    for (const label of ["Поиск референсов","Тег","Сортировка"]) await library.getByLabel(label,{exact:true}).waitFor();
+    const api = origin + "/api/studio-production";
+    const session = await (await ctx.request.get(api + "/session")).json();
+    const catalog = await (await ctx.request.get(api + "/prototypes")).json();
+    const legacy = catalog.items.filter(item => sample.some(row => row.url === item.url));
+    assert.equal(legacy.length,3);
+    for (const item of legacy) assert.equal(item.decision,"unverified");
+    const pinned = legacy.find(item => item.title === sample[2].title);
+    const pin = await ctx.request.patch(api + "/prototypes/" + pinned.id, {
+      headers:{Origin:origin,"X-Growth-CSRF":session.csrfToken}, data:{pinned:true},
+    });
+    assert(pin.ok());
+    await page.reload();
+    await library.getByRole("button",{name:pinned.title,exact:true}).waitFor();
     if (publicDevelopment) {
       assert.equal(await page.getByTestId("production-secret").count(), 0);
       assert.equal(await page.getByRole("button", { name: "Выйти", exact: true }).count(), 0);
@@ -93,7 +105,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
       assert.equal(blocked.status(), 403, "public editing still requires a same-session CSRF token");
     }
     const found = library.getByRole("button",{name:/QA · армянский рилс/});
-    assert.equal(await found.count(),3);
+    assert.equal(await found.count(),1);
     for (const row of rejected) assert.equal(await library.getByText(row.title).count(),0);
     await library.getByLabel("Сортировка").selectOption("likes");
     await found.first().click();
@@ -106,7 +118,6 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await stats.getByText("0",{exact:true}).waitFor();
     assert.equal(await stats.getByText("Нет данных",{exact:true}).count(),2);
     await statsDialog.getByRole("button",{name:"Закрыть прототип"}).click();
-    await library.getByLabel("Решение").selectOption("active");
     const exclusions = path.join(storage,"cards",".prototype-exclusions.json");
     assert.deepEqual(JSON.parse(await readFile(exclusions, "utf8")).filter(code => code.startsWith("QASchedule")),
       ["QASchedule1","QASchedule2","QASchedule3"]);

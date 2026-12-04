@@ -29,6 +29,10 @@ def initialize(db):
         grain TEXT, bucket TEXT, published_day TEXT,
         PRIMARY KEY(source,event_id,name)
     )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS closed_funnel_months (
+        month TEXT PRIMARY KEY, counts_json TEXT NOT NULL, reach_json TEXT NOT NULL,
+        archived_at TEXT NOT NULL
+    )""")
     db.execute("""CREATE TABLE IF NOT EXISTS monthly_funnel_facts (
         month TEXT PRIMARY KEY, counts_json TEXT NOT NULL, revision INTEGER NOT NULL,
         recorded_at TEXT NOT NULL
@@ -50,6 +54,7 @@ def initialize(db):
 
 def ingest(db, request):
     inserted = 0
+    affected_months = set()
     salt = db.execute("SELECT salt FROM private_key WHERE id=1").fetchone()[0]
 
     def private_id(value):
@@ -70,11 +75,18 @@ def ingest(db, request):
                     (request["source"], params[1], name, value, event["contentId"], event["at"],
                      event["month"], event["week"], event.get("period"), event.get("key"), event.get("publishedDay"))
                     for name, value in event["metrics"].items()))
+            if event["kind"] in ("visit", "inquiry", "attendance", "registration"):
+                affected_months.add(event["month"])
+            elif event["kind"] == "reach" and event["period"] == "month":
+                affected_months.add(event["key"])
             inserted += 1
             continue
         digest = db.execute("SELECT digest FROM events WHERE source=? AND event_id=?", params[:2]).fetchone()[0]
         if digest != params[2]:
             raise ValueError("idempotency_conflict")
+    if affected_months:
+        # Late attendance can change the visit ordinal in later months too.
+        archive_closed_months(db, request["received"], min(affected_months))
     return {"accepted": inserted, "replayed": len(request["events"]) - inserted}
 
 
@@ -178,6 +190,29 @@ def periods(db, grain, keys):
         # Sources cannot be joined at the identity level for aggregated Instagram reach.
         rows[key]["counts"]["awareness"] = (rows[key]["reach"]["site"] or 0) + reach
     return list(rows.values())
+
+
+def archive_closed_months(db, timestamp, since="2000-01"):
+    moscow = dt.timezone(dt.timedelta(hours=3))
+    current_month = dt.datetime.fromisoformat(timestamp.replace("Z", "+00:00")).astimezone(moscow).strftime("%Y-%m")
+    if since >= current_month:
+        return 0
+    keys = [row[0] for row in db.execute("""
+        SELECT month FROM events WHERE kind IN ('visit','inquiry','registration','attendance')
+            AND month >= ? AND month < ?
+        UNION
+        SELECT period_key FROM events WHERE kind='reach' AND period='month'
+            AND period_key >= ? AND period_key < ?
+        ORDER BY 1""", (since, current_month, since, current_month))]
+    if not keys:
+        return 0
+    changes = db.total_changes
+    for row in periods(db, "month", keys):
+        db.execute("""INSERT INTO closed_funnel_months VALUES(?,?,?,?) ON CONFLICT(month) DO UPDATE
+            SET counts_json=excluded.counts_json, reach_json=excluded.reach_json, archived_at=excluded.archived_at
+            WHERE counts_json <> excluded.counts_json OR reach_json <> excluded.reach_json""",
+            (row["key"], json.dumps(row["counts"], sort_keys=True), json.dumps(row["reach"], sort_keys=True), timestamp))
+    return db.total_changes - changes
 
 
 def format_stages(grain):
@@ -295,8 +330,18 @@ def report(db, month, module, formats, aliases):
         return scoped_periods(db, grain, keys, module)
 
     months = measured_periods("month", months_ending_at(month))
+    previous_available = None
     if module == "all":
+        previous_available = db.execute("""SELECT MAX(month) FROM (
+            SELECT MAX(month) AS month FROM monthly_funnel_facts WHERE month < ?
+            UNION ALL SELECT MAX(month) FROM closed_funnel_months WHERE month < ?
+        )""", (month, month)).fetchone()[0]
         by_month = {bucket["key"]: bucket for bucket in months}
+        for key, counts_json, reach_json in db.execute(
+                "SELECT month,counts_json,reach_json FROM closed_funnel_months WHERE month BETWEEN ? AND ?",
+                (months[0]["key"], month)):
+            by_month[key]["counts"] = json.loads(counts_json)
+            by_month[key]["reach"] = json.loads(reach_json)
         for key, counts_json, revision, recorded_at in db.execute(
                 "SELECT month,counts_json,revision,recorded_at FROM monthly_funnel_facts WHERE month BETWEEN ? AND ?",
                 (months[0]["key"], month)):
@@ -326,7 +371,7 @@ def report(db, month, module, formats, aliases):
     reported_fact = months[-1].get("reportedFact")
     if reported_fact:
         latest_updates.append(reported_fact["recordedAt"])
-    return {"reportedFact": reported_fact, "module": module, "metrics": months[-1]["metrics"], "impactMetrics": impact_metrics, "comparison": comparison, "month": month, "counts": months[-1]["counts"], "reach": months[-1]["reach"],
+    return {"previousAvailableMonth": previous_available, "reportedFact": reported_fact, "module": module, "metrics": months[-1]["metrics"], "impactMetrics": impact_metrics, "comparison": comparison, "month": month, "counts": months[-1]["counts"], "reach": months[-1]["reach"],
             "months": months, "weeks": weeks, "days": days, "impact": impact, "sources": sources,
             "updatedAt": max(latest_updates, default=None)}
 
@@ -359,6 +404,9 @@ def main():
         if request["op"] == "write":
             db.execute("BEGIN IMMEDIATE")
             result = ingest(db, request)
+        elif request["op"] == "archiveClosedMonths":
+            db.execute("BEGIN IMMEDIATE")
+            result = {"changed": archive_closed_months(db, request["received"])}
         elif request["op"] == "monthlyFact":
             db.execute("BEGIN IMMEDIATE")
             result = save_monthly_fact(db, request)
