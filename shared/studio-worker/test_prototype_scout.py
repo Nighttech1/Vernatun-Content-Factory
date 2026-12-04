@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from intelligence_evidence import Rejected, confirms_count, iso, normalize
 from intelligence_search import search
-from intelligence_web import WebReceipt, clean_text, public_url, verify_sources
+from intelligence_web import WebReceipt, clean_text, html_evidence, public_url, verify_sources
 from prototype_scout import REPO, REQUEST, atomic_json, load_defaults, read, run_scout, schedule
 from runtime import Failure, run
 
@@ -84,13 +84,41 @@ class Evidence(unittest.TestCase):
         c["evidence"]=[{"fact":"armenian_context","source_url":source,"excerpt":"Armenian family"}]
         c["metric_snapshots"]=[]
         tr={"urls":[source],"snippets":{source:["Armenian family"]},"opened":[]}
-        with patch("intelligence_web.public_page",return_value=c["original_url"]) as fetch:
+        with patch("intelligence_web.public_page",return_value=(c["original_url"],set())) as fetch:
             verify_sources([c],tr,lambda:None)
         fetch.assert_called_once()
         self.assertEqual(self.check(c,tr)["original_url"],c["original_url"])
         with patch("intelligence_web.public_page",side_effect=TimeoutError):
             verify_sources([c],tr,lambda:None)
         with self.assertRaises(Rejected): self.check(c,tr)
+
+    def test_resolve_unknown_permalink_only_from_unique_verified_article_embed(self):
+        source="https://example.com/editorial"
+        quote="Armenian family in Yerevan"
+        link="https://www.instagram.com/reel/Short_ABC-1/"
+        embed='<blockquote data-instgrm-permalink="'+link+'?tracking=1"></blockquote>'
+        unrelated='<iframe src="https://www.instagram.com/reel/Different_ID/embed/"></iframe>'
+        cases=[
+            (f"<p>{quote}</p>{embed}",True),
+            (f"<p>{quote}</p>{embed}{embed}",True),
+            (f"<p>{quote}</p>{embed}{unrelated}",False),
+            (f"<p>{quote}</p>",False),
+            ("<p>unrelated text</p>"+embed,False),
+            (f'<p>{quote}</p><a href="https://example.org/?q={link}">site</a>',False),
+            (f'<p>{quote}</p><iframe src="https://www.youtube.com/shorts/Short_ABC-1"></iframe>',False),
+        ]
+        for html,accepted in cases:
+            with self.subTest(html=html):
+                c={"original_url":None,"evidence":[{"fact":"armenian_context","excerpt":quote,"source_url":source}]}
+                tr={"urls":[source],"snippets":{source:[quote+" "+link]},"opened":[]}
+                with patch("intelligence_web.public_page",return_value=html_evidence(html)) as fetch:
+                    verify_sources([c],tr,lambda:None)
+                fetch.assert_called_once()
+                if accepted:
+                    self.assertEqual(self.check(c,tr)["original_url"],link)
+                else:
+                    self.assertIsNone(c["original_url"])
+                    with self.assertRaises(Rejected): self.check(c,tr)
 
     def test_budget_recovery_uses_no_further_web_queries(self):
         settings={**self.settings,"max_queries":1}
@@ -148,7 +176,7 @@ class Evidence(unittest.TestCase):
     def test_genuine_receipt_without_matching_snippet_rechecks_public_page(self):
         c=candidate()
         tr={"urls":[c["original_url"]],"snippets":{},"opened":[]}
-        with patch("intelligence_web.public_page",return_value="") as verify:
+        with patch("intelligence_web.public_page",return_value=("",set())) as verify:
             verify_sources([c],tr,lambda:None)
         verify.assert_called_once()
         self.assertFalse(tr["opened"])

@@ -129,20 +129,15 @@ def clean_text(value):
     return " ".join(unicodedata.normalize("NFKC", html.unescape(value)).casefold().split())
 
 
-def public_page(url, timeout):
-    """Read one already-discovered public page without credentials, redirects, scripts or third-party extractors."""
-    from http.client import HTTPSConnection
+def html_evidence(document):
     from html.parser import HTMLParser
-    from ipaddress import ip_address
-    import socket
-    import ssl
-    import time
 
     class PageText(HTMLParser):
         def __init__(self):
             super().__init__(convert_charrefs=True)
             self.hidden=False
             self.parts=[]
+            self.reel_codes=set()
         def handle_starttag(self, tag, attrs):
             attr=dict(attrs)
             if tag in ("script","style"):
@@ -150,10 +145,14 @@ def public_page(url, timeout):
             if tag=="meta" and attr.get("content"):
                 self.parts.append(attr["content"])
             if tag in ("a","blockquote","iframe"):
-                for key in ("href","data-instgrm-permalink","src"):
+                for key in {"a": ("href",), "blockquote": ("data-instgrm-permalink",),"iframe": ("src",)}[tag]:
                     link = attr.get(key)
                     if link and "instagram.com/" in link:
                         self.parts.append(link)
+                        parsed=urlsplit(public_url(link) or "")
+                        match=re.fullmatch(r"/(?:[\w.-]{1,30}/)?reels?/([\w-]{3,64})(?:/embed(?:/captioned)?)?/?", parsed.path,re.ASCII)
+                        if host_is(parsed.hostname or "", "instagram.com") and match:
+                            self.reel_codes.add(match[1])
             if tag=="time" and attr.get("datetime"):
                 self.parts.append(attr["datetime"])
         def handle_endtag(self,tag):
@@ -163,14 +162,28 @@ def public_page(url, timeout):
             if not self.hidden:
                 self.parts.append(data)
 
+    parsed=PageText()
+    parsed.feed(document)
+    parsed.close()
+    return " ".join(parsed.parts)[:500000],parsed.reel_codes
+
+
+def public_page(url, timeout):
+    """Read one already-discovered public page without credentials, redirects, scripts or third-party extractors."""
+    from http.client import HTTPSConnection
+    from ipaddress import ip_address
+    import socket
+    import ssl
+    import time
+
     if not public_url(url):
-        return ""
+        return "",set()
     p=urlsplit(url)
     end=time.monotonic()+timeout
     # Resolve once and pin the checked IP while retaining the original SNI/hostname for TLS.
     choices=socket.getaddrinfo(p.hostname,443,type=socket.SOCK_STREAM)
     if not choices or any(not ip_address(a[4][0]).is_global for a in choices):
-        return ""
+        return "",set()
     af,kind,proto,_,sockaddr=choices[0]
     with socket.socket(af,kind,proto) as raw:
         raw.settimeout(timeout)
@@ -183,15 +196,20 @@ def public_page(url, timeout):
                          headers={"Accept":"text/html,text/plain","User-Agent":"Vernatun-Reference-Verifier/1.0"})
             resp=conn.getresponse()
             if resp.status!=200 or resp.getheader("Content-Type","").split(";")[0] not in ("text/html","text/plain","application/xhtml+xml"):
-                return ""
+                return "",set()
             data=bytearray()
             while len(data)<1_200_000 and time.monotonic()<end:
                 chunk=resp.read1(32768)
                 if not chunk: break
                 data.extend(chunk)
-            parsed=PageText()
-            parsed.feed(data.decode("utf-8",errors="replace"))
-            return " ".join(parsed.parts)[:500000]
+            document=data.decode("utf-8",errors="replace")
+            if resp.getheader("Content-Type","").split(";")[0] == "text/plain":
+                return document[:500000],set()
+            page,codes=html_evidence(document)
+            # A partial document could hide another, conflicting embedded Reel.
+            if len(data)>=1_200_000 or time.monotonic()>=end:
+                codes=set()
+            return page,codes
         finally:
             conn.close()
 
@@ -207,7 +225,8 @@ def verify_sources(candidates, trace, guard):
     urls=set(trace["urls"])
     wanted={}
     expected_codes={}
-    for c in candidates:
+    unresolved={}
+    for index,c in enumerate(candidates):
         if not isinstance(c,dict):
             continue
         for field in ("evidence","metric_snapshots"):
@@ -219,25 +238,37 @@ def verify_sources(candidates, trace, guard):
                     quote=e.get("excerpt") or e.get("evidence_excerpt")
                     if isinstance(quote,str) and 3<=len(quote)<=750:
                         wanted.setdefault(u,[]).append(quote)
+                        if c.get("original_url") is None and e.get("fact")=="armenian_context" and source_type(u)=="open_web":
+                            unresolved.setdefault(u,[]).append((index,quote))
                         expected_codes.setdefault(u,set()).update(instagram_codes(str(c.get("original_url",""))))
     texts={u:" ".join(trace.get("snippets",{}).get(u,[])) for u in wanted}
+    resolved={}
     opened=set()
     deadline=time.monotonic()+75
     for u,quotes in list(wanted.items())[:40]:
         guard()
         snippet = clean_text(texts[u])
         linked = source_type(u) != "open_web" or instagram_codes(texts[u]) == expected_codes[u]
-        if linked and all(clean_text(q) in snippet for q in quotes):
+        if u not in unresolved and linked and all(clean_text(q) in snippet for q in quotes):
             continue
         remaining=deadline-time.monotonic()
         if remaining<0.5:
             break
         try:
-            page=public_page(u,min(6,remaining))
+            page,codes=public_page(u,min(6,remaining))
         except (OSError,HTTPException,ValueError):
-            page=""
+            page,codes="",set()
         if page:
             texts[u]+=" "+page
             opened.add(u)
+            if len(codes)==1 and u in unresolved:
+                code=next(iter(codes))
+                document=clean_text(page)
+                for index,quote in unresolved[u]:
+                    if clean_text(quote) in document:
+                        resolved.setdefault(index,set()).add(code)
+    for index,codes in resolved.items():
+        if len(codes)==1:
+            candidates[index]["original_url"]="https://www.instagram.com/reel/"+next(iter(codes))+"/"
     trace["page_text"]=texts
     trace["opened"]=sorted(opened)
