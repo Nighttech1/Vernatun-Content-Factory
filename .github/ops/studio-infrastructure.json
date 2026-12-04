@@ -1,5 +1,4 @@
 {
-  "operation": "update-worker-software",
-  "previousWorker": "478977fd8d4ed638dc9fb09f85f3ad5a9c7f91f4",
+  "operation": "storage-audit",
   "attempt": 1
 }
