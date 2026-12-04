@@ -2,7 +2,10 @@
 # Sourced by the guarded deploy preflight and the pinned web release.
 stream_anchor_name=20261201T074131Z-18ccac527cce59ec9c4cc2c3546135f75de126af
 stream_anchor_digest=8545529760ae6d6f3dc77f3b1a688e1457588238dc3953f947a321c4f45c6fcf
-stream_delta_limit=$((192 * 1024 * 1024))
+# The last verified delta was 42,444 bytes. Enforce a 16-MiB ceiling
+# on the actual encoder before it can consume the reserved working space.
+# Larger changes abort the release before switching the web service.
+stream_delta_limit=$((16 * 1024 * 1024))
 stream_safety=$((256 * 1024 * 1024))
 
 stream_check_anchor() {
