@@ -8,7 +8,7 @@ import unittest
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from intelligence_config import ConfigError, config_operation, load_defaults, load_settings, remember_worker_settings, versioned, REQUEST, validate, TOPIC_SCOPE, OLD_SCOPE
+from intelligence_config import ConfigError, config_operation, load_defaults, load_settings, remember_worker_settings, versioned, REQUEST, validate, TOPIC_POLICY
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -35,9 +35,9 @@ class IntelligenceSettingsTests(unittest.TestCase):
         self.validate(self.default)
         self.assertEqual([p["id"] for p in self.default["profiles"]], self.default["profile_ids"])
         self.assertTrue(all(len(p["prompt"]) > 60 and len(p["queries"]) >= 4 for p in self.default["profiles"]))
-        self.assertEqual(self.default["schedule_days"], list(range(1,8)))
+        self.assertEqual(self.default["schedule_days"], [3,7])
         self.assertEqual(self.default["schedule_time"], "10:00")
-        self.assertEqual(self.default["target_count"], 5)
+        self.assertEqual(self.default["target_count"], 10)
 
     def test_immutable_revisions_and_stale_editor(self):
         old_version = self.default["revision"]
@@ -65,7 +65,7 @@ class IntelligenceSettingsTests(unittest.TestCase):
     def test_existing_profiles_are_scoped_without_rewriting_history(self):
         old = copy.deepcopy(self.default)
         old.pop("topic_policy")
-        old["prompts"]["system"] = OLD_SCOPE
+        old["prompts"]["system"] = "Старый поиск Shorts"
         old["profiles"][0].update(prompt="Моя инструкция", queries=["solo actor POV", "армянский юмор"])
         old = versioned(old)
         cards = self.root/"cards"
@@ -73,10 +73,9 @@ class IntelligenceSettingsTests(unittest.TestCase):
         (cards/".reels-intelligence-settings.json").write_text(json.dumps(old))
         remember_worker_settings(self.root,old)
         updated = self.call("ReadSettings")
-        self.assertNotIn(OLD_SCOPE,updated["prompts"]["system"])
-        self.assertIn("Моя инструкция",updated["profiles"][0]["prompt"])
-        self.assertTrue(all(TOPIC_SCOPE in p["prompt"] for p in updated["profiles"]))
-        self.assertEqual(updated["profiles"][0]["queries"],["Armenian comedy solo actor POV", "армянский юмор"])
+        self.assertEqual(updated["topic_policy"], TOPIC_POLICY)
+        self.assertEqual(updated["prompts"]["system"], self.default["prompts"]["system"])
+        self.assertEqual(updated["profiles"][0]["prompt"],"Моя инструкция")
         self.assertEqual(load_settings(self.root,REPO,old["revision"]),old)
         self.call("SaveSettings",expectedRevision=updated["revision"],settings={"target_count":8})
         self.assertEqual(self.call("ReadSettings")["profiles"],updated["profiles"])
@@ -88,16 +87,13 @@ class IntelligenceSettingsTests(unittest.TestCase):
                       {"prompts":{"writer":"x"}},{"profile_ids":["R99"]}):
             with self.subTest(patch=patch), self.assertRaises(ConfigError):
                 self.change(**patch)
-        with self.assertRaises(ConfigError) as cm:
-            self.start(profile_ids=["R06"],overrides={"max_actors":1})
-        self.assertEqual(cm.exception.code, "intelligence_filter_conflict")
-        # Alternative actor profiles are OR; the independent constraint is AND.
-        started = self.start(profile_ids=["R01","R06"],overrides={"max_actors":1,"platforms":["youtube"],"target_count":3})
-        snap = json.loads((self.root/"cards"/REQUEST).read_text())
-        self.assertEqual(snap["settings"]["priority_platform"],"youtube")
-        self.assertEqual(snap["settings"]["target_count"],3)
-        self.assertEqual(snap["settings"]["max_actors"],1)
-        self.assertEqual(self.call("ReadSettings")["target_count"],5)
+        with self.assertRaises(ConfigError):
+            self.start(overrides={"platforms":["youtube"]})
+        started=self.start()
+        snap=json.loads((self.root/"cards"/REQUEST).read_text())
+        self.assertEqual(snap["settings"]["platforms"],["instagram"])
+        self.assertEqual(snap["settings"]["target_count"],5)
+        self.assertEqual(self.call("ReadSettings")["target_count"],10)
         self.assertEqual(self.call("ReadRuns")["pending"]["requestId"],started["requestId"])
 
     def test_archived_editions_and_index_budget(self):

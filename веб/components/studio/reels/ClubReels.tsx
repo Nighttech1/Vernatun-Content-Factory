@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Archive, Radio } from "lucide-react";
 import { ReelFilters, matchesReel, reelTags, uniqueTags, type ReelSort } from "./ReelFilters";
 import { ReelGalleryCard } from "./ReelGalleryCard";
-import { productionRequest, type CardSummary } from "../production/client";
+import { errorText, productionRequest, type CardSummary } from "../production/client";
 import type { FeedPost } from "@/lib/studio/feed-types";
 import { embedUrl } from "./embed";
 import styles from "./gallery.module.css";
@@ -25,6 +25,16 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<ReelSort>("recent");
   const [tag, setTag] = useState("");
+  const [removed, setRemoved] = useState<Set<string>>(() => new Set());
+  const [removeError, setRemoveError] = useState("");
+  async function remove(kind: "draft" | "published", id: string) {
+    if (!csrf) return;
+    setRemoveError("");
+    try {
+      await productionRequest(`/own-reels/${kind}/${encodeURIComponent(id)}`, {method:"DELETE"}, csrf);
+      setRemoved(previous => new Set(previous).add(kind + "/" + id));
+    } catch (error) { setRemoveError(errorText(error)); }
+  }
   const published = tab ? tab === "published" : loading || posts.length > 0 || drafts.length === 0;
   const lane = useRef<HTMLElement>(null);
   const positions = useRef({published:0, drafts:0});
@@ -37,16 +47,16 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
     if (lane.current) lane.current.scrollTop = positions.current[published ? "published" : "drafts"];
   }, [published]);
   const sources = useMemo(() => ({
-    published: posts.map(post => ({
+    published: posts.filter(post => !removed.has("published/" + post.id)).map(post => ({
       title:post.title, description:post.description, author:post.username, counts:post.reelMetrics,
       tags:post.sourceMode === "live" ? reelTags(post.topicTags, post.title, post.description) : [],
       post, card:undefined,
     })),
-    drafts: drafts.map(card => ({
+    drafts: drafts.filter(card => !removed.has("draft/" + card.id)).map(card => ({
       title:card.title, description:card.brief, author:undefined, counts:undefined,
       tags:reelTags(card.tags,card.title,card.brief), post:undefined, card,
     })),
-  }), [posts,drafts]);
+  }), [posts,drafts,removed]);
   // Captions are external historical records. Resolve their tags against the owner's current
   // names, including suppressed tags, without rewriting the original Instagram caption.
   const namesKey = JSON.stringify([...new Set([...sources.published,...sources.drafts].flatMap(item=>item.tags))]
@@ -104,9 +114,10 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
       </div>
     </header>
     <ReelFilters ours query={query} setQuery={setQuery} tag={activeTag} setTag={setTag} tags={tags} sort={ranking} setSort={setSort} metrics={published}/></div>
+    {removeError && <p role="alert">{removeError}</p>}
     <div className={styles.list} data-testid="carousel-ours-scroll">
       {visible.map(({post,card,tags:cardTags}) => {
-        if (card) return <ReelGalleryCard draft key={card.id} title={card.title} description={card.brief} tags={cardTags} cover={card.coverUrl} href={"?edit=" + encodeURIComponent(card.id)}/>;
+        if (card) return <ReelGalleryCard draft key={card.id} onRemove={csrf && !shorts ? () => remove("draft",card.id) : undefined} title={card.title} description={card.brief} tags={cardTags} cover={card.coverUrl} href={"?edit=" + encodeURIComponent(card.id)}/>;
         if (!post) return null;
         // Instagram sometimes returns /p/ permalinks for media marked REELS.
         const embed = post.permalink && embedUrl(post.permalink.replace(/\/p\/([\w-]+)\/?$/, "/reel/$1/"));
@@ -114,7 +125,7 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
           post.mediaUrl && failedVideo !== post.id ? <video controls playsInline autoPlay preload="metadata" src={post.mediaUrl} poster={post.thumbUrl}
             aria-label={post.title} onError={() => setFailedVideo(post.id)}/> :
           embed ? <iframe title={post.title} src={embed} allowFullScreen/> : <p role="status">Видео временно недоступно.</p>;
-        return <ReelGalleryCard key={post.id} tags={cardTags} title={post.title} description={post.description} cover={post.thumbUrl}
+        return <ReelGalleryCard key={post.id} onRemove={csrf && !shorts ? () => remove("published",post.id) : undefined} tags={cardTags} title={post.title} description={post.description} cover={post.thumbUrl}
           onOpen={() => setPlaying(post.id)} player={player} counts={post.reelMetrics || {}}/>;
       })}
       {!visible.length && <p role="status" className={styles.empty}>{(query.trim() || activeTag) && items.length ? "По этому фильтру рилсов нет." : published ? loading ? "Загружаем рилсы…" : shorts ? "В ленте пока нет опубликованных Shorts." : "В ленте пока нет опубликованных рилсов." : "Черновиков пока нет."}</p>}

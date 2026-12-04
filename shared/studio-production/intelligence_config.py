@@ -68,33 +68,17 @@ def versioned(settings):
     return {**settings, "revision": digest(settings), "prompt_version": digest([settings["prompts"], settings["profiles"]])}
 
 
-TOPIC_SCOPE = "Ищи юмор об Армении, армянах, армянском языке, быте и диаспоре. Армянский контекст должен быть в шутке оригинала и подтверждаться цитатой из этого ролика."
-OLD_SCOPE = "Не ограничивай поиск армянской тематикой."
-OLD_R15 = "а также универсальный юмор про изучение языков, двуязычие и культурные различия"
-NEW_R15 = "в которых юмор связан с армянским языком, двуязычием или культурой Армении"
+TOPIC_POLICY = "instagram_ranked_v2"
 
 
-def apply_topic_policy(settings):
-    """Upgrade current settings in memory. Historical prompt revisions remain byte-for-byte accessible."""
-    if settings.get("topic_policy") == "armenian_humor_v1":
+def current_policy(settings, repo):
+    if settings.get("topic_policy") == TOPIC_POLICY:
         return settings
-    def scope(prompt, limit):
-        prompt = prompt.replace(OLD_SCOPE, "").replace(OLD_R15, NEW_R15).strip()
-        # A full-length custom prompt is kept verbatim; the worker enforces the scope separately.
-        combined = TOPIC_SCOPE + "\n" + prompt
-        return combined if len(combined) <= limit else prompt
-
-    prompts = {**settings["prompts"], "system": scope(settings["prompts"]["system"], 18000)}
-    profiles = []
-    for profile in settings["profiles"]:
-        queries = []
-        for q in profile["queries"]:
-            prefix = "армянский юмор " if re.search("[а-яё]", q, re.I) else "Armenian comedy "
-            if not re.search(r"armen|армян|армени|հայ", q, re.I) and len(prefix + q) <= 220:
-                q = prefix + q
-            queries.append(q)
-        profiles.append({**profile, "prompt":scope(profile["prompt"],12000), "queries":list(dict.fromkeys(queries))})
-    return versioned({**settings, "prompts":prompts, "profiles":profiles, "topic_policy":"armenian_humor_v1"})
+    base = Path(repo) / "shared/studio-production/reels-intelligence"
+    prompts = {**settings["prompts"], "system": (base / "system.md").read_text().strip()}
+    return versioned({**settings, "prompts": prompts, "platforms": ["instagram"], "sources": ["instagram", "open_web"],
+                      "priority_platform": "instagram", "schedule_days": [3, 7], "target_count": 10,
+                      "topic_policy": TOPIC_POLICY})
 
 
 def load_defaults(repo):
@@ -103,7 +87,7 @@ def load_defaults(repo):
     settings["prompts"] = {name: (base / (name + ".md")).read_text().strip() for name in ("system", "writer", "director")}
     for profile in settings["profiles"]:
         profile["prompt"] = (base / (profile["id"] + ".md")).read_text().strip()
-    return apply_topic_policy(settings)
+    return versioned({**settings, "topic_policy": TOPIC_POLICY})
 
 
 def read_json(path, default=None, *, limit=8 * 1024**2):
@@ -128,12 +112,12 @@ def load_settings(root, repo, revision=None):
         saved = load_defaults(Path(repo))
     if revision is not None:
         check(saved["revision"] == revision, "intelligence_revision_missing", 404)
-    return saved if revision is not None else apply_topic_policy(saved)
+    return saved if revision is not None else current_policy(saved, repo)
 
 
 def validate(settings, defaults):
     check(set(settings) - {"topic_policy"} == set(defaults) - {"topic_policy"})
-    check(settings.get("topic_policy", "armenian_humor_v1") == "armenian_humor_v1")
+    check(settings.get("topic_policy") == TOPIC_POLICY)
     for k, (lo, hi) in BOUNDS.items():
         check(integer(settings[k], lo, hi))
     factor = settings["relative_multiplier"]
@@ -144,8 +128,8 @@ def validate(settings, defaults):
     windows = settings["freshness_windows_days"]
     check(sequence(windows, lambda n: integer(n, 1, 30), 30, 1) and windows == sorted(windows))
     check(sequence(settings["profile_ids"], lambda x: x in IDS, 15, 1))
-    check(sequence(settings["platforms"], lambda x: x in PLATFORMS, 3, 1))
-    check(sequence(settings["sources"], lambda x: x in SOURCES, len(SOURCES), 1))
+    check(settings["platforms"] == ["instagram"])
+    check("instagram" in settings["sources"] and sequence(settings["sources"], lambda source: source in ("instagram", "open_web"), 2, 1))
     check(settings["priority_platform"] in settings["platforms"])
     for key in ("humor_tags", "countries", "languages"):
         check(sequence(settings[key], lambda x: string(x, 60), 40, 1 if key == "languages" else 0))
@@ -166,14 +150,6 @@ def validate(settings, defaults):
         check(p["meme_insert_required"] is None or type(p["meme_insert_required"]) is bool)
         check(sequence(p["queries"], lambda q: string(q, 220), 40, 1))
     check(len(json.dumps(settings, ensure_ascii=False).encode()) < 330000, "intelligence_settings_too_large", 413)
-
-
-def compatible(settings):
-    choices = [p for p in settings["profiles"] if p["id"] in settings["profile_ids"]]
-    return any(max(settings["min_actors"], p["min_actors"]) <= min(settings["max_actors"], settings["max_total_crew"], p["max_actors"])
-               and p["min_cuts"] <= settings["max_cuts"]
-               and (settings["meme_insert_required"] is None or p["meme_insert_required"] in (None, settings["meme_insert_required"]))
-               for p in choices)
 
 
 @contextlib.contextmanager
@@ -280,7 +256,6 @@ def config_operation(params, root, repo, resolve_tags=None):
             check(isinstance(patch, dict) and not ({"revision", "prompt_version"} & set(patch)))
             config = {**current, **patch}
             validate(config, defaults)
-            check(compatible(config), "intelligence_filter_conflict")
             config = versioned(config)
             remember(folder, current)
             remember(folder, config)
@@ -313,11 +288,10 @@ def config_operation(params, root, repo, resolve_tags=None):
             return {**receipt, "state": "existing"}
         overrides = params.get("overrides", {})
         check(isinstance(overrides, dict) and set(overrides) <= OVERRIDES)
-        config = {**current, **overrides, "profile_ids": params.get("profile_ids", current["profile_ids"])}
+        config = {**current, "target_count": 5, **overrides, "profile_ids": params.get("profile_ids", current["profile_ids"])}
         if isinstance(overrides.get("platforms"), list) and config["platforms"] and config["priority_platform"] not in config["platforms"]:
             config["priority_platform"] = config["platforms"][0]
         validate(config, defaults)
-        check(compatible(config), "intelligence_filter_conflict")
         tags = params.get("tags", [])
         check(sequence(tags, lambda t: string(t, 60), 32))
         if resolve_tags:

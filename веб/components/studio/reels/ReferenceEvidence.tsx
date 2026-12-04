@@ -7,7 +7,7 @@ export const num = (value: unknown) => typeof value === "number" && Number.isFin
 export const objects = (value: unknown): Intel[] => Array.isArray(value) ? value.filter(v => v && typeof v === "object" && !Array.isArray(v)) : [];
 export const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter(v => typeof v === "string") : [];
 const labels: Record<string,string> = {
-  instagram:"Instagram", youtube:"YouTube Shorts", tiktok:"TikTok", confirmed_viral:"Подтверждённая вирусность", confirmed_popular:"Подтверждённая популярность", verified_topic:"Популярность не подтверждена", growing_trend:"Растущий тренд", hypothesis:"Гипотеза",
+  ranked:"В подборке",instagram:"Instagram", youtube:"YouTube Shorts", tiktok:"TikTok", confirmed_viral:"Подтверждённая вирусность", confirmed_popular:"Подтверждённая популярность", verified_topic:"Популярность не подтверждена", growing_trend:"Растущий тренд", hypothesis:"Гипотеза",
   status_source:"Статус источника",source:"Источник",original_opened:"Оригинал открылся",source_link:"Ссылка из подтверждённого источника",full_video:"Видео просмотрено полностью",partial_video:"Просмотрен фрагмент видео",transcript:"По транскрипту",third_party_description:"По описанию стороннего источника",metadata_only:"По метаданным",original_platform:"Площадка оригинала",evidence_excerpt:"Цитата источника",excerpt:"Цитата",
   verified:"Подтверждено", verified_original:"Оригинал подтверждён", visual:"Просмотр видео", direct_video:"Просмотр видео", text_only:"Только текст", source_description:"По описанию источника", third_party:"Сторонний замер",
   virality:"Вирусность", original_virality:"Вирусность оригинала", shareability:"Потенциал пересылки", production:"Производство", ease:"Простота съёмки", simplicity:"Простота съёмки", audience_fit:"Аудитория", audience:"Аудитория", freshness:"Свежесть", hook:"Хук",
@@ -33,7 +33,7 @@ export function Value({value}: {value:unknown}): ReactNode {
   return null;
 }
 export function intelSummary(i: Intel) {
-  const items = [i.is_daily_favorite && "★ Фаворит", label(i.platform), label(i.virality_status), label(i.verification_status)];
+  const items = [i.is_daily_favorite && "★ Фаворит", label(i.platform), i.virality_status !== "ranked" && label(i.virality_status), label(i.verification_status)];
   for (const [key,unit] of [["total_score","/100"],["total_crew_count"," чел."],["shooting_minutes"," мин"],["difficulty","/5"],["cuts_count"," скл."]])
     if (num(i[key]) !== undefined) items.push(String(i[key])+unit);
   return items.filter(Boolean).join(" · ");

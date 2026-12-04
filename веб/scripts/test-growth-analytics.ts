@@ -21,7 +21,7 @@ async function testAnalyticsWhilePlanLocked(directory: string) {
     const { getWorkspaceStore } = await import("../lib/growth-center/workspace-store");
     const { getGrowthCenterData } = await import("../lib/growth-center/server");
     const { GET } = await import("../app/api/growth-workspace/analytics/route");
-    const { analyticsFormats } = await import("../lib/growth-center/analytics-formats");
+    const { analyticsFormats, dashboardReport } = await import("../lib/growth-center/analytics-formats");
     const get = (module = "all") => GET(new Request("https://localhost/api/growth-workspace/analytics?month=2026-08&module=" + module));
     const cards = await getWorkspaceStore().readCardSnapshot();
     assert.deepEqual(cards.map(card => card.id), getGrowthCenterData().content.map(card => card.id));
@@ -48,6 +48,21 @@ async function testAnalyticsWhilePlanLocked(directory: string) {
     const result = await get();
     assert.equal(result.status, 200, await result.clone().text());
     assert.deepEqual((await result.json()).counts, counts);
+    const latest = await dashboardReport("2026-09", "all", true);
+    assert.equal(latest.month, "2026-08", "The first dashboard view shows the last recorded club month");
+    assert.deepEqual(latest.counts, counts);
+    const explicitMonth = await dashboardReport("2026-09", "all");
+    assert.equal(explicitMonth.month, "2026-09");
+    assert.equal(explicitMonth.counts.awareness, null);
+    const formatMonth = await dashboardReport("2026-09", "custom-reels", true);
+    assert.equal(formatMonth.month, "2026-09");
+    assert.equal(formatMonth.counts.awareness, null);
+    await recordAnalyticsEvents("instagram", [
+      {id:"zero-september",kind:"reach",period:"month",key:"2026-09",value:0,at:stamp},
+    ], undefined, new Date(stamp));
+    const current = await dashboardReport("2026-09", "all", true);
+    assert.equal(current.month, "2026-09");
+    assert.equal(current.counts.awareness, 0);
     const formats = await analyticsFormats();
     assert.equal(formats.cards[published.id], "custom-reels");
     assert.equal(formats.aliases.FixtureLocked1, published.id);

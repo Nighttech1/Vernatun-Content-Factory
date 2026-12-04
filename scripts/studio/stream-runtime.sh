@@ -39,9 +39,23 @@ stream_find_previous_archive() (
   return 1
 )
 
+# The immutable web program can be compressed to a byte counter before staging.
+# Reserve the measured output plus 4 MiB and enforce that same bound on the writer.
+stream_archive_budget() (
+  set -euo pipefail
+  local root=$1 bytes
+  [[ -d "$root" ]]
+  bytes=$(tar -C "$root" -czf - . | wc -c)
+  [[ "$bytes" =~ ^[[:space:]]*[1-9][0-9]*$ ]]
+  echo $((bytes + 4194304))
+)
+
 stream_web_budget() {
-  local old=$1 app=$2 db archive_budget=$((2 * $1 + 33554432))
-  if [[ "${3:-}" = verified ]]; then archive_budget=0; fi
+  local old=$1 app=$2 db archive_budget=0
+  if [[ "${3:-}" != verified ]]; then
+    archive_budget=$(stream_archive_budget /opt/content-factory/current) || return 1
+    (( archive_budget <= 2 * old + 33554432 )) || return 1
+  fi
   db=$(find /var/lib/content-factory -type f \( -path '*/analytics/events.sqlite3' -o -path '*/analytics/events.sqlite3-wal' \) -printf '%s\n' | awk '{s+=$1}END{printf "%.0f",s}') || return 1
   # The prior release tar has an enforced bound even for many small files.
   echo $((archive_budget + 2 * db + app + stream_delta_limit + stream_safety))

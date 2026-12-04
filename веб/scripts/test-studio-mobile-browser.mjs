@@ -85,13 +85,32 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
 
     const view = await (await page.request.get(origin + "/api/growth-workspace")).json();
     const sourceCard = code => view.cards.find(card => new RegExp("^V-\\d{6}-" + code + "-").test(card.id)).id;
+    const month = new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Moscow",year:"numeric",month:"2-digit"}).format(new Date());
+    const previous = new Date(month + "-01T12:00:00Z");
+    previous.setUTCMonth(previous.getUTCMonth() - 1);
+    const historicVisit = await page.request.post(origin + "/api/growth-workspace/analytics/events", {
+      headers:{Authorization:"Bearer " + eventSecret},
+      data:{source:"site",events:[{kind:"visit",id:"qa-last-measured",personId:"qa-historical-reader",at:previous.toISOString()}]},
+    });
+    assert(historicVisit.ok());
+    await visit("/growth", "growth-center-funnel");
+    const awarenessCount = page.getByTestId("growth-stage-awareness").locator("strong");
+    await awarenessCount.filter({hasText:/^1$/}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("month"), null);
+    await page.getByTestId("growth-period-next").tap();
+    await awarenessCount.filter({hasText:"Нет данных"}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("month"), month);
+    await page.reload();
+    await awarenessCount.filter({hasText:"Нет данных"}).waitFor();
+    await page.goBack();
+    await awarenessCount.filter({hasText:/^1$/}).waitFor();
+
     const ingest = await page.request.post(origin + "/api/growth-workspace/analytics/events",{
       headers:{Authorization:"Bearer " + eventSecret},
       data:{source:"site",events:[sourceCard("REL"),sourceCard("REL"),sourceCard("CAR")].map((contentId,i) =>
         ({kind:"visit",id:"qa-visit-" + i,personId:"qa-reader-" + i,at:new Date().toISOString(),contentId}))},
     });
     assert(ingest.ok(),"Загрузка показателей в изолированный ситцентр");
-    const month = new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Moscow",year:"numeric",month:"2-digit"}).format(new Date());
     const media = await page.request.post(origin + "/api/growth-workspace/analytics/events",{
       headers:{Authorization:"Bearer " + mediaSecret},
       data:{source:"instagram",events:[
@@ -291,6 +310,8 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
         });
         assert(delta > 4,"Колонка не прокручивается при " + width);
         assert(Math.abs((await fixed.boundingBox()).y-fixedY)<2,"Фильтры двигаются при прокрутке колонки");
+        const panelTop = await moving.evaluate(el => el.getBoundingClientRect().top + el.clientTop);
+        assert(Math.abs((await fixed.boundingBox()).y-panelTop)<2,"Над закреплёнными фильтрами видны карточки");
         assert.equal(await stationary.evaluate(el => el.scrollTop),start);
         assert.equal(await page.evaluate(() => window.scrollY),outer);
         await moving.evaluate(el => {el.scrollTop=0;});

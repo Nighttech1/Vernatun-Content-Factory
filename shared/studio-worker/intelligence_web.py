@@ -149,6 +149,11 @@ def public_page(url, timeout):
                 self.hidden=True
             if tag=="meta" and attr.get("content"):
                 self.parts.append(attr["content"])
+            if tag in ("a","blockquote","iframe"):
+                for key in ("href","data-instgrm-permalink","src"):
+                    link = attr.get(key)
+                    if link and "instagram.com/" in link:
+                        self.parts.append(link)
             if tag=="time" and attr.get("datetime"):
                 self.parts.append(attr["datetime"])
         def handle_endtag(self,tag):
@@ -186,9 +191,13 @@ def public_page(url, timeout):
                 data.extend(chunk)
             parsed=PageText()
             parsed.feed(data.decode("utf-8",errors="replace"))
-            return clean_text(" ".join(parsed.parts))[:500000]
+            return " ".join(parsed.parts)[:500000]
         finally:
             conn.close()
+
+
+def instagram_codes(document):
+    return set(re.findall(r'https?://(?:[\w.-]+\.)?instagram\.com/(?:[\w.-]{1,30}/)?reels?/([\w-]+)', document))
 
 
 def verify_sources(candidates, trace, guard):
@@ -197,27 +206,28 @@ def verify_sources(candidates, trace, guard):
     import time
     urls=set(trace["urls"])
     wanted={}
+    expected_codes={}
     for c in candidates:
         if not isinstance(c,dict):
             continue
-        for field in ("evidence","metric_snapshots","baseline_samples","trend_samples"):
+        for field in ("evidence","metric_snapshots"):
             for e in c.get(field,[])[:40]:
                 if not isinstance(e,dict):
                     continue
                 u=public_url(e.get("source_url"))
-                if u in trace.get("publisher_entries",{}).get(c.get("original_url"),{}):
-                    continue
                 if u in urls:
                     quote=e.get("excerpt") or e.get("evidence_excerpt")
                     if isinstance(quote,str) and 3<=len(quote)<=750:
                         wanted.setdefault(u,[]).append(quote)
+                        expected_codes.setdefault(u,set()).update(instagram_codes(str(c.get("original_url",""))))
     texts={u:" ".join(trace.get("snippets",{}).get(u,[])) for u in wanted}
     opened=set()
     deadline=time.monotonic()+75
     for u,quotes in list(wanted.items())[:40]:
         guard()
-        texts[u]=clean_text(texts[u])
-        if all(clean_text(q) in texts[u] for q in quotes):
+        snippet = clean_text(texts[u])
+        linked = source_type(u) != "open_web" or instagram_codes(texts[u]) == expected_codes[u]
+        if linked and all(clean_text(q) in snippet for q in quotes):
             continue
         remaining=deadline-time.monotonic()
         if remaining<0.5:

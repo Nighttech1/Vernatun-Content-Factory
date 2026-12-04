@@ -7,8 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
-from intelligence_evidence import WEIGHTS, Rejected, confirms_count, iso, normalize
-from intelligence_publishers import add_publisher_evidence, publisher_shorts
+from intelligence_evidence import Rejected, confirms_count, iso, normalize
 from intelligence_search import search
 from intelligence_web import WebReceipt, clean_text, public_url, verify_sources
 from prototype_scout import REPO, REQUEST, atomic_json, load_defaults, read, run_scout, schedule
@@ -27,14 +26,7 @@ def candidate(code="Abc123", *, views=120000, age=86400, measured=True):
     if measured:
         facts["measured_at"]="Measured "+measurement
     return {"original_url":url, "author":"clipmaker","published_at":pub,"published_at_precision":"datetime",
-            "video_analysis_method":"transcript","original_joke_mechanism":"An endlessly renewed goodbye",
-            **{k:k for k in ("adaptation_title","adaptation_description","hook","share_reason","difficulty_reason","location_type","humor_mechanism")},
-            "tags":["Дружба"],"props":[],"adaptation_actor_count":1,"original_actor_count":None,"total_crew_count":1,
-            "shooting_minutes":7,"duration_seconds":12,"cuts_count":0,"difficulty":1,"meme_insert_count":0,
-            "camera_operator_required":False,"audio_required":False,"search_profile_ids":["R01"],
-            "language":"en","draft_script":"00:00–00:02. Подними руку. 00:02–00:12. В ответ: «Уже ухожу!»",
-            "shooting_steps":["Поставить камеру","Записать сцену"],
-            "score_breakdown":{k:{"score":v,"reason":"Каждый жест двигает сюжет"} for k,v in WEIGHTS.items()},
+            "tags":["Дружба"],
             "metric_snapshots":[{"metric":"views","value":views,"source_url":url,"evidence_excerpt":f"{views:,} views",
                                 "measured_at":measurement if measured else None}] if views is not None else [],
             "evidence":[{"fact":k,"source_url":url,"excerpt":v} for k,v in facts.items()]}
@@ -57,62 +49,48 @@ class Evidence(unittest.TestCase):
     def check(self,c,tr=None):
         return normalize(c,self.settings,tr or trace([c]),TS,[])["intelligence"]
 
-    def test_verified_metrics_and_unknown_measurement(self):
-        for measured,expected in ((True,"confirmed_viral"),(False,"confirmed_popular")):
-            c=candidate(measured=measured)
-            i=self.check(c)
-            self.assertEqual(i["virality_status"],expected)
-            self.assertEqual(i["metrics_measured_at"],c["metric_snapshots"][0]["measured_at"])
-            self.assertIsNone(i["shares"])
-        c=candidate()
-        c["evidence"]=[e for e in c["evidence"] if e["fact"]!="measured_at"]
-        self.assertEqual(self.check(c)["virality_status"],"confirmed_popular")
-
-    def test_unseen_fact_and_fabricated_counter(self):
-        c=candidate();tr=trace([c])
-        tr["page_text"]={}
-        with self.assertRaises(Rejected):
-            self.check(c,tr)
+    def test_metrics_are_evidence_not_admission_thresholds(self):
+        c=candidate(views=2)
+        intel=self.check(c)
+        self.assertEqual(intel["views"],2)
+        self.assertIsNone(intel["shares"])
+        self.assertEqual(self.check(candidate(views=None))["virality_status"],"ranked")
         c["metric_snapshots"][0]["value"]=300000
-        self.assertEqual(self.check(c)["virality_status"],"verified_topic")
+        self.assertIsNone(self.check(c)["views"])
         self.assertTrue(confirms_count("1.2M views","views",1200000))
         self.assertFalse(confirms_count("120K likes","views",120000))
 
-    def test_publisher_evidence_is_scoped_to_the_exact_shorts_entry(self):
-        c=candidate()
-        url="https://www.youtube.com/shorts/ShortsTest1"
-        feed="https://www.youtube.com/feeds/videos.xml?channel_id=UC_yoNMPdmbZFK-ctvNJ_2Kg"
-        c["original_url"]=url
-        for proof in [*c["evidence"],*c["metric_snapshots"]]:
-            proof["source_url"]=feed
-        source="\n".join([url,*[e["excerpt"] for e in c["evidence"]],c["metric_snapshots"][0]["evidence_excerpt"]])
-        tr={"queries":["publisher"],"urls":[],"opened":[],"page_text":{}}
-        add_publisher_evidence(tr,[{"url":url,"source_url":feed,"text":source}])
-        intel=self.check(c,tr)
-        self.assertEqual(intel["virality_status"],"confirmed_viral")
-        self.assertEqual(intel["metric_snapshots"][0]["source_type"],"original_platform")
-        c["original_url"]="https://www.youtube.com/shorts/ShortsTest2"
-        add_publisher_evidence(tr,[{"url":c["original_url"],"source_url":feed,"text":"Another story"}])
-        with self.assertRaises(Rejected):
-            self.check(c,tr)
+    def test_only_instagram_reels(self):
+        for url in ("https://www.youtube.com/shorts/ShortsTest1","https://www.tiktok.com/@foo/video/123456789",
+                    "https://www.instagram.com/p/NotAReel/"):
+            with self.subTest(url=url),self.assertRaises(Rejected):
+                self.check({**candidate(),"original_url":url})
 
-    def test_native_channel_check_reports_count_even_if_the_web_model_returns_empty(self):
-        from io import BytesIO
-        feed = b"""<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">
-        <author><uri>https://www.youtube.com/channel/UCexample</uri></author>
-        <entry><link rel="alternate" href="https://www.youtube.com/shorts/ShortsTest1"/>
-        <yt:videoId>ShortsTest1</yt:videoId><yt:channelId>UCexample</yt:channelId>
-        <published>2026-12-01T00:00:00Z</published><title>Armenian original</title>
-        <author><name>Creator</name></author></entry></feed>"""
-        checks = []
-        with patch("intelligence_publishers.CHANNELS", ["UCexample", "UCmissing"]), \
-             patch("intelligence_publishers.configured_loopback_proxy", return_value="http://127.0.0.1:8123"), \
-             patch("intelligence_publishers.build_opener") as opener:
-            opener.return_value.open.side_effect = [BytesIO(feed), OSError("unavailable")]
-            rows = publisher_shorts(self.settings, TS, set(), lambda: None, checks)
-        self.assertEqual(opener.call_args.args[1].proxies, {"https": "http://127.0.0.1:8123"})
-        self.assertEqual([(row["status"], row["eligibleCount"]) for row in checks], [("checked",1),("unavailable",0)])
-        self.assertEqual([row["url"] for row in rows], ["https://www.youtube.com/shorts/ShortsTest1"])
+    def test_public_article_with_single_embedded_reel(self):
+        c=candidate()
+        u="https://example.com/arts/armenia"
+        c["evidence"]=[{"fact":"armenian_context","source_url":u,"excerpt":"Armenian family"}]
+        tr=trace([c])
+        tr["page_text"][u]+=" "+c["original_url"]
+        self.assertEqual(self.check(c,tr)["original_url"],c["original_url"])
+        tr["page_text"][u]=tr["page_text"][u].replace("Abc123","abc123")
+        with self.assertRaises(Rejected): self.check(c,tr)
+        tr["page_text"][u]+=" "+c["original_url"]
+        with self.assertRaises(Rejected): self.check(c,tr)
+
+    def test_article_snippet_needs_exact_reel_even_if_quote_matches(self):
+        c=candidate()
+        source="https://example.com/editorial"
+        c["evidence"]=[{"fact":"armenian_context","source_url":source,"excerpt":"Armenian family"}]
+        c["metric_snapshots"]=[]
+        tr={"urls":[source],"snippets":{source:["Armenian family"]},"opened":[]}
+        with patch("intelligence_web.public_page",return_value=c["original_url"]) as fetch:
+            verify_sources([c],tr,lambda:None)
+        fetch.assert_called_once()
+        self.assertEqual(self.check(c,tr)["original_url"],c["original_url"])
+        with patch("intelligence_web.public_page",side_effect=TimeoutError):
+            verify_sources([c],tr,lambda:None)
+        with self.assertRaises(Rejected): self.check(c,tr)
 
     def test_budget_recovery_uses_no_further_web_queries(self):
         settings={**self.settings,"max_queries":1}
@@ -125,22 +103,20 @@ class Evidence(unittest.TestCase):
             self.assertFalse(options.get("public_search"))
             self.assertIn("Armenian family",prompt)
             return {"candidates":[]}
-        with patch("intelligence_search.model_json",side_effect=model) as call, patch("intelligence_search.publisher_shorts",return_value=[]):
+        with patch("intelligence_search.model_json",side_effect=model) as call:
             result,tr=search(Path("."),lambda:None,TS,settings,[],[])
         self.assertEqual(call.call_count,2)
         self.assertEqual((result["candidates"],tr["queries"]),([],["query 1"]))
 
-    def test_mismatched_profile_and_claimed_video(self):
-        for field,value in (("adaptation_actor_count",5),("video_analysis_method","full_video"),
-                            ("original_url","https://localhost/test"),("duration_seconds",21)):
-            with self.subTest(field=field),self.assertRaises(Rejected):
-                self.check({**candidate(),field:value})
+    def test_broad_format_and_optional_publication_date(self):
+        c=candidate()
+        c.update(adaptation_actor_count=50,duration_seconds=120,published_at=None)
+        self.assertIsNone(self.check(c)["published_at"])
 
     def test_only_the_original_can_prove_the_topic_and_describe_the_video(self):
         c = candidate()
         result = normalize(c,self.settings,trace([c]),TS,[])
-        self.assertEqual(result["caption"],"Each goodbye sets off another question.")
-        self.assertNotEqual(result["title"],c["adaptation_title"])
+        self.assertEqual(result["caption"],"Saying goodbye to my Armenian family takes another hour.")
         proof = next(e for e in c["evidence"] if e["fact"]=="armenian_context")
         for excerpt in ("Funny skit #Armenian @ArmenianComedy", "General family comedy"):
             proof["excerpt"] = excerpt
@@ -149,19 +125,6 @@ class Evidence(unittest.TestCase):
         proof.update(excerpt="My Armenian family",source_url="https://www.instagram.com/reel/Another/")
         with self.assertRaises(Rejected):
             self.check(c)
-
-    def test_comparable_author_history(self):
-        c=candidate(age=2*86400)
-        for j in range(5):
-            pub,measured=iso(TS-(10+j)*86400),iso(TS-(8+j)*86400)
-            url=f"https://www.instagram.com/reel/Peer{j}/"
-            c.setdefault("baseline_samples",[]).append({"original_url":url,"source_url":url,"views":10000,"author":"clipmaker",
-                "published_at":pub,"measured_at":measured,"evidence_excerpt":f"clipmaker {pub} measured {measured} 10,000 views"})
-        i=self.check(c)
-        self.assertEqual((i["virality_status"],i["outlier_multiplier"]),("confirmed_viral",12))
-        c["baseline_samples"][0]["measured_at"]=iso(TS-86400)
-        i=self.check(c)
-        self.assertEqual((i["virality_status"],i["outlier_multiplier"]),("confirmed_popular",None))
 
     def test_receipt_requires_completed_tool_action_not_assistant_claims(self):
         receipt=WebReceipt(1,["instagram"])
@@ -220,27 +183,26 @@ class Runs(unittest.TestCase):
         self.request()
         r=candidate()
         state=self.tick([r,r,candidate("Absent",views=None),candidate("Older",age=16*86400)])
-        self.assertEqual((state["deliveredCount"],state["reserveCount"],state["hypothesisCount"],state["status"]),(2,1,0,"partial"))
-        self.assertEqual((state["popularCount"],state["thematicCount"]),(1,1))
+        self.assertEqual((state["deliveredCount"],state["reserveCount"],state["hypothesisCount"],state["status"]),(3,0,0,"partial"))
+        self.assertIn("Семья",read(self.scout/"reel-prototypes.json",[])[0]["tags"])
         self.tick();self.assertEqual(self.calls,1)
         self.request()
         state=self.tick([r,candidate("Newest")],ts=TS+600)
         self.assertEqual((state["updatedCount"],state["deliveredCount"]),(1,1))
         items=read(self.scout/"reel-prototypes.json",[])
-        self.assertEqual([i["intelligence"]["platform_video_id"] for i in items],["Newest","Abc123","Absent"])
+        self.assertEqual([i["intelligence"]["platform_video_id"] for i in items],["Newest","Abc123","Older","Absent"])
         self.assertEqual(items[1]["discoveredAt"],iso(TS))
         self.assertEqual(len(items[1]["intelligence"]["metric_snapshots"]),2)
 
-    def test_manual_and_scheduled_share_daily_limit(self):
+    def test_manual_and_scheduled_have_independent_targets(self):
         self.settings.update(target_count=2,schedule_days=[4,6])
         atomic_json(self.cards/".reels-intelligence-settings.json",self.settings)
         self.request();first=self.tick([candidate("One"),candidate("Two")])
         self.assertEqual(first["status"],"ready")
         scheduled=self.tick([candidate("Three")])
-        self.assertEqual(scheduled["availableToday"],0)
-        self.assertEqual((scheduled["deliveredCount"],scheduled["reserveCount"]),(0,1))
-        self.assertIn("сутки",scheduled["reason"])
-        self.assertEqual(len(read(self.scout/"reel-prototypes.json",[])),2)
+        self.assertEqual(scheduled["availableToday"],2)
+        self.assertEqual((scheduled["deliveredCount"],scheduled["reserveCount"]),(1,0))
+        self.assertEqual(len(read(self.scout/"reel-prototypes.json",[])),3)
 
     def test_failure_keeps_last_success_and_feed(self):
         self.request();first=self.tick([candidate()])

@@ -57,16 +57,17 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     assert.equal(receipt.state,"queued");
     await library.getByText("Поиск поставлен в очередь",{exact:true}).waitFor();
     assert(await sync.isDisabled());
-    const checked=new Date().toISOString(), url="https://www.youtube.com/shorts/QAVideoTest", title="QA · новый Shorts из разведки";
+    const checked=new Date().toISOString(), url="https://www.instagram.com/reel/QAVideoTest/", title="QA · новый Instagram Reel из разведки";
     const fresh={title,url,author:"fixture",tags:["Юмор"],discoveredAt:checked,metricSource:"live_web",
-      intelligence:{armenian_context_excerpt:"Шутка про армянское застолье",platform:"youtube", platform_video_id:"QAVideoTest",original_url:url,author:"fixture",last_checked_at:checked,
-        virality_status:"confirmed_popular",video_analysis_method:"transcript",source_urls:[url],evidence:[{source_url:url,fact:"armenian_context",excerpt:"Шутка про армянское застолье"},{source_url:url,fact:"original_joke_mechanism",excerpt:"Гость берёт ещё одну долму после третьего прощания"}],
+      intelligence:{armenian_context_excerpt:"Шутка про армянское застолье",platform:"instagram", platform_video_id:"QAVideoTest",original_url:url,author:"fixture",last_checked_at:checked,
+        virality_status:"ranked",video_analysis_method:"third_party_description",source_urls:[url],evidence:[{source_url:url,fact:"armenian_context",excerpt:"Шутка про армянское застолье"},{source_url:url,fact:"original_joke_mechanism",excerpt:"Гость берёт ещё одну долму после третьего прощания"}],
         metrics_source_url:url,views:234567,likes:null,metrics_measured_at:null,is_daily_favorite:true}};
     const result={...receipt,runId:receipt.requestId,status:"partial",reason:"Подтверждён один оригинал",deliveredCount:1,targetCount:5,lastAttemptAt:checked,lastSuccessAt:checked};
     await writeFile(path.join(scout,"reel-prototypes.json"),JSON.stringify([fresh,...sample,...rejected]));
     await writeFile(path.join(scout,"intelligence-runs.json"),JSON.stringify([result]));
     await writeFile(path.join(scout,"status.json"),JSON.stringify(result));
     await library.getByRole("button",{name:title,exact:true}).waitFor();
+    assert.equal(await library.getByText(/Частичная подборка · Новых/).count(),0);
     assert.equal(await library.locator("article button").first().getAttribute("aria-label"),title);
     await library.getByRole("button",{name:title,exact:true}).click();
     const proof=page.getByRole("dialog",{name:title});
@@ -76,7 +77,8 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     assert.equal(await library.getByRole("button",{name:title,exact:true}).count(),0);
     await library.getByRole("button",{name:"Найти Reels",exact:true}).click();
     const searchPanel=page.getByRole("dialog",{name:"Найти Reels"});
-    await searchPanel.getByText(/Профили · выбрано/).waitFor();
+    await searchPanel.getByRole("button", {name:"Найти ещё 5 рилсов"}).waitFor();
+    assert.equal(await searchPanel.getByRole("spinbutton").count(),0);
     await searchPanel.getByRole("button",{name:"Закрыть поиск"}).click();
     const ink = await library.getByRole("button",{name:"Добавить рилс"}).locator("svg").evaluate(el => getComputedStyle(el).color);
     assert(ink.match(/\d+/g)?.slice(0,3).every(value => Number(value) < 50),"Плюс должен быть тёмным: " + ink);
@@ -171,14 +173,11 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     const retention = page.getByLabel("Хранить подборку");
     await page.waitForFunction(() => document.querySelector('[data-testid="settings-reel-retention"]')?.value === "30");
     const intelligence = page.getByTestId("settings-reels-intelligence");
-    await intelligence.getByLabel("Новых референсов в день").fill("4");
-    await intelligence.getByText("Поисковые профили", {exact:true}).click();
-    assert.equal(await intelligence.getByLabel("Редактировать профиль").count(),0);
-    assert.equal(await intelligence.getByText("Результаты собственных рилсов",{exact:true}).count(),0);
-    const selectedProfile=intelligence.locator("details").filter({has:page.locator("summary", {hasText:/^R15 ·/})}).last();
-    await selectedProfile.locator("summary").first().click();
-    assert.match(await selectedProfile.getByLabel("Поисковый промпт").inputValue(),/армян/i);
-    await intelligence.getByText("Поисковые профили", {exact:true}).click();
+    await intelligence.getByLabel("Рилсов за запуск по расписанию").fill("4");
+    const promptField = intelligence.getByLabel("Промпт поиска Instagram Reels");
+    const tunedPrompt = (await promptField.inputValue()) + "\nПроверяй прямую ссылку на Instagram Reel.";
+    await promptField.fill(tunedPrompt);
+    assert.equal(await intelligence.getByText("Поисковые профили", {exact:true}).count(),0);
     await intelligence.getByRole("button", {name:"Сохранить настройки"}).click();
     await intelligence.getByText("Настройки сохранены", {exact:true}).waitFor();
     const tagsPanel = page.getByTestId("settings-reel-tags");
@@ -198,16 +197,20 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     assert((await updated).ok());
     await page.reload();
     await page.waitForFunction(() => document.querySelector('[data-testid="settings-reel-retention"]')?.value === "60");
-    await intelligence.getByLabel("Новых референсов в день").waitFor();
-    assert.equal(await intelligence.getByLabel("Новых референсов в день").inputValue(), "4");
+    await intelligence.getByLabel("Рилсов за запуск по расписанию").waitFor();
+    assert.equal(await intelligence.getByLabel("Рилсов за запуск по расписанию").inputValue(), "4");
+    assert.equal(await promptField.inputValue(), tunedPrompt);
     await page.goto(origin+"/studio/custom-reels");
-    await library.getByRole("button",{name:new RegExp(name)}).click();
-    await dialog.getByRole("button",{name:"Удалить",exact:true}).click();
-    await dialog.getByRole("button",{name:"Да, удалить"}).click();
-    await dialog.waitFor({state:"detached"});
+    const referenceCard = library.locator("article").filter({has:page.getByRole("button",{name,exact:true})});
+    page.once("dialog", prompt => prompt.accept());
+    await referenceCard.getByRole("button",{name:"Удалить из галереи"}).click();
+    await referenceCard.waitFor({state:"detached"});
     await page.reload();
     await library.getByRole("button",{name:"Добавить рилс"}).click();
-    assert.equal(await library.getByRole("button",{name:new RegExp(name)}).count(),0);
+    assert.equal(await library.getByRole("button",{name,exact:true}).count(),0);
+    await library.locator('input[type="url"]').fill("https://www.youtube.com/shorts/QAVideoTest");
+    await library.getByRole("button",{name:"Сохранить",exact:true}).click();
+    await library.getByRole("alert").filter({hasText:"Instagram Reel"}).waitFor();
     const driveTitle = "Проверка видео с Диска";
     const driveId = "aBcDefg1234567890";
     await library.locator('input[type="url"]').fill("https://drive.google.com/file/d/"+driveId+"/view?usp=sharing");
@@ -217,6 +220,16 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await driveDialog.waitFor();
     assert.equal(await driveDialog.locator("iframe").getAttribute("src"),"https://drive.google.com/file/d/"+driveId+"/preview");
     await driveDialog.getByRole("button",{name:"Закрыть прототип"}).click();
+    const ours = page.getByTestId("carousel-ours");
+    await ours.getByRole("button",{name:"Черновики"}).click();
+    const draft = ours.locator("article").filter({has:page.getByRole("link",{name:savedDraft.title,exact:true})});
+    page.once("dialog", prompt => prompt.dismiss());
+    await draft.getByRole("button",{name:"Удалить из галереи"}).click();
+    await draft.waitFor();
+    page.once("dialog", prompt => prompt.accept());
+    await draft.getByRole("button",{name:"Удалить из галереи"}).click();
+    await draft.waitFor({state:"detached"});
+    assert(!(await (await page.request.get(api+"/cards?format=custom-reels")).json()).cards.some(c=>c.id===savedDraft.id));
     await page.setViewportSize({width:390,height:844});
     await page.goto(origin+"/growth");
     await page.getByTestId("growth-center-funnel").waitFor();

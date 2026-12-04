@@ -1,4 +1,4 @@
-import { AnalyticsError } from "./analytics-store";
+import { analyticsReport, AnalyticsError } from "./analytics-store";
 import { displayFormats } from "../studio-production/display-catalog";
 import { instagramPostKey } from "./media-results";
 import { getWorkspaceStore } from "./workspace-store";
@@ -43,4 +43,17 @@ export function analyticsFormats() {
   });
   last = { timeout: Date.now() + 10000, result };
   return result;
+}
+
+/** Resolve the default club period from recorded counts. Explicit periods stay selectable. */
+export async function dashboardReport(month: string, moduleId: string, latestClub = false) {
+  const formats = await analyticsFormats();
+  if (moduleId !== "all" && !formats.ids.has(moduleId)) throw new AnalyticsError("invalid_module");
+  const read = (period: string) => analyticsReport(period, undefined, moduleId, formats.cards, formats.aliases);
+  const report = await read(month);
+  if (latestClub && moduleId === "all" && report.previousAvailableMonth &&
+      Object.values(report.counts).every(value => value === null)) {
+    return read(report.previousAvailableMonth);
+  }
+  return report;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { FeedPost } from "@/lib/studio/feed-types";
 import { ArrowUpRight, Bookmark, Film, RefreshCw, Search, Plus, Tag, Trash2, X } from "lucide-react";
 import { errorText, ProductionError, productionRequest, type CardSummary } from "../production/client";
@@ -8,8 +8,8 @@ import { embedUrl } from "./embed";
 import { ReelFilters, matchesReel, uniqueTags, type ReelSort } from "./ReelFilters";
 import { ReelGalleryCard } from "./ReelGalleryCard";
 import { ProductionVideoPicker } from "./ProductionVideoPicker";
-import { FindReels, type Launch, type Runs } from "./FindReels";
-import { type Intel, ReferenceEvidence, intelSummary, label, num, objects, safeLink, textValue } from "./ReferenceEvidence";
+import { FindReels, type Runs } from "./FindReels";
+import { type Intel, ReferenceEvidence, intelSummary, num, objects, safeLink, textValue } from "./ReferenceEvidence";
 import styles from "./prototypes.module.css";
 
 const metrics = {views: "Просмотры", likes: "Лайки", comments: "Комментарии", shares: "Репосты", saves: "Сохранения"};
@@ -59,7 +59,6 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
   const showNew=useRef(false);
   const [runs,setRuns] = useState<Runs|null>(null);
   const [find,setFind] = useState(false);
-  const [similar,setSimilar] = useState<Intel|null>(null);
   const [runError,setRunError] = useState("");
   const terminalSignature=useRef("");
   const runSequence=useRef(0);
@@ -123,9 +122,9 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
     const timer=window.setInterval(()=>{if(!document.hidden)void poll(ac.signal);},searching?3000:60000);
     return ()=>{ac.abort();clearInterval(timer);};
   },[poll,searching]);
-  async function launch(options:Launch={}) {
+  async function launch() {
     return change(async()=>{
-      const receipt=await productionRequest<{requestId:string;requestedAt:string}>("/intelligence/runs",{method:"POST",body:JSON.stringify({requestId:crypto.randomUUID(),...options})},csrf);
+      const receipt=await productionRequest<{requestId:string;requestedAt:string}>("/intelligence/runs",{method:"POST",body:JSON.stringify({requestId:crypto.randomUUID()})},csrf);
       showNew.current=true;
       terminalSignature.current="queued/"+receipt.requestId;
       ++runSequence.current;
@@ -191,8 +190,6 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
   const tags = uniqueTags([...(data?.tags || []), ...enriched.flatMap(row => row.tags)]);
   const activeTag = tags.includes(tag) ? tag : "";
   const rows = enriched.filter(row => row.decision === "active" && matchesReel(query,activeTag,row.tags,row.title,row.caption,row.author,textValue(row.intelligence?.adaptation_description))).sort((a,b) => {
-    const category = Number(a.intelligence?.virality_status==="verified_topic") - Number(b.intelligence?.virality_status==="verified_topic");
-    if (category) return category;
     if (sort === "score" || sort==="growth") {
       const key=sort==="score"?"total_score":"outlier_multiplier";
       return (num(b.intelligence?.[key]) ?? -1)-(num(a.intelligence?.[key]) ?? -1) || b.createdAt.localeCompare(a.createdAt);
@@ -213,8 +210,8 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
       <div className={styles.headingActions}>
         <button className={styles.primary} type="button" disabled={!data || busy} aria-expanded={add} aria-label="Добавить рилс" title="Добавить рилс"
           onClick={() => {setAdd(v => !v); setAddingTag(false);}}><Plus size={17} aria-hidden/></button>
-        <button type="button" disabled={busy || searching} aria-label="Обновить подборку" title="Запустить новый поиск" onClick={() => void launch()}><RefreshCw size={16} aria-hidden/></button>
-        <button type="button" aria-label="Найти Reels" title="Настроить поиск и посмотреть историю" onClick={()=>{setSimilar(null);setFind(true);}}><Search size={16} aria-hidden/></button>
+        <button type="button" disabled={busy || searching} aria-label="Обновить подборку" title="Найти ещё 5 Instagram Reels" onClick={() => void launch()}><RefreshCw size={16} aria-hidden/></button>
+        <button type="button" aria-label="Найти Reels" title="Настроить поиск и посмотреть историю" onClick={()=>{setFind(true);}}><Search size={16} aria-hidden/></button>
         <button type="button" disabled={!data || busy} aria-expanded={addingTag} aria-label="Создать тег" title="Создать тег"
           onClick={() => {setAddingTag(v => !v); setAdd(false); setAddedTag("");}}><Tag size={16} aria-hidden/></button>
       </div>
@@ -223,7 +220,7 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
       </small>
     </header>
     <ReelFilters query={query} setQuery={setQuery} tag={activeTag} setTag={setTag} tags={tags} sort={sort} setSort={setSort}/></div>
-    {(searching || (runState && runState !== "empty") || runError) && <p role="status" aria-live="polite" className={styles.statusLine}>{runError || (searching ? (runState==="running"?"Разведка ищет референсы…":runState==="retrying"?"Повторяем поиск…":"Поиск поставлен в очередь") : [label(runState),typeof runs?.status.deliveredCount==="number" && "Новых: "+runs.status.deliveredCount,textValue(runs?.status.reason || runs?.status.shortfall_reason)].filter(Boolean).join(" · "))}</p>}
+    {(searching || runError) && <p role="status" aria-live="polite" className={styles.statusLine}>{runError || (runState==="running"?"Разведка ищет референсы…":runState==="retrying"?"Повторяем поиск…":"Поиск поставлен в очередь")}</p>}
     {addingTag && <form className={styles.form} onSubmit={createTag}>
       <label>Новый тег<input value={newTag} maxLength={40} required pattern="[^,]+" placeholder="Армянская кухня" onChange={e => setNewTag(e.target.value)}/></label>
       <div className={styles.actions}><button type="submit" className={styles.primary} disabled={busy || !newTag.trim()}>Сохранить тег</button>
@@ -231,20 +228,19 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
     {addedTag && <small role="status">Тег «{addedTag}» доступен для рилсов.</small>}
     {add && <PrototypeForm catalog={tags} busy={busy} onSave={fields => save(null, fields)} onCancel={() => setAdd(false)}/>}
     {error && !detail && <div role="alert" className={styles.error}>{error} <button type="button" onClick={() => void refresh()}>Обновить</button></div>}
-    <div className={styles.rows}>{rows.map((row, index) => {
+    <div className={styles.rows}>{rows.map(row => {
       const driveId = row.sourceUrl?.match(/^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/preview$/)?.[1];
       const cover = row.coverUrl || (driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w480` : undefined);
-      const startsTopical = row.intelligence?.virality_status==="verified_topic" && rows[index-1]?.intelligence?.virality_status!=="verified_topic";
-      return <Fragment key={row.id}>{startsTopical && <h3 className={styles.topicHeading}>Тематические оригиналы · популярность не подтверждена</h3>}
-        <ReelGalleryCard title={row.title} description={row.caption} cover={cover}
+      return <ReelGalleryCard key={row.id} title={row.title} description={row.caption} cover={cover}
+        onRemove={() => remove(row)}
         pinned={row.pinned} tags={row.tags} byline={[row.intelligence && intelSummary(row.intelligence), row.intelligence && row.publishedAt && date.format(new Date(row.publishedAt)), row.author && "@" + row.author.replace(/^@/, ""), row.comparison && liftLabel(row)].filter(Boolean).join(" · ")}
         counts={driveId ? undefined : {likes: row.likes, views: row.views, sends: row.sends}}
-        onOpen={() => {setError(""); setSelected(row.id);}}/></Fragment>;
+        onOpen={() => {setError(""); setSelected(row.id);}}/>;
     })}
     {!rows.length && <p className={styles.empty}>{!data ? (error ? "Список недоступен" : "Загрузка прототипов…") : all.length ? "По этому фильтру рилсов пока нет." : "Добавьте ссылку на первый рилс. Здесь же появятся рекомендации для клуба."}</p>}</div>
     {detail && <PrototypeDetail key={detail.id} catalog={tags} item={detail} busy={busy} error={error} save={fields => save(detail.id,fields)}
-      remove={() => void remove(detail)} openAnalysis={script => void openAnalysis(detail,script)} findSimilar={()=>{setSimilar(detail.intelligence||null);setSelected(null);setFind(true);}} close={() => {setSelected(null); setError("");}}/>}
-    {find && <FindReels tags={tags} runs={runs} similar={similar} busy={busy||searching} error={error} launch={launch} close={()=>setFind(false)}/>}
+      remove={() => void remove(detail)} openAnalysis={script => void openAnalysis(detail,script)} findSimilar={()=>{setSelected(null);setFind(true);}} close={() => {setSelected(null); setError("");}}/>}
+    {find && <FindReels runs={runs} busy={busy||searching} error={error} launch={launch} close={()=>setFind(false)}/>}
   </>;
 }
 
@@ -267,7 +263,7 @@ function PrototypeForm({item, catalog, busy, onSave, onCancel}: {item?: Prototyp
     if (await onSave(fields)) onCancel();
   }
   return <form className={styles.form} onSubmit={submit}>
-    {!item && <label>Ссылка на Instagram, TikTok, YouTube Shorts или Google Диск<input type="url" required maxLength={2000} value={url} onChange={e => setUrl(e.target.value)} placeholder="https://www.instagram.com/reel/…"/></label>}
+    {!item && <label>Ссылка на Instagram Reel или видео Google Диска<input type="url" required maxLength={2000} value={url} onChange={e => setUrl(e.target.value)} placeholder="https://www.instagram.com/reel/…"/></label>}
     {!item && <><button type="button" aria-expanded={picker} onClick={() => setPicker(v => !v)}>Выбрать видео из производства</button>
       {picker && <ProductionVideoPicker pick={choice => {setUrl(choice.url); setTitle(v => v || choice.title.slice(0,160)); setPicker(false);}}/>}</>}
     <label>Название<input value={title} maxLength={160} onChange={e => setTitle(e.target.value)} placeholder="Как запомнить этот рилс"/></label>
@@ -318,7 +314,7 @@ function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis
       </section>}
       {item.intelligence && !Array.isArray(item.intelligence.source_urls) && <small role="status">Открываем доказательства…</small>}
       {item.intelligence && Array.isArray(item.intelligence.source_urls) && <><ReferenceEvidence intel={item.intelligence}/><div className={styles.actions}>
-        <button type="button" disabled={busy} onClick={findSimilar}>Найти похожие</button>
+        <button type="button" disabled={busy} onClick={findSimilar}>Открыть поиск</button>
         <button type="button" disabled={busy} onClick={()=>openAnalysis(true)}>{item.intelligence.is_daily_favorite?"Открыть на согласование":"Сценарий"}</button>
         {((item.decision==="active"||item.decision==="unverified")?[["deferred","Отложить"],["rejected","Отклонить"]]:[["active","Вернуть в подборку"]]).map(([decision,title])=><button type="button" key={decision} disabled={busy} onClick={async()=>{if(await save({decision}))close();}}>{title}</button>)}
       </div></>}

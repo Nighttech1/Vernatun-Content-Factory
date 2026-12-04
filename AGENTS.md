@@ -102,7 +102,7 @@ Sputnik-команды из общей инструкции деплоера к 
 
 
 ## Owner decision 2026-11-17: Simple viral Reels
-- The production Studio follows the owner’s 2026-12-03 Reels Intelligence brief. Its VPS worker schedules live search using the settings in Studio (initially daily at 10:00 Europe/Moscow, up to five confirmed new references across all profiles).
+- The production Studio follows the owner’s 2026-12-03 Reels Intelligence brief. The owner revised Instagram discovery on 2026-12-04. The VPS worker searches for public Instagram Reels on Armenian topics every Wednesday and Sunday at 10:00 Europe/Moscow, ten originals per scheduled run by default. A manual refresh requests five additional originals independently. Rank the available originals, then tag them on the VPS. Filming formats and thresholds do not gate discovery.
 - Favor 1-5 participants, smartphone, 5-20 minutes filming, 0-2 simple cuts. Avoid complex VFX, staged falls, teleportation, elaborate montage. Universal comedy is welcome; adapt with original jokes to Vernatun.
 - Save verified references and adaptation pitches in the Studio library. Opening a draft or completing a search does not authorize publishing.
 - Once the owner approves a specific script, immediately provide a timed shot list AND a detailed Gemini/Veo reference-video prompt (9:16, scene timings, camera, actors, continuity, sound, cuts, model duration limit, negative constraints). Respect existing editor and publication approval gates.

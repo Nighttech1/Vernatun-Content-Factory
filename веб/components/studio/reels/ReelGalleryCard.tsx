@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Eye, Heart, Pin, Play, Send } from "lucide-react";
+import { Eye, Heart, Pin, Play, Send, Trash2 } from "lucide-react";
 import styles from "./reel-gallery-card.module.css";
 
 const metricIcons = [
@@ -25,9 +25,11 @@ type Props = {
   tags?: string[];
   byline?: string;
   player?: ReactNode;
+  onRemove?: () => Promise<void>;
 };
 
-export function ReelGalleryCard({title, description, cover, onOpen, href, counts, pinned, draft, tags, byline, player}: Props) {
+export function ReelGalleryCard({title, description, cover, onOpen, href, counts, pinned, draft, tags, byline, player, onRemove}: Props) {
+  const [removing, setRemoving] = useState(false);
   const [failedCover, setFailedCover] = useState<string | null>(null);
   const hasCover = Boolean(cover && cover !== failedCover);
   const fullCaption = description?.trim() || "";
@@ -48,6 +50,12 @@ export function ReelGalleryCard({title, description, cover, onOpen, href, counts
     {player || (href
       ? <a href={href} aria-label={title} className={styles.surface}>{face}</a>
       : <button type="button" aria-label={title} className={styles.surface} onClick={onOpen}>{face}</button>)}
+    {onRemove && <button type="button" className={styles.remove} aria-label="Удалить из галереи" title="Удалить из галереи" disabled={removing}
+      onClick={async () => {
+        if (!window.confirm(`Удалить «${title}» из этой галереи?`)) return;
+        setRemoving(true);
+        try { await onRemove(); } finally { setRemoving(false); }
+      }}><Trash2 size={16} aria-hidden/></button>}
     {counts && !player && <dl className={styles.counters}>
       {metricIcons.map(({key, label, Icon}) => {
         const n = counts[key];

@@ -6,7 +6,7 @@ import { noProductionModules, useStudioCatalog } from "../studio/useStudioCatalo
 import type { StudioModule } from "../studio/modules";
 import { useEffect, useMemo, useState } from "react";
 import { ClubReviews } from "./ClubReviews";
-import { isAnalyticsMonth } from "@/lib/growth-center/analytics-model";
+import { isAnalyticsMonth, type GrowthAnalytics } from "@/lib/growth-center/analytics-model";
 import type { WorkspaceStageId } from "@/lib/growth-center/workspace-model";
 import { useGrowthWorkspace } from "./useGrowthWorkspace";
 import { motion, useReducedMotion } from "framer-motion";
@@ -17,9 +17,9 @@ import { analyticsModuleId, currentMonth, displayMonth, displayValue, funnelStag
 import analyticsStyles from "./dynamics.module.css";
 import styles from "./workspace.module.css";
 
-type Props = {productionModules?:StudioModule[]; initialModule?:string; initialMonth?:string};
+type Props = {productionModules?:StudioModule[]; initialModule?:string; initialMonth?:string; initialReport?:GrowthAnalytics | null};
 
-export function GrowthCenter({productionModules=noProductionModules, initialModule="all", initialMonth}:Props) {
+export function GrowthCenter({productionModules=noProductionModules, initialModule="all", initialMonth, initialReport=null}:Props) {
   const catalog = useStudioCatalog(productionModules);
   const formats = useMemo(() => {
     const measurable = new Set(productionModules.map(format => format.id));
@@ -28,13 +28,14 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
   const workspace = useGrowthWorkspace();
   const { view, error } = workspace;
   const [activeStage, setSelectedStage] = useState<WorkspaceStageId>("awareness");
-  const [month, setMonth] = useState(initialMonth || currentMonth);
+  const [requestedMonth, setMonth] = useState(initialMonth);
   const [moduleId, setModuleId] = useState(analyticsModuleId(initialModule));
   const selectedFormat = formats.find(f => f.id === moduleId);
   const stages = useMemo(() => funnelStages(moduleId), [moduleId]);
   const selected = stages.find(s => s.id === activeStage) ?? stages[0];
   const selectedStage = selected.id;
-  const analytics = useGrowthAnalytics(month,moduleId);
+  const analytics = useGrowthAnalytics(requestedMonth, moduleId, initialReport);
+  const month = requestedMonth || analytics.data?.month || currentMonth();
   useEffect(() => {
     function restore() {
       const params = new URL(window.location.href).searchParams;
@@ -42,7 +43,7 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
       const value = params.get("month");
       const today = currentMonth();
       setModuleId(formats.some(f=>f.id === selected) ? selected : "all");
-      setMonth(value && isAnalyticsMonth(value) && value <= today ? value : today);
+      setMonth(value && isAnalyticsMonth(value) && value <= today ? value : undefined);
     }
     window.addEventListener("popstate",restore);
     return () => window.removeEventListener("popstate",restore);
@@ -51,7 +52,7 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
     setModuleId(id); setMonth(period);
     const url = new URL(window.location.href);
     if (id === "all") url.searchParams.delete("module"); else url.searchParams.set("module",id);
-    if (period === currentMonth()) url.searchParams.delete("month"); else url.searchParams.set("month",period);
+    url.searchParams.set("month",period);
     if (url.href !== window.location.href) window.history.pushState(null,"",url);
   }
   const priorMonth = analytics.data?.previousAvailableMonth;
@@ -82,7 +83,7 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
             return <span key={metric.id} className={series.length > 1 ? analyticsStyles.metricPair : analyticsStyles.singleMetric}>
               {series.length > 1 && <small>{metric.label}</small>}
               <strong data-metric={metric.id} className={value === null ? styles.unknownCount : styles.stageCount}>
-                {displayValue(metric.id, value, "Нет данных")}
+                {displayValue(metric.id, value, analytics.data ? "Нет данных" : "—")}
               </strong>
             </span>;
           })}

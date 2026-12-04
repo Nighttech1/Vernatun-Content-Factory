@@ -123,6 +123,20 @@ class Prototypes(unittest.TestCase):
         # Source text, original URL and the draft remain untouched after catalogue changes.
         self.assertEqual(self.api("OpenDraft",id=ref["id"])["id"], draft["id"])
 
+    def test_reel_module_accepts_only_instagram_without_destroying_other_sources(self):
+        youtube = "https://www.youtube.com/shorts/ReelTest123"
+        drive = "https://drive.google.com/file/d/example_1/view"
+        for url in (youtube, "https://www.tiktok.com/@owner/video/1234567890123456789"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                self.api("Create", url=url)
+        self.api("Settings")
+        self.db.execute("INSERT INTO reel_prototypes VALUES(?,?,?,?,?,'manual',1,?,NULL,NULL)",
+                        ("legacy-short","youtube:ReelTest123",youtube,"Old Shorts","[]",prototypes.iso(self.day)))
+        self.db.commit()
+        self.assertEqual(self.api("List",suggestions=[{**self.scout(),"url":youtube}])["items"], [])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM reel_prototypes").fetchone()[0],1)
+        self.assertIsNotNone(prototypes.canonical(drive,allow_drive=True))
+
     def test_drive_file_manual_only(self):
         first = self.api("Create", url="https://drive.google.com/open?id=example_1")["item"]
         self.assertEqual(first["url"], "https://drive.google.com/file/d/example_1/view")
@@ -228,11 +242,11 @@ class Prototypes(unittest.TestCase):
 
     def test_intelligence_history_archive_and_verified_platforms(self):
         when = prototypes.iso(self.day)
-        url = "https://www.youtube.com/shorts/ReelTest123"
-        current = dict(original_url=url,platform="youtube",platform_video_id="ReelTest123",source_urls=[url],
+        url = "https://www.instagram.com/reel/ReelTest123/"
+        current = dict(original_url=url,platform="instagram",platform_video_id="ReelTest123",source_urls=[url],
                        evidence=[{"source_url":url,"excerpt":"QA"}],last_checked_at=when,author="club",published_at="2026-11-30",
                        metrics_source_url=url,views=234567,metrics_measured_at=None,metric_snapshots=[{"metric":"views","value":234567,"measured_at":None}],
-                       virality_status="confirmed_popular",video_analysis_method="transcript")
+                       virality_status="ranked",video_analysis_method="third_party_description")
         def entry(i):
             return dict(url=url,metricSource="live_web",title="Референс",tags=["Юмор"],discoveredAt=when,intelligence=i)
         self.assertEqual(self.api("List",suggestions=[entry({**current,"virality_status":"hypothesis"})])["items"],[])
@@ -248,7 +262,7 @@ class Prototypes(unittest.TestCase):
         next_time = prototypes.iso(self.day + dt.timedelta(days=1))
         later = entry({**current,"last_checked_at":next_time,"views":345678,"metrics_measured_at":next_time,
                        "metric_snapshots":[{"metric":"views","value":345678,"measured_at":next_time}]})
-        manual = self.api("Create",1,url="https://www.tiktok.com/@owner/video/1234567890123456789")["item"]
+        manual = self.api("Create",1,url="https://www.instagram.com/reel/Manual123/")["item"]
         for _ in range(2):
             recent, old = self.api("List",2,suggestions=[later])["items"]
             self.assertEqual(recent["id"],manual["id"])

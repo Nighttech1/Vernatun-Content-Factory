@@ -192,7 +192,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
   /** Apply last-known cache before paint when module changes (no blank wait). */
   useLayoutEffect(() => {
     const boot = bootstrapFeed(moduleId);
-    const cached = readFeedCache(moduleId);
+    const cached = moduleId === "custom-reels" ? null : readFeedCache(moduleId);
     const next = cached ?? boot;
     setOurs(next.ours);
     setCompetitors(next.competitors);

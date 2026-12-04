@@ -78,6 +78,11 @@ export async function GET(
 
   const feed = await resolveStudioFeed(moduleId, topic || undefined);
   if (feed) {
+    if (moduleId === "custom-reels" && feed.ours.length) {
+      const {publishedReelExclusions} = await import("@/lib/studio-production/server");
+      const excluded = await publishedReelExclusions();
+      return NextResponse.json({...feed, ours:feed.ours.filter(post => !excluded.has(post.id))});
+    }
     return NextResponse.json(feed);
   }
 

@@ -18,7 +18,7 @@
 -mkdir "$BACKUP" "$RELEASE"
 +mkdir "$BACKUP"
 +if [[ "$SNAPSHOT_MODE" = full ]]; then mkdir "$RELEASE"; fi
-@@ -208 +220,10 @@
+@@ -208 +220,11 @@
 -tar -C "$OLD_CWD" -czf "$BACKUP/previous-release.tar.gz" .
 +if [[ "$SNAPSHOT_MODE" = verified ]]; then
 +  [[ "$(stream_find_previous_archive "$OLD_CWD" "$BASE/backups")" = "$archived_previous" ]]
@@ -26,11 +26,12 @@
 +  cmp --silent -- "$archived_previous" "$BACKUP/previous-release.tar.gz"
 +  echo STUDIO_PREVIOUS_ARCHIVE_VERIFIED_AND_LINKED
 +elif [[ "$SNAPSHOT_MODE" = stream ]]; then
-+  (ulimit -f "$(((2 * OLD_BYTES + 33554432) / 1024))"; tar -C "$OLD_CWD" -czf "$BACKUP/previous-release.tar.gz" .)
++  archive_limit=$(stream_archive_budget "$OLD_CWD")
++  (ulimit -f "$((archive_limit / 1024))"; tar -C "$OLD_CWD" -czf "$BACKUP/previous-release.tar.gz" .)
 +else
 +  tar -C "$OLD_CWD" -czf "$BACKUP/previous-release.tar.gz" .
 +fi
-@@ -233,3 +254,8 @@
+@@ -233,3 +255,8 @@
 -tar -C "$RUNTIME" --exclude='*/analytics/events.sqlite3' --exclude='*/analytics/events.sqlite3-wal' \
 -  --exclude='*/analytics/events.sqlite3-shm' --exclude='*/analytics/events.sqlite3-journal' \
 -  -czf "$BACKUP/runtime-live-copy.tar.gz" .

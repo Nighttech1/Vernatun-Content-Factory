@@ -102,7 +102,7 @@ const messages: Record<string, string> = {
   intelligence_settings_changed: "Настройки уже изменены в другой вкладке. Загрузите текущую версию.",
   intelligence_settings_too_large: "Сократите объём поисковых промптов.",
   brief_too_long: "Текст задания вместе с ответом превышает 12 000 знаков. Сократите задание и повторите.",
-  invalid_prototype_url: "Вставьте ссылку на ролик Instagram или на видеофайл Google Диска.",
+  invalid_prototype_url: "Вставьте прямую ссылку на Instagram Reel или файл Google Диска.",
   authentication_required: "Войдите как владелец Студии.", invalid_credentials: "Ключ владельца не принят.",
   workspace_auth_not_configured: "Не настроен вход владельца на сервере.", csrf_forbidden: "Обновите сессию владельца.",
   plan_conflict: "План уже изменился. Обновите его перед сохранением.", dictation_busy: "Дождитесь распознавания предыдущей записи.",
@@ -158,6 +158,11 @@ async function session(request: Request) {
 }
 
 const root = () => path.resolve(process.env.STUDIO_PRODUCTION_ROOT || "/var/lib/vernatun-content");
+export async function publishedReelExclusions() {
+  const result = await store("publishedReelExclusions");
+  return new Set(z.array(z.string()).parse(result.ids));
+}
+
 export async function listProductionPlanDrafts() {
   const result = await store("planCards");
   return z.array(z.object({ id: z.string(), title: z.string(), format: z.string(), tags: z.array(z.string()) })).parse(result.cards);
@@ -236,6 +241,11 @@ async function dispatch(req: Request, p: string[]) {
   }
   if (p.length === 1 && p[0] === "catalog" && method === "GET") return json(await store("catalog"));
   if (method === "GET" && p.length === 2 && p[0] === "analytics" && slug.test(p[1])) return json(await store("formatAnalytics", {format: p[1]}));
+  if (p.length === 3 && p[0] === "own-reels" && method === "DELETE") {
+    const [,kind,id] = p;
+    if (kind === "draft" && slug.test(id) || kind === "published" && /^ig-ours-[A-Za-z0-9_-]{1,160}$/.test(id))
+      return json(await store("removeOwnReel", {kind,id}));
+  }
   if (p[0] !== "cards") fail("not_found", 404);
   if (p.length === 1) {
     if (method === "GET") return json(await store("cards", { format: new URL(req.url).searchParams.get("format") || "" }));

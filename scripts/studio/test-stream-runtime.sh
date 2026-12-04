@@ -15,6 +15,8 @@ ln -s /var/lib/content-factory/data "$program/data"
 printf '%s\n' "$program" > "$prior/old-current"
 tar -C "$program" -czf "$prior/previous-release.tar.gz" .
 [[ "$(stream_find_previous_archive "$program" "$backups")" = "$prior/previous-release.tar.gz" ]]
+budget=$(stream_archive_budget "$program")
+(( budget == 4194304 + $(stat -c %s "$prior/previous-release.tar.gz") ))
 printf changed > "$program/server.js"
 if stream_find_previous_archive "$program" "$backups"; then echo 'Accepted changed program archive' >&2; exit 1; fi
 runtime="$tmp/runtime"

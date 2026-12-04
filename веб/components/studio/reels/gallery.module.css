@@ -92,6 +92,7 @@
 .galleryBody>.lanes>section {
   --lane-pad:clamp(9px,1.5vw,20px);
   min-height:0;
+  padding-block-start:0;
   overflow-x:hidden;
   overflow-y:auto;
   overscroll-behavior-y:contain;

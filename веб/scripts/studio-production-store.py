@@ -89,6 +89,7 @@ def db_open():
     CREATE TABLE IF NOT EXISTS upload_chunks(asset TEXT, offset INTEGER, size INTEGER, sha TEXT NOT NULL, PRIMARY KEY(asset,offset));
     CREATE TABLE IF NOT EXISTS card_design(card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE, styles TEXT NOT NULL, guide TEXT);
     CREATE TABLE IF NOT EXISTS reel_card_tags(card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,tags TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS reel_gallery_removed(kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(kind,id));
     CREATE TABLE IF NOT EXISTS reel_draft_sources(card TEXT PRIMARY KEY,ref TEXT NOT NULL,title TEXT NOT NULL,url TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reel_shoot_plans(card TEXT PRIMARY KEY, revision INTEGER NOT NULL, script TEXT NOT NULL, shots TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reel_draft_chat_archive(card TEXT NOT NULL,id TEXT NOT NULL,turn TEXT NOT NULL,PRIMARY KEY(card,id));
@@ -1433,9 +1434,23 @@ def run(p):
             return {"cards": cards, "assets": assets, "stages": [
                 {"id": stage["id"], "label": stage["label"], "count": stages.get(stage["id"], 0)}
                 for stage in spec["stages"]]}
+        if op == "removeOwnReel":
+            kind, item_id = p["kind"], p["id"]
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if kind == "draft":
+                    require(card_row(db, item_id)["format"] == "custom-reels", "not_found", 404)
+                else:
+                    require(kind == "published" and re.fullmatch(r"ig-ours-[A-Za-z0-9_-]{1,160}", item_id), "invalid_parameters", 422)
+                db.execute("INSERT OR IGNORE INTO reel_gallery_removed VALUES(?,?)", (kind, item_id))
+            return {"deleted": True}
+        if op == "publishedReelExclusions":
+            return {"ids": [r[0] for r in db.execute("SELECT id FROM reel_gallery_removed WHERE kind='published'")]}
         if op == "planCards":
             rows = db.execute("""SELECT c.id, c.title, c.format, t.tags FROM cards c
-                                 LEFT JOIN reel_card_tags t ON t.card=c.id ORDER BY c.rowid""")
+                                 LEFT JOIN reel_card_tags t ON t.card=c.id
+                                 WHERE NOT EXISTS (SELECT 1 FROM reel_gallery_removed h WHERE h.kind='draft' AND h.id=c.id)
+                                 ORDER BY c.rowid""")
             return {"cards": [{**dict(row), "tags": json.loads(row["tags"] or "[]")} for row in rows]}
         if op == "cards":
             f = format_spec(p["format"])["id"] if p.get("format") else None
@@ -1446,7 +1461,9 @@ def run(p):
                      AND json_extract(a.info, '$.role') = 'footage'
                      AND json_extract(a.info, '$.coverUrl') IS NOT NULL
                    ORDER BY a.touched DESC LIMIT 1) AS coverUrl
-                FROM cards c LEFT JOIN reel_card_tags t ON t.card=c.id WHERE (? IS NULL OR c.format = ?) ORDER BY c.rowid DESC
+                FROM cards c LEFT JOIN reel_card_tags t ON t.card=c.id WHERE (? IS NULL OR c.format = ?)
+                AND NOT EXISTS (SELECT 1 FROM reel_gallery_removed h WHERE h.kind='draft' AND h.id=c.id)
+                ORDER BY c.rowid DESC
             """, (f, f))]}
         if op == "create":
             id = p.get("id") or str(uuid4())

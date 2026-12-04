@@ -16,15 +16,10 @@
     "R14",
     "R15"
   ],
-  "target_count": 5,
+  "target_count": 10,
   "schedule_time": "10:00",
   "schedule_days": [
-    1,
-    2,
     3,
-    4,
-    5,
-    6,
     7
   ],
   "timezone": "Europe/Moscow",
@@ -57,19 +52,10 @@
   "countries": [],
   "priority_platform": "instagram",
   "platforms": [
-    "instagram",
-    "tiktok",
-    "youtube"
+    "instagram"
   ],
   "sources": [
     "instagram",
-    "shorti",
-    "later",
-    "creative_center",
-    "tiktok",
-    "youtube",
-    "trari",
-    "viralhooks",
     "open_web"
   ],
   "max_queries": 15,

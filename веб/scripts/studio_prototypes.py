@@ -42,6 +42,7 @@ def schema(db):
         id INTEGER PRIMARY KEY CHECK(id=1), retention_days INTEGER NOT NULL DEFAULT 30);
     INSERT OR IGNORE INTO reel_prototype_settings(id) VALUES(1);
     CREATE TABLE IF NOT EXISTS reel_prototype_hidden(code TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS reel_gallery_removed(kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(kind,id));
     """)
 
 
@@ -273,7 +274,7 @@ def ingest(db, suggestions, cutoff, now):
             continue
         parsed = canonical(entry.get("url"))
         date = discovered(entry.get("discoveredAt"))
-        if not parsed or not date or not cutoff < date <= now:
+        if not parsed or ":" in parsed[0] or not date or not cutoff < date <= now:
             continue
         code, url = parsed
         tags = clean_tags(entry.get("tags", []))
@@ -292,7 +293,7 @@ def ingest(db, suggestions, cutoff, now):
             platform = "youtube" if code.startswith("youtube:") else "tiktok" if code.startswith("tiktok:") else "instagram"
             if (not checked or checked > now or not intel.get("source_urls") or not intel.get("evidence")
                     or intel.get("platform") != platform or intel.get("platform_video_id") != code.split(":")[-1]
-                    or intel.get("virality_status") not in {"confirmed_viral","confirmed_popular","growing_trend","verified_topic"}
+                    or intel.get("virality_status") not in {"confirmed_viral","confirmed_popular","growing_trend","verified_topic","ranked"}
                     or intel.get("video_analysis_method") == "metadata_only"):
                 continue
             author = " ".join(str(intel.get("author") or "").split())[:100] or None
@@ -435,14 +436,14 @@ def run(db, p, require, now=None, cancel_chat=None, job_status=None):
             ingest(db, p.get("suggestions", []), cutoff, iso(now))
             if action == "prototypeMaintain":
                 return {"ok": True}
-            rows = db.execute(READ_PROTOTYPES + """ WHERE p.source='manual' OR p.pinned=1 OR
-                i.ref IS NOT NULL OR json_extract(m.payload,'$.comparison.version')=1 ORDER BY p.created_at DESC,p.id ASC""")
+            rows = db.execute(READ_PROTOTYPES + """ WHERE (instr(p.code,':')=0 OR (p.code LIKE 'drive:%' AND p.source='manual')) AND (p.source='manual' OR p.pinned=1 OR
+                i.ref IS NOT NULL OR json_extract(m.payload,'$.comparison.version')=1) ORDER BY p.created_at DESC,p.id ASC""")
             return {"items": [view(row, days, compact=True) for row in rows], "retentionDays": days, "tags":all_tags(db)}
         if action == "prototypeRetention":
             return {"retentionDays": days}
         if action == "prototypeCreate":
             parsed = canonical(p.get("url"), allow_drive=True)
-            require(parsed, "invalid_prototype_url", 422)
+            require(parsed and (":" not in parsed[0] or parsed[0].startswith("drive:")), "invalid_prototype_url", 422)
             code, url = parsed
             fallback_title = "Видео Google Диска" if code.startswith("drive:") else f"Reel {code}"
             row = db.execute("SELECT * FROM reel_prototypes WHERE code=?", (code,)).fetchone()
@@ -490,6 +491,7 @@ def run(db, p, require, now=None, cancel_chat=None, job_status=None):
             else:
                 require(card["format"] == "custom-reels", "id_conflict", 409)
                 title = card["title"]
+            db.execute("DELETE FROM reel_gallery_removed WHERE kind='draft' AND id=?", (card_id,))
             db.execute("INSERT OR IGNORE INTO reel_card_tags(card,tags) VALUES(?,?)", (card_id,row["tags"]))
             db.execute("INSERT OR REPLACE INTO reel_draft_sources(card,ref,title,url) VALUES(?,?,?,?)",
                        (card_id,row["id"],row["title"],row["url"]))

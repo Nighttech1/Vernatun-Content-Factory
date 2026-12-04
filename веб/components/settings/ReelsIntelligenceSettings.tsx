@@ -1,118 +1,64 @@
 "use client";
 
-import {useEffect, useState, type FormEvent, type ReactNode} from "react";
+import {useEffect, useState, type FormEvent} from "react";
 import {Radar} from "lucide-react";
 import {errorText, openProductionSession, productionRequest} from "../studio/production/client";
-import {scoutSources, type ScoutProfile, type ScoutSettings} from "@/lib/studio-production/intelligence-types";
+import {type ScoutSettings} from "@/lib/studio-production/intelligence-types";
 import styles from "./reels-intelligence-settings.module.css";
 
-type NumberKey = {[K in keyof ScoutSettings]:ScoutSettings[K] extends number ? K : never}[keyof ScoutSettings];
-type RangeField = readonly [NumberKey,string,number,number,number?];
-const thresholds:RangeField[] = [
-  ["min_views_for_popularity","Минимум просмотров для популярности",1,1e10],["views_24h","Просмотры в первые 24 часа",1,1e10],
-  ["views_72h","Просмотры в первые 72 часа",1,1e10],["views_7d","Просмотры за первую неделю",1,1e10],
-  ["relative_min_views","Минимум просмотров для сравнения с автором",1,1e10],["relative_multiplier","Превышение обычных просмотров, ×",1,1000,0.1],
-];
-const crewLimits:RangeField[]=[
-  ["min_actors","Минимум актёров",0,5],["max_actors","Максимум актёров",0,5],["max_total_crew","Вся команда, человек",1,5],
-  ["max_duration_seconds","Длительность рилса, до секунд",1,20],["max_shooting_minutes","Время съёмки, до минут",1,20],
-  ["max_cuts","Склейки, до",0,2],["max_difficulty","Сложность, до (из 5)",1,5],
-];
-const weekdays=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
-const profileFields=[
-  ["min_actors","Минимум актёров",0,5],["max_actors","Максимум актёров",0,5],
-  ["min_cuts","Минимум склеек",0,2],["max_cuts","Максимум склеек",0,2],["max_difficulty","Сложность, до (из 5)",1,5],
-] as const;
-const roles = {system:"Общий поиск и редакционный отбор",writer:"Сценарист",director:"Режиссёр"};
-function flip<T>(items:T[], value:T) { return items.includes(value) ? items.filter(v=>v!==value) : [...items,value]; }
+type EditableSettings = Pick<ScoutSettings, "target_count" | "schedule_days" | "schedule_time" | "prompts">;
+const weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
-function Group({label, children}: {label:string; children:ReactNode}) {
-  return <details className={styles.group}><summary>{label}</summary><div className={styles.contents}>{children}</div></details>;
-}
-function Tokens({items, onChange, label, separator=", "}: {items:string[]; onChange:(v:string[])=>void; label:string; separator?:string}) {
-  const [text,setText]=useState(items.join(separator));
-  function update(raw:string) {
-    setText(raw);
-    onChange([...new Set(raw.split(separator==="\n" ? /\n/ : /[,;]/).map(v=>v.trim()).filter(Boolean))]);
-  }
-  return <label>{label}{separator==="\n" ? <textarea value={text} rows={4} onChange={e=>update(e.target.value)}/> :
-    <input type="text" value={text} onChange={e=>update(e.target.value)} placeholder="Через запятую"/>}</label>;
-}
-function Meme({value, onChange}: {value:boolean|null; onChange:(v:boolean|null)=>void}){
-  return <label>Мем-вставка<select value={value===null?"any":String(value)} onChange={e=>onChange(e.target.value==="any"?null:e.target.value==="true")}>
-    <option value="any">Любая</option><option value="true">Обязательна</option><option value="false">Без мем-вставки</option>
-  </select></label>;
-}
+function Editor({saved, persist}: {saved: ScoutSettings; persist: (patch: EditableSettings) => Promise<void>}) {
+  const [target, setTarget] = useState(String(saved.target_count));
+  const [days, setDays] = useState(saved.schedule_days);
+  const [time, setTime] = useState(saved.schedule_time);
+  const [prompts, setPrompts] = useState(saved.prompts);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [error, setError] = useState("");
 
-function Editor({saved, persist}: {saved:ScoutSettings; persist:(s:ScoutSettings)=>Promise<void>}) {
-  const [draft,setDraft]=useState(saved);
-  const [busy,setBusy]=useState(false), [feedback,setFeedback]=useState("");
-  const [error,setError]=useState("");
-  function update<K extends keyof ScoutSettings>(key:K,value:ScoutSettings[K]){setDraft(prev=>({...prev,[key]:value}));setFeedback("");setError("");}
-  function editProfile(id:string, patch:Partial<ScoutProfile>) {update("profiles",draft.profiles.map(p=>p.id===id?{...p,...patch}:p));}
-  function numbers(fields:RangeField[]){return fields.map(([k,label,min,max,step])=><label key={k}>{label}
-    <input name={k} required type="number" min={min} max={max} step={step??1} value={Number.isFinite(draft[k])?draft[k]:""}
-      onChange={e=>update(k,e.target.valueAsNumber)}/></label>);}
-  async function save(e:FormEvent){
-    e.preventDefault();setError("");setBusy(true);
-    try{await persist(draft);setFeedback("Настройки сохранены");}catch(err){setError(errorText(err));}finally{setBusy(false);}
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      await persist({target_count: Number(target), schedule_days: days, schedule_time: time, prompts});
+      setFeedback("Настройки сохранены");
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
   }
-  return <form onSubmit={save} className={styles.form}>
+
+  return <form onSubmit={save} onChange={() => {setFeedback(""); setError("");}} className={styles.form}>
     <fieldset disabled={busy} className={styles.fields}>
-      <div className={styles.grid}>{numbers([["target_count","Новых референсов в день",1,50]])}
-        <label>Время запуска, МСК<input aria-label="Время запуска разведки" required type="time" value={draft.schedule_time} onChange={e=>update("schedule_time",e.target.value)}/></label>
+      <div className={styles.grid}>
+        <label>Рилсов за запуск по расписанию<input required name="target_count" type="number" min={1} max={50} step={1}
+          value={target} onChange={event => setTarget(event.target.value)}/></label>
+        <label>Время запуска, МСК<input aria-label="Время запуска разведки" required type="time" value={time}
+          onChange={event => setTime(event.target.value)}/></label>
       </div>
-      <fieldset className={styles.days}><legend>Дни запуска</legend>{weekdays.map((d,i)=><label key={d}><input type="checkbox"
-        checked={draft.schedule_days.includes(i+1)} onChange={()=>update("schedule_days",flip(draft.schedule_days,i+1).sort())}/>{d}</label>)}</fieldset>
-      {!draft.schedule_days.length&&<p>Автоматический поиск приостановлен. Ручной запуск доступен в референсах.</p>}
-      <Group label="Поисковые профили">
-        <fieldset className={styles.options}><legend>Активные профили · {draft.profile_ids.length} из 15</legend>
-          {draft.profiles.map(p=><label key={p.id}><input type="checkbox" checked={draft.profile_ids.includes(p.id)}
-            onChange={()=>update("profile_ids",flip(draft.profile_ids,p.id))}/>{p.label}</label>)}
-        </fieldset>
-        {draft.profiles.filter(p=>draft.profile_ids.includes(p.id)).map(profile=><Group key={profile.id} label={profile.id+" · "+profile.label}>
-          <label>Название профиля<input required maxLength={80} value={profile.label} onChange={e=>editProfile(profile.id,{label:e.target.value})}/></label>
-          <div className={styles.grid}>{profileFields.map(([k,title,min,max])=><label key={k}>{title}<input type="number" required min={min} max={max}
-            value={Number.isFinite(profile[k])?profile[k]:""} onChange={e=>editProfile(profile.id,{[k]:e.target.valueAsNumber})}/></label>)}
-            <Meme value={profile.meme_insert_required} onChange={v=>editProfile(profile.id,{meme_insert_required:v})}/>
-          </div>
-          <label>Поисковый промпт<textarea rows={5} maxLength={12000} required value={profile.prompt} onChange={e=>editProfile(profile.id,{prompt:e.target.value})}/></label>
-          <Tokens key={profile.id} label="Стартовые запросы, по одному на строку" separator={"\n"} items={profile.queries} onChange={queries=>editProfile(profile.id,{queries})}/>
-        </Group>)}
-      </Group>
-      <Group label="Свежесть и вирусность">
-        <fieldset className={styles.days}><legend>Окна поиска, от свежих к резервным</legend>
-          {[...new Set([1,3,7,14,30,...draft.freshness_windows_days])].sort((a,b)=>a-b).map(days=><label key={days}><input type="checkbox"
-            checked={draft.freshness_windows_days.includes(days)} onChange={()=>update("freshness_windows_days",flip(draft.freshness_windows_days,days).sort((a,b)=>a-b))}/>{days} дн.</label>)}
-        </fieldset>
-        <div className={styles.grid}>{numbers(thresholds)}</div>
-      </Group>
-      <Group label="Условия съёмки"><div className={styles.grid}>{numbers(crewLimits)}<Meme value={draft.meme_insert_required} onChange={v=>update("meme_insert_required",v)}/></div>
-        <Tokens label="Теги юмора" items={draft.humor_tags} onChange={v=>update("humor_tags",v)}/>
-      </Group>
-      <Group label="Источники и лимиты">
-        <fieldset className={styles.days}><legend>Площадки оригиналов</legend>{["instagram","tiktok","youtube"].map(id=><label key={id}><input
-          type="checkbox" checked={draft.platforms.includes(id)} onChange={()=>{
-            const platforms=flip(draft.platforms,id);
-            setDraft(v=>({...v,platforms,priority_platform:platforms.includes(v.priority_platform)?v.priority_platform:platforms[0]??""}));
-            setFeedback("");setError("");
-          }}/>{scoutSources[id]}</label>)}</fieldset>
-        <label>Приоритетная площадка<select value={draft.priority_platform} onChange={e=>update("priority_platform",e.target.value)}>
-          {draft.platforms.map(id=><option key={id} value={id}>{scoutSources[id]}</option>)}</select></label>
-        <fieldset className={styles.options}><legend>Источники разведки</legend>{Object.entries(scoutSources).map(([id,label])=><label key={id}>
-          <input type="checkbox" checked={draft.sources.includes(id)} onChange={()=>update("sources",flip(draft.sources,id))}/>{label}</label>)}</fieldset>
-        <div className={styles.grid}>
-          <Tokens label="Языки поиска" items={draft.languages} onChange={v=>update("languages",v)}/>
-          <Tokens label="Страны поиска" items={draft.countries} onChange={v=>update("countries",v)}/>
-          {numbers([["max_queries","Поисковых запросов за запуск",1,100],["max_retries","Повторных попыток",0,10]])}
-        </div>
-      </Group>
-      <Group label="Промпты команды">{(Object.entries(roles) as [keyof typeof roles,string][]).map(([id,label])=><label key={id}>{label}
-        <textarea rows={8} required maxLength={18000} value={draft.prompts[id]} onChange={e=>update("prompts",{...draft.prompts,[id]:e.target.value})}/></label>)}</Group>
+      <fieldset className={styles.days}><legend>Дни запуска</legend>{weekdays.map((day, i) => <label key={day}>
+        <input type="checkbox" checked={days.includes(i + 1)} onChange={event => setDays(event.target.checked
+          ? [...days, i + 1].sort((a, b) => a - b) : days.filter(value => value !== i + 1))}/>{day}
+      </label>)}</fieldset>
+      {!days.length && <p>Автоматический поиск приостановлен. Ручной запуск доступен в референсах.</p>}
+      <label>Промпт поиска Instagram Reels<textarea rows={9} required maxLength={18000} value={prompts.system}
+        onChange={event => setPrompts({...prompts, system: event.target.value})}/></label>
+      <details className={styles.group}><summary>Промпты для подготовки рилса</summary><div className={styles.contents}>
+        <label>Сценарист<textarea rows={6} required maxLength={18000} value={prompts.writer}
+          onChange={event => setPrompts({...prompts, writer: event.target.value})}/></label>
+        <label>Режиссёр<textarea rows={6} required maxLength={18000} value={prompts.director}
+          onChange={event => setPrompts({...prompts, director: event.target.value})}/></label>
+      </div></details>
     </fieldset>
-    <div className={styles.footer}><button type="submit" disabled={busy} data-testid="save-reels-intelligence">{busy?"Сохранение…":"Сохранить настройки"}</button>
-      <small>Версия промптов {saved.prompt_version.slice(0,8)}</small></div>
-    {feedback&&<p role="status">{feedback}</p>}{error&&<p role="alert">{error}</p>}
+    <div className={styles.footer}><button type="submit" disabled={busy} data-testid="save-reels-intelligence">
+      {busy ? "Сохранение…" : "Сохранить настройки"}</button></div>
+    {feedback && <p role="status">{feedback}</p>}
+    {error && <p role="alert">{error}</p>}
   </form>;
 }
 
@@ -131,9 +77,11 @@ export function ReelsIntelligenceSettings(){
     })().catch(err=>{if(!signal.aborted)setError(errorText(err));});
     return ()=>controller.abort();
   },[attempt]);
-  async function persist(settings:ScoutSettings){
-    const patch=Object.fromEntries(Object.entries(settings).filter(([key])=>key!=="revision" && key!=="prompt_version"));
-    const result=await productionRequest<ScoutSettings>("/intelligence/settings",{method:"PATCH",body:JSON.stringify({expectedRevision:data?.revision??settings.revision,settings:patch})},csrf);
+  async function persist(patch: EditableSettings) {
+    if (!data || !csrf) throw new Error("Обновите настройки перед сохранением.");
+    const result = await productionRequest<ScoutSettings>("/intelligence/settings", {
+      method: "PATCH", body: JSON.stringify({expectedRevision: data.revision, settings: patch}),
+    }, csrf);
     setData(result);
   }
   return <section id="settings-reels-intelligence" data-testid="settings-reels-intelligence" className={styles.panel}>
