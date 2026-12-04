@@ -1,6 +1,4 @@
 {
-  "operation": "reclaim-archived-web",
-  "backupRelease": "844863e75235a52dcdda9e61d269b07558e7f372",
-  "sha256": "1369805c852f1505254503af73fc54fe9ac61a67e0475ebbaa41f3504894613c",
+  "operation": "verify-retry-archive",
   "attempt": 1
 }

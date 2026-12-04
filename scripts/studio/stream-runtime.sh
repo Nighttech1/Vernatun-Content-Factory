@@ -17,11 +17,34 @@ stream_check_anchor() {
     printf '%s  %s\n' "$stream_anchor_digest" "$anchor" | sha256sum --check --status
 }
 
+# Reuse only a complete, identical predecessor archive after a rollback. Compare
+# the entire tar stream, including directory entries, ownership, links and modes.
+stream_find_previous_archive() (
+  set -euo pipefail
+  local root=$1 backups=$2 receipt archive current archived owner
+  owner=$(id -u)
+  [[ "$(realpath -e -- "$root")" = "$root" && "$(realpath -e -- "$backups")" = "$backups" ]]
+  current=''
+  for receipt in "$backups"/????????T??????Z-*/old-current; do
+    [[ -f "$receipt" && ! -L "$receipt" && "$(<"$receipt")" = "$root" ]] || continue
+    archive="${receipt%/*}/previous-release.tar.gz"
+    [[ -f "$archive" && -s "$archive" && "$(realpath -e -- "$archive")" = "$archive" ]] || continue
+    [[ "$(stat -c '%u:%a' "$archive")" = "$owner:600" ]] || continue
+    if [[ -z "$current" ]]; then
+      current=$(tar -C "$root" -cf - . | sha256sum | cut -d' ' -f1) || return 1
+    fi
+    archived=$(gzip -dc -- "$archive" | sha256sum | cut -d' ' -f1) || return 1
+    if [[ "$current" = "$archived" ]]; then printf '%s\n' "$archive"; return 0; fi
+  done
+  return 1
+)
+
 stream_web_budget() {
-  local old=$1 app=$2 db
+  local old=$1 app=$2 db archive_budget=$((2 * $1 + 33554432))
+  if [[ "${3:-}" = verified ]]; then archive_budget=0; fi
   db=$(find /var/lib/content-factory -type f \( -path '*/analytics/events.sqlite3' -o -path '*/analytics/events.sqlite3-wal' \) -printf '%s\n' | awk '{s+=$1}END{printf "%.0f",s}') || return 1
   # The prior release tar has an enforced bound even for many small files.
-  echo $((2 * old + 33554432 + 2 * db + app + stream_delta_limit + stream_safety))
+  echo $((archive_budget + 2 * db + app + stream_delta_limit + stream_safety))
 }
 
 # The temporary directory is a sibling of the new backup so the installed

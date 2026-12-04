@@ -51,6 +51,19 @@ jobs:
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
           fi
           op="$(jq -r .operation .github/ops/studio-infrastructure.json)"
+          if [[ "$op" = verify-retry-archive ]]; then
+            current="$(jq -er .previous .github/ops/studio-release.json)"
+            [[ "$current" =~ ^[a-f0-9]{40}$ ]]
+            cat scripts/studio/stream-runtime.sh - <<'ARCHIVE' | ssh "${ssh_args[@]}" "$host" "bash -se -- '$current'"
+          set -euo pipefail
+          root="/opt/content-factory/releases/$1"
+          [[ "$(id -u)" = 0 && "$(readlink -e /opt/content-factory/current)" = "$root" ]]
+          stream_find_previous_archive "$root" /opt/content-factory/backups >/dev/null
+          echo STUDIO_VERIFIED_RETRY_ARCHIVE_AVAILABLE
+          df -PB1 /opt/content-factory
+          ARCHIVE
+            exit 0
+          fi
           if [[ "$op" = verify-growth-candidate ]]; then
             candidate="$(jq -er .source .github/ops/studio-release.json)"
             [[ "$candidate" =~ ^[a-f0-9]{40}$ ]]
