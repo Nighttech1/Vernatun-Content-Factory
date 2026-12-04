@@ -161,12 +161,7 @@ def checked_run(*args, error="engine_unavailable", **kwargs):
     return out
 
 
-def subscription_env(home):
-    if (home.is_symlink() or not home.is_dir() or home.stat().st_uid != os.getuid()
-            or home.stat().st_mode & 0o077 or not home.is_absolute()):
-        raise Failure("auth_required")
-    env = {"CODEX_HOME": str(home), "HOME": str(home.parent), "LANG": "C.UTF-8",
-            "PATH": "/usr/local/bin:/usr/bin:/bin"}
+def configured_loopback_proxy():
     proxy = os.environ.get("STUDIO_CODEX_PROXY")
     if proxy:
         from urllib.parse import urlsplit
@@ -179,6 +174,17 @@ def subscription_env(home):
             valid = False
         if not valid:
             raise Failure("sandbox_unavailable")
+    return proxy
+
+
+def subscription_env(home):
+    if (home.is_symlink() or not home.is_dir() or home.stat().st_uid != os.getuid()
+            or home.stat().st_mode & 0o077 or not home.is_absolute()):
+        raise Failure("auth_required")
+    env = {"CODEX_HOME": str(home), "HOME": str(home.parent), "LANG": "C.UTF-8",
+            "PATH": "/usr/local/bin:/usr/bin:/bin"}
+    proxy = configured_loopback_proxy()
+    if proxy:
         env.update(HTTP_PROXY=proxy, HTTPS_PROXY=proxy, NO_PROXY="localhost,127.0.0.1,::1")
     return env
 

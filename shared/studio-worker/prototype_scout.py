@@ -170,6 +170,7 @@ def edition(result, trace, settings, tags, ts, state, previous, excluded):
                  verifiedCount=len(seen),rejectedCount=sum(rejected.values()),lastSuccessAt=state["lastSuccessAt"] if complete_failure else completed)
     return {"run_id":state["runId"],"started_at":state["startedAt"],"completed_at":completed,
         "prompt_version":settings["prompt_version"],"status":status,"source_checks":checked,"search_queries":trace["queries"],
+        "publisher_checks":trace.get("publisher_checks",[]),
         "freshness_windows_used":sorted({r["intelligence"]["freshness_window_days"] for r in primary+reserve+hypotheses+updates}),
         "references":primary,"existing_reference_updates":updates,"reserve_candidates":reserve,"hypotheses":hypotheses,
         "rejections":dict(rejected),"favorite_reference_id":primary[0]["intelligence"]["reference_id"] if popular_count else None,

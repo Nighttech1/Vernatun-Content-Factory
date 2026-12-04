@@ -8,7 +8,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from intelligence_evidence import WEIGHTS, Rejected, confirms_count, iso, normalize
-from intelligence_publishers import add_publisher_evidence
+from intelligence_publishers import add_publisher_evidence, publisher_shorts
 from intelligence_search import search
 from intelligence_web import WebReceipt, clean_text, public_url, verify_sources
 from prototype_scout import REPO, REQUEST, atomic_json, load_defaults, read, run_scout, schedule
@@ -95,6 +95,24 @@ class Evidence(unittest.TestCase):
         add_publisher_evidence(tr,[{"url":c["original_url"],"source_url":feed,"text":"Another story"}])
         with self.assertRaises(Rejected):
             self.check(c,tr)
+
+    def test_native_channel_check_reports_count_even_if_the_web_model_returns_empty(self):
+        from io import BytesIO
+        feed = b"""<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+        <author><uri>https://www.youtube.com/channel/UCexample</uri></author>
+        <entry><link rel="alternate" href="https://www.youtube.com/shorts/ShortsTest1"/>
+        <yt:videoId>ShortsTest1</yt:videoId><yt:channelId>UCexample</yt:channelId>
+        <published>2026-12-01T00:00:00Z</published><title>Armenian original</title>
+        <author><name>Creator</name></author></entry></feed>"""
+        checks = []
+        with patch("intelligence_publishers.CHANNELS", ["UCexample", "UCmissing"]), \
+             patch("intelligence_publishers.configured_loopback_proxy", return_value="http://127.0.0.1:8123"), \
+             patch("intelligence_publishers.build_opener") as opener:
+            opener.return_value.open.side_effect = [BytesIO(feed), OSError("unavailable")]
+            rows = publisher_shorts(self.settings, TS, set(), lambda: None, checks)
+        self.assertEqual(opener.call_args.args[1].proxies, {"https": "http://127.0.0.1:8123"})
+        self.assertEqual([(row["status"], row["eligibleCount"]) for row in checks], [("checked",1),("unavailable",0)])
+        self.assertEqual([row["url"] for row in rows], ["https://www.youtube.com/shorts/ShortsTest1"])
 
     def test_budget_recovery_uses_no_further_web_queries(self):
         settings={**self.settings,"max_queries":1}

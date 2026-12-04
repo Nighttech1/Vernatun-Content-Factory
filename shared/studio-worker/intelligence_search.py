@@ -44,7 +44,8 @@ SCHEMA = obj({"candidates":array(CANDIDATE),"source_checks":array(obj({"source":
 def search(work, guard, ts, settings, tags, excluded):
     selected = {k:v for k,v in settings.items() if k not in ("profiles","prompts")}
     profiles = [p for p in settings["profiles"] if p["id"] in settings["profile_ids"]]
-    native = publisher_shorts(settings,ts,set(excluded),guard)
+    publisher_checks=[]
+    native = publisher_shorts(settings,ts,set(excluded),guard,publisher_checks)
     # Give the primary platform an opportunity, then spend remaining queries on promising originals.
     planned = max(1, min(settings["max_queries"], settings["target_count"]+1, 8))
     prompt = f"""{settings["prompts"]["system"]}
@@ -72,7 +73,10 @@ def search(work, guard, ts, settings, tags, excluded):
 Во всех поисковых профилях отбирай только юмор об Армении, армянах, армянском языке, быте или диаспоре в самом оригинале.
 Армянская фамилия автора, теги, геометка и возможность местной адаптации сами по себе не подходят.
 Для evidence.fact=armenian_context и original_joke_mechanism приложи цитаты о содержании из подписи или транскрипта
-по прямому адресу этого оригинала. В armenian_context нужна конкретная тематическая реплика или описание шутки.
+по прямому адресу этого оригинала ИЛИ из подписанной им записи официальной ленты, где есть точный URL и ID именно этого Shorts.
+Армяноязычный скетч из армянского ситкома подходит, если автор в заголовке или описании называет конкретную комическую ситуацию или игру слов.
+Используй точную армяноязычную реплику или описание ситуации из поля text этой записи в armenian_context и original_joke_mechanism.
+Само имя героя, реклама расписания, голые хэштеги и эмодзи не доказывают ситуацию. Не требуй стенограмму, когда достаточно описания автора.
 Общий каталог с несколькими роликами не подтверждает сюжет. original_title указывай только дословно из оригинала.
 Поля evidence.fact: published_at, original_url, original_title, original_joke_mechanism, armenian_context, author.
 Указывай дословные короткие выдержки исходного текста в evidence и metric_snapshots для каждого числа со словом о метрике.
@@ -100,6 +104,7 @@ baseline_samples: прежние ролики того же автора, зам
         evidence = json.dumps({u:" ".join(snips)[:1800] for u,snips in list(allowed.items())[:50]},ensure_ascii=False)
         offline = prompt + "\nЛимит поиска исчерпан. Поиск отключен. Сейчас верни итог строго по найденным выше RSS и следующим источникам. При нехватке доказательств верни меньше.\n" + evidence
         result=model_json(work,offline,guard,schema=SCHEMA)
+    trace["publisher_checks"]=publisher_checks
     add_publisher_evidence(trace,native)
     if not isinstance(result.get("candidates"),list) or len(result["candidates"])>100:
         raise Failure("invalid_result")
