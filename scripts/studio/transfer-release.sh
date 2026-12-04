@@ -29,9 +29,11 @@ sha256sum --check checksums
 # Retained artifacts predate streaming. Their web installer still takes the
 # original full snapshot and receives the original capacity calculation.
 stream_capable=0
+verified_archive_capable=0
 if [[ "$mode" = full && -f stream-runtime.sh && -f restore-runtime.sh ]]; then
   if sha256sum stream-runtime.sh restore-runtime.sh | while IFS= read -r entry; do grep -Fxq -- "$entry" checksums || exit 1; done; then
     stream_capable=1
+    if grep -Fq 'stream_find_previous_archive' stream-runtime.sh && grep -Fq 'stream_find_previous_archive' web-release.sh; then verified_archive_capable=1; fi
   fi
 fi
 asr_input=asr.tar.gz
@@ -54,7 +56,7 @@ app="$(gzip -l app.tar.gz | awk 'NR==2{print $2}')"
 [[ "$size" =~ ^[0-9]+$ && "$app" =~ ^[0-9]+$ && "$asr" =~ ^[0-9]+$ ]]
 worker="$(gzip -l worker.tar.gz | awk 'NR==2{print $2}')"
 [[ "$worker" =~ ^[1-9][0-9]*$ ]]
-cat ../scripts/studio/stream-runtime.sh - <<'PREFLIGHT' | ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$STUDIO_PREVIOUS' '$size' '$app' '$asr' '$remote' '$mode' '$worker' '$stream_capable'"
+cat ../scripts/studio/stream-runtime.sh - <<'PREFLIGHT' | ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$STUDIO_PREVIOUS' '$size' '$app' '$asr' '$remote' '$mode' '$worker' '$stream_capable' '$verified_archive_capable'"
 set -euo pipefail
 [[ "$(readlink -f /opt/content-factory/current)" = "/opt/content-factory/releases/$1" ]]
 systemctl is-active --quiet content-factory.service
@@ -85,17 +87,23 @@ if [[ "$6" = full && "$4" = 0 && "$8" = 1 ]] && (( avail < need )); then
   done
   need=$((web_budget + $2 + $7 + 2 * db + 33554432))
   snapshot_mode=stream
+  if (( avail < need )) && [[ "$9" = 1 ]] && stream_find_previous_archive "/opt/content-factory/releases/$1" /opt/content-factory/backups > /dev/null; then
+    web_budget=$(stream_web_budget "$old" "$3" verified)
+    need=$((web_budget + $2 + $7 + 2 * db + 33554432))
+    snapshot_mode=verified
+  fi
 fi
 printf 'Studio snapshot mode: %s\n' "$snapshot_mode"
 printf 'Studio capacity: available=%s required=%s staging=%s\n' "$avail" "$need" "$2"
 if (( avail < need || stageavail < $2 + 268435456 )); then echo INSUFFICIENT_CAPACITY_FOR_BACKUP_AND_STAGING; exit 3; fi
 umask 077
 mkdir "$5"
-if [[ "$snapshot_mode" = stream ]]; then printf '%s\n' "$1" > "$5/runtime-snapshot-mode"; fi
+if [[ "$snapshot_mode" = verified ]]; then printf '%s\n' "$1" > "$5/verified-archive-mode"; fi
+if [[ "$snapshot_mode" != full ]]; then printf '%s\n' "$1" > "$5/runtime-snapshot-mode"; fi
 PREFLIGHT
 # Clean only the freshly created directory owned by this run, including after transfer failure.
 cleanup() {
-  timeout -k 5 25 ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,asr-installed.sha256,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,deploy-worker.sh,dataset.json,restore-runtime.sh,stream-runtime.sh,runtime-snapshot-mode}; rmdir -- '$remote'" || true
+  timeout -k 5 25 ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,asr-installed.sha256,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,deploy-worker.sh,dataset.json,restore-runtime.sh,stream-runtime.sh,runtime-snapshot-mode,verified-archive-mode}; rmdir -- '$remote'" || true
   rm -rf "$temp"
 }
 trap cleanup EXIT

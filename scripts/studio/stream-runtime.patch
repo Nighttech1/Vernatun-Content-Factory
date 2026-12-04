@@ -1,32 +1,40 @@
 --- web-release.sh
 +++ web-release.sh
-@@ -112 +112,9 @@
+@@ -112 +112,12 @@
 -REQUIRED=$((2 * (OLD_BYTES + RUNTIME_BYTES) + RELEASE_BYTES + 268435456))
 +SNAPSHOT_MODE=${4:-full}
-+[[ "$SNAPSHOT_MODE" = full || "$SNAPSHOT_MODE" = stream ]]
-+if [[ "$SNAPSHOT_MODE" = stream ]]; then
++[[ "$SNAPSHOT_MODE" = full || "$SNAPSHOT_MODE" = stream || "$SNAPSHOT_MODE" = verified ]]
++if [[ "$SNAPSHOT_MODE" != full ]]; then
 +  source "$(dirname -- "$BUNDLE")/stream-runtime.sh"
 +  stream_check_anchor
-+  REQUIRED=$(stream_web_budget "$OLD_BYTES" "$RELEASE_BYTES")
++  if [[ "$SNAPSHOT_MODE" = verified ]]; then
++    archived_previous=$(stream_find_previous_archive "$OLD_CWD" "$BASE/backups")
++  fi
++  REQUIRED=$(stream_web_budget "$OLD_BYTES" "$RELEASE_BYTES" "$SNAPSHOT_MODE")
 +else
 +  REQUIRED=$((2 * (OLD_BYTES + RUNTIME_BYTES) + RELEASE_BYTES + 268435456))
 +fi
-@@ -118 +126,2 @@
+@@ -118 +129,2 @@
 -mkdir "$BACKUP" "$RELEASE"
 +mkdir "$BACKUP"
 +if [[ "$SNAPSHOT_MODE" = full ]]; then mkdir "$RELEASE"; fi
-@@ -208 +217,5 @@
+@@ -208 +220,10 @@
 -tar -C "$OLD_CWD" -czf "$BACKUP/previous-release.tar.gz" .
-+if [[ "$SNAPSHOT_MODE" = stream ]]; then
++if [[ "$SNAPSHOT_MODE" = verified ]]; then
++  [[ "$(stream_find_previous_archive "$OLD_CWD" "$BASE/backups")" = "$archived_previous" ]]
++  ln -T -- "$archived_previous" "$BACKUP/previous-release.tar.gz"
++  cmp --silent -- "$archived_previous" "$BACKUP/previous-release.tar.gz"
++  echo STUDIO_PREVIOUS_ARCHIVE_VERIFIED_AND_LINKED
++elif [[ "$SNAPSHOT_MODE" = stream ]]; then
 +  (ulimit -f "$(((2 * OLD_BYTES + 33554432) / 1024))"; tar -C "$OLD_CWD" -czf "$BACKUP/previous-release.tar.gz" .)
 +else
 +  tar -C "$OLD_CWD" -czf "$BACKUP/previous-release.tar.gz" .
 +fi
-@@ -233,3 +246,8 @@
+@@ -233,3 +254,8 @@
 -tar -C "$RUNTIME" --exclude='*/analytics/events.sqlite3' --exclude='*/analytics/events.sqlite3-wal' \
 -  --exclude='*/analytics/events.sqlite3-shm' --exclude='*/analytics/events.sqlite3-journal' \
 -  -czf "$BACKUP/runtime-live-copy.tar.gz" .
-+if [[ "$SNAPSHOT_MODE" = stream ]]; then
++if [[ "$SNAPSHOT_MODE" != full ]]; then
 +  stream_encode_runtime "$RUNTIME" "$BACKUP" "$(dirname -- "$BUNDLE")/restore-runtime.sh" \
 +    "$BASE/backup-tools/xdelta3" "$stream_anchor_name" "$stream_anchor_digest" "$stream_delta_limit"
 +else
@@ -34,8 +42,8 @@
 +    --exclude='*/analytics/events.sqlite3-shm' --exclude='*/analytics/events.sqlite3-journal' \
 +    -czf "$BACKUP/runtime-live-copy.tar.gz" .
 +fi
-@@ -252,0 +271,4 @@
-+if [[ "$SNAPSHOT_MODE" = stream ]]; then
+@@ -252,0 +279,4 @@
++if [[ "$SNAPSHOT_MODE" != full ]]; then
 +  [[ "$(df -PB1 "$BASE" | awk 'NR==2 {print $4}')" -ge $((RELEASE_BYTES + stream_safety)) ]]
 +  mkdir "$RELEASE"
 +fi

@@ -7,6 +7,16 @@ bin=$(command -v xdelta3)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 anchor_name=20000101T000000Z-1111111111111111111111111111111111111111
+# A rollback can leave an already verified copy of the unchanged running program.
+program="$tmp/release"; backups="$tmp/backups"; prior="$backups/$anchor_name"
+mkdir -p "$program" "$prior"
+printf original > "$program/server.js"
+ln -s /var/lib/content-factory/data "$program/data"
+printf '%s\n' "$program" > "$prior/old-current"
+tar -C "$program" -czf "$prior/previous-release.tar.gz" .
+[[ "$(stream_find_previous_archive "$program" "$backups")" = "$prior/previous-release.tar.gz" ]]
+printf changed > "$program/server.js"
+if stream_find_previous_archive "$program" "$backups"; then echo 'Accepted changed program archive' >&2; exit 1; fi
 runtime="$tmp/runtime"
 backup="$tmp/backup"
 anchor="$tmp/$anchor_name/runtime-live-copy.tar.gz"

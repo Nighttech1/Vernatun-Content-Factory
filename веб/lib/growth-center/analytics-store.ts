@@ -60,12 +60,12 @@ function storage<T>(operation: object, directory?: string): Promise<T> {
     const child = execFile("python3", [path.join(process.cwd(), "scripts", "growth-analytics-store.py"), path.join(root, "analytics", "events.sqlite3")], {
       timeout: 30000, maxBuffer: 8 * 1024 * 1024,
     }, (error, stdout) => {
-      if (error) { reject(new AnalyticsError("analytics_unavailable", 503)); return; }
+      if (error) { reject(new AnalyticsError("analytics_storage_unavailable", 503)); return; }
       try {
         const data = JSON.parse(stdout);
         if (data.error === "idempotency_conflict" || data.error === "monthly_revision_conflict") reject(new AnalyticsError(data.error, 409));
         else resolve(data);
-      } catch { reject(new AnalyticsError("analytics_unavailable", 503)); }
+      } catch { reject(new AnalyticsError("analytics_storage_unavailable", 503)); }
     });
     child.stdin?.on("error", () => { /* execFile reports a failed child. */ });
     child.stdin?.end(JSON.stringify(operation));

@@ -146,6 +146,9 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}) {
       if (!(await readDisk()).scheduleRules?.length) return;
       await transaction(() => ({ value:undefined, changed:false }));
     },
+    // Readers see either committed generation across the atomic state.json rename.
+    // Before the first save readDisk provides the same validated project seed as writers.
+    async readCardSnapshot() { return (await readDisk()).cards; },
     async read() { return transaction(state => ({ value: state, changed: false }), true); },
     async mutate(command: WorkspaceCommand) {
       const parsed = workspaceCommandSchema.safeParse(command);

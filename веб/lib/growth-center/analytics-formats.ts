@@ -1,15 +1,27 @@
+import { AnalyticsError } from "./analytics-store";
 import { displayFormats } from "../studio-production/display-catalog";
 import { instagramPostKey } from "./media-results";
 import { getWorkspaceStore } from "./workspace-store";
 import { releaseModuleId } from "./release-format";
 
+async function readWorkspaceCards() {
+  try {
+    return await getWorkspaceStore().readCardSnapshot();
+  } catch {
+    throw new AnalyticsError("analytics_workspace_unavailable", 503);
+  }
+}
+
 async function readFormats() {
-  const [catalog, workspace] = await Promise.all([displayFormats(), getWorkspaceStore().read()]);
+  const [catalog, snapshot] = await Promise.all([
+    displayFormats().catch(() => { throw new AnalyticsError("analytics_catalog_unavailable", 503); }),
+    readWorkspaceCards(),
+  ]);
   const ids = new Set(catalog.map(format => format.id));
   const byName = new Map(catalog.flatMap(format => [format.id, format.label, ...format.moduleIds].map(name => [name, format.id] as const)));
   const aliases = new Map<string, string>();
   const cards = new Map<string, string>();
-  for (const card of workspace.cards) {
+  for (const card of snapshot) {
     const format = byName.get(card.studioDraft?.moduleId || card.format) || releaseModuleId(card);
     if (!format || !ids.has(format)) continue;
     const group = format === "custom-clips-to-reels" ? "custom-reels" : format;

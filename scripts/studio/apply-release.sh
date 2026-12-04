@@ -181,6 +181,11 @@ if [[ -e runtime-snapshot-mode ]]; then
   [[ "$mode" = full && -f asr-installed.sha256 && ! -L runtime-snapshot-mode ]]
   [[ "$(stat -c '%u:%a' runtime-snapshot-mode)" = 0:600 && "$(cat runtime-snapshot-mode)" = "$previous" ]]
   snapshot_mode=stream
+  if [[ -e verified-archive-mode ]]; then
+    [[ -f verified-archive-mode && ! -L verified-archive-mode ]]
+    [[ "$(stat -c '%u:%a' verified-archive-mode)" = 0:600 && "$(cat verified-archive-mode)" = "$previous" ]]
+    snapshot_mode=verified
+  fi
 fi
 bash web-release.sh "$source_id" "$stage/app.tar.gz" "$revision" "$snapshot_mode"
 # Persist all owner and hidden URLs on the new web release before the first scheduled search.
@@ -197,7 +202,35 @@ if [[ -f "$stage/asr-installed.sha256" ]]; then
   origin=https://content.vernatunspeakclub.com
   curl -fsS --max-time 30 "$origin/plan" | python3 -c 'import sys; assert "data-testid=\"content-plan\"" in sys.stdin.read()'
   curl -fsS --max-time 30 "$origin/growth" | python3 -c 'import sys; page=sys.stdin.read(); assert "growth-center-funnel" in page and "growth-dynamics" in page and "growth-kanban" not in page'
-  curl -fsS --max-time 30 "$origin/api/growth-workspace/analytics" | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin)["counts"],dict)'
+  # A short-lived planner lock or gateway restart can coincide with the first public request.
+  # Validate the complete successful response and emit only predefined failure codes on expiry.
+  python3 - "$origin/api/growth-workspace/analytics" <<'VERIFY_ANALYTICS'
+import json, sys, time
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+allowed = {"analytics_unavailable", "analytics_busy", "workspace_busy", "storage_not_configured",
+           "analytics_storage_unavailable", "analytics_catalog_unavailable", "analytics_workspace_unavailable"}
+for attempt in range(1, 6):
+    try:
+        with urlopen(sys.argv[1], timeout=12) as response:
+            if not isinstance(json.load(response)["counts"], dict):
+                raise ValueError("unexpected report")
+        print("STUDIO_ANALYTICS_OK", attempt, flush=True)
+        break
+    except HTTPError as error:
+        try:
+            detail = json.loads(error.read(512)).get("error")
+        except (ValueError, UnicodeError, AttributeError):
+            detail = None
+        print("STUDIO_ANALYTICS_HTTP", error.code, detail if detail in allowed else "unknown", flush=True)
+        if error.code not in (409, 502, 503, 504):
+            raise SystemExit("STUDIO_ANALYTICS_FAILED")
+    except (TimeoutError, URLError):
+        print("STUDIO_ANALYTICS_CONNECTION_UNAVAILABLE", flush=True)
+    if attempt == 5:
+        raise SystemExit("STUDIO_ANALYTICS_FAILED")
+    time.sleep(2)
+VERIFY_ANALYTICS
   [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$origin/api/studio-production/prototypes")" = 401 ]]
   echo STUDIO_PLAN_GROWTH_PROTOTYPES_OK
 fi

@@ -1,8 +1,72 @@
 import { strict as assert } from "node:assert";
-import { mkdtemp, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { analyticsReport, archiveClosedAnalyticsMonths, saveMonthlyFact, recordAnalyticsEvents, authorizedEventSource, AnalyticsError } from "../lib/growth-center/analytics-store";
+
+async function testAnalyticsWhilePlanLocked(directory: string) {
+  // Exercise the Next route with a live writer's lock, including the first boot
+  // before any state.json exists and legacy format/publication resolution.
+  const workspaceDir = path.join(directory, "locked-plan");
+  await mkdir(workspaceDir);
+  const originalRoot = process.env.STUDIO_REPO_ROOT;
+  const originalDirectory = process.env.GROWTH_WORKSPACE_DATA_DIR;
+  process.env.GROWTH_WORKSPACE_DATA_DIR = workspaceDir;
+  process.env.STUDIO_REPO_ROOT = path.resolve("..");
+  const lockPath = path.join(workspaceDir, "state.lock");
+  const statePath = path.join(workspaceDir, "state.json");
+  const lock = JSON.stringify({ pid: process.pid, at: Date.now() });
+  await writeFile(lockPath, lock);
+  try {
+    const { getWorkspaceStore } = await import("../lib/growth-center/workspace-store");
+    const { getGrowthCenterData } = await import("../lib/growth-center/server");
+    const { GET } = await import("../app/api/growth-workspace/analytics/route");
+    const { analyticsFormats } = await import("../lib/growth-center/analytics-formats");
+    const get = (module = "all") => GET(new Request("https://localhost/api/growth-workspace/analytics?month=2026-08&module=" + module));
+    const cards = await getWorkspaceStore().readCardSnapshot();
+    assert.deepEqual(cards.map(card => card.id), getGrowthCenterData().content.map(card => card.id));
+    await assert.rejects(access(statePath), { code: "ENOENT" });
+
+    process.env.STUDIO_REPO_ROOT = path.join(directory, "missing-catalog");
+    const noCatalog = await get();
+    assert.equal(noCatalog.status, 503);
+    assert.deepEqual(await noCatalog.json(), { error: "analytics_catalog_unavailable" });
+    process.env.STUDIO_REPO_ROOT = path.resolve("..");
+
+    await writeFile(statePath, "{}");
+    const invalidState = await get();
+    assert.equal(invalidState.status, 503);
+    assert.deepEqual(await invalidState.json(), { error: "analytics_workspace_unavailable" });
+    const stamp = "2026-09-01T10:00:00.000Z";
+    const published = { ...cards[0], id: "V-202608-REL-77", format: "Рилс",
+      publication: { url: "https://www.instagram.com/reel/FixtureLocked1/", publishedAt: stamp.slice(0, 10) } };
+    const state = JSON.stringify({ version: 1, revision: 3, cards: [published], createdAt: stamp, updatedAt: stamp,
+      facts: [], snapshots: [], scoutRequests: [], outbox: [], receipts: [], sessions: [] });
+    await writeFile(statePath, state);
+    const counts = { awareness: 45, desire: 10, registration: 5, attendance: 2, return: 1, membership: 0 };
+    await saveMonthlyFact({ month: "2026-08", counts, expectedRevision: 0 }, workspaceDir, new Date(stamp));
+    const result = await get();
+    assert.equal(result.status, 200, await result.clone().text());
+    assert.deepEqual((await result.json()).counts, counts);
+    const formats = await analyticsFormats();
+    assert.equal(formats.cards[published.id], "custom-reels");
+    assert.equal(formats.aliases.FixtureLocked1, published.id);
+    assert.equal(await readFile(lockPath, "utf8"), lock);
+    assert.equal(await readFile(statePath, "utf8"), state);
+
+    const dbDir = path.join(workspaceDir, "analytics");
+    await rename(dbDir, dbDir + "-parked");
+    await writeFile(dbDir, "test");
+    const noStorage = await get("custom-reels");
+    assert.equal(noStorage.status, 503);
+    assert.deepEqual(await noStorage.json(), { error: "analytics_storage_unavailable" });
+  } finally {
+    if (originalRoot === undefined) delete process.env.STUDIO_REPO_ROOT;
+    else process.env.STUDIO_REPO_ROOT = originalRoot;
+    if (originalDirectory === undefined) delete process.env.GROWTH_WORKSPACE_DATA_DIR;
+    else process.env.GROWTH_WORKSPACE_DATA_DIR = originalDirectory;
+  }
+}
 
 async function test() {
   const directory = await mkdtemp(path.join(os.tmpdir(), "growth-analytics-"));
@@ -165,6 +229,7 @@ async function test() {
     assert.equal((await analyticsReport("2026-12", isolated)).counts.registration, 12);
     assert.equal((await archiveClosedAnalyticsMonths(isolated, afterClose)).changed, 0);
     assert.equal((await analyticsReport("2028-02", isolated)).previousAvailableMonth, "2026-12");
+    await testAnalyticsWhilePlanLocked(directory);
     console.log("Growth analytics: retries, concurrent writes, atomic conflicts, Moscow periods, lifetime backfill, reach snapshots, attribution, auth and unknowns passed");
   } finally { await rm(directory, {recursive:true, force:true}); }
 }
