@@ -311,7 +311,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
    * Never calls /scout/run from this surface.
    */
   useEffect(() => {
-    if (editTarget || productionOnly || shouldSkipFeedNetworkFetch(moduleId)) {
+    if (editTarget || productionOnly || (moduleId !== "custom-reels" && shouldSkipFeedNetworkFetch(moduleId))) {
       setFeedLoading(false);
       setFeedRefreshing(false);
       return;
