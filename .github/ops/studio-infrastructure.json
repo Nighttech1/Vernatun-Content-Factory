@@ -1,4 +1,4 @@
 {
-  "operation": "verify-retry-archive",
+  "operation": "verify-publisher-transport",
   "attempt": 1
 }
