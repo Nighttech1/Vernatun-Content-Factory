@@ -69,6 +69,15 @@ jobs:
           ARCHIVE
             exit 0
           fi
+          if [[ "$op" = compact-program-archives ]]; then
+            stage="$(ssh "${ssh_args[@]}" "$host" 'umask 077; mktemp -d /var/tmp/cf-program.XXXXXXXX')"
+            [[ "$stage" =~ ^/var/tmp/cf-program\.[A-Za-z0-9]+$ ]]
+            cleanup_program() { ssh "${ssh_args[@]}" "$host" "rm -f -- '$stage/compact.sh'; rmdir -- '$stage'" || true; rm -rf "$d"; }
+            trap cleanup_program EXIT
+            ssh "${ssh_args[@]}" "$host" "umask 077; cat > '$stage/compact.sh'" < scripts/studio/compact-program-archives.sh
+            ssh "${ssh_args[@]}" "$host" "nice -n 10 ionice -c 3 bash '$stage/compact.sh'"
+            exit 0
+          fi
           if [[ "$op" = verify-growth-candidate ]]; then
             candidate="$(jq -er .source .github/ops/studio-release.json)"
             [[ "$candidate" =~ ^[a-f0-9]{40}$ ]]

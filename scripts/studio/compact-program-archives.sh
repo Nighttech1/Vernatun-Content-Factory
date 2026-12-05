@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Archived program only. Restore exact original gzip bytes with restore-program.sh TARGET.
+set -Eeuo pipefail
+umask 077
+base=/opt/content-factory
+bin="$base/backup-tools/xdelta3"
+anchor_name='20261202T071539Z-64af6b6083d89513876b0a7c94579dadcb63dbab'
+anchor="$base/backups/$anchor_name/previous-release.tar.gz"
+anchor_sha='c5d1ebe2eee7327291f7c04cbe9b1348b15a2851e2c7668c94846b14f8c5df57'
+checksum() { sha256sum -- "$1" | cut -d' ' -f1; }
+[[ "$(realpath -e "$anchor")" = "$anchor" && "$(checksum "$anchor")" = "$anchor_sha" ]]
+decode() {
+  "$bin" -d -D -R -B 67108864 -c -s <(gzip -dc "$anchor") "$1" | gzip -nc
+}
+if [[ "${0##*/}" = restore-program.sh ]]; then
+  dir=$(cd "$(dirname "$0")" && pwd -P)
+  read -r expected < "$dir/previous-release.sha256"
+  [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+  if [[ "${1:-}" = --verify ]]; then
+    actual=$(decode "$dir/previous-release.vcdiff" | sha256sum | cut -d' ' -f1)
+    [[ "$actual" = "$expected" ]]
+  else
+    target=${1:?Supply destination archive path}
+    [[ ! -e "$target" && ! -L "$target" ]]
+    tmp=$(mktemp "$(dirname "$target")/.program-restore.XXXXXXXX")
+    trap 'rm -f -- "$tmp"' EXIT
+    decode "$dir/previous-release.vcdiff" > "$tmp"
+    [[ "$(checksum "$tmp")" = "$expected" ]]
+    ln -T "$tmp" "$target"
+  fi
+  exit 0
+fi
+[[ "$(id -u)" = 0 && "$(realpath -e "$bin")" = "$bin" ]]
+exec 8>/run/lock/vernatun-studio-install.lock
+flock -n 8
+systemctl is-active --quiet content-factory.service vernatun-content-worker.service
+current=$(readlink -e "$base/current")
+rollback=$(cat "$base"/backups/????????T??????Z-"${current##*/}"/old-current)
+[[ "$current" != "$rollback" && -d "$rollback" ]]
+available() { df -PB1 "$base" | awk 'NR==2 {print $4}'; }
+while read -r name expected; do
+  # Preserve enough space for this release, its backup and regular worker tasks.
+  if (( $(available) >= 1350000000 )); then break; fi
+  dir="$base/backups/$name"
+  [[ "$(realpath -e "$dir")" = "$dir" && "$(stat -c '%u:%a' "$dir")" = 0:700 ]]
+  original=$(cat "$dir/old-current")
+  [[ "$original" = "$base"/releases/* && "$original" != "$current" && "$original" != "$rollback" ]]
+  src="$dir/previous-release.tar.gz"
+  if [[ ! -f "$src" ]]; then bash "$dir/restore-program.sh" --verify; continue; fi
+  [[ ! -L "$src" && "$(stat -c '%u:%h' "$src")" = 0:1 && "$(checksum "$src")" = "$expected" ]]
+  tmp=$(mktemp -d "$dir/.program.XXXXXXXX")
+  trap 'rm -rf -- "$tmp"' EXIT
+  if [[ ! -e "$dir/previous-release.vcdiff" ]]; then
+    # Cap the compressed replacement before writing it; leave the original on any failure.
+    (ulimit -f 32768; gzip -dc "$src" | "$bin" -1 -e -A -D -S none -B 67108864 -W 4194304 -c -s <(gzip -dc "$anchor")) > "$tmp/delta"
+    [[ -s "$tmp/delta" && "$(stat -c %s "$tmp/delta")" -lt 33554432 ]]
+    mv -T "$tmp/delta" "$dir/previous-release.vcdiff"
+  fi
+  printf '%s\n' "$expected" > "$tmp/hash"
+  install -m 0700 "$0" "$tmp/restore-program.sh"
+  mv -T "$tmp/hash" "$dir/previous-release.sha256"
+  mv -T "$tmp/restore-program.sh" "$dir/restore-program.sh"
+  bash "$dir/restore-program.sh" --verify
+  sync -f "$dir"
+  [[ "$(checksum "$src")" = "$expected" ]]
+  rm -- "$src"
+  rmdir -- "$tmp"
+  trap - EXIT
+  echo "STUDIO_PROGRAM_ARCHIVE_VERIFIED $name free=$(available)"
+done <<'RECEIPTS'
+20261201T074131Z-18ccac527cce59ec9c4cc2c3546135f75de126af 5e45bf632f4ef2f48feb0230ca4f5a6be102a9cd6f833b4b6208605ffb165235
+20261201T094423Z-ade07ef34f58960fe23c5831f744b947056a2274 a98d274c7de2ddf5979c3f1af7639963f2e2f91673f22df5480e7f8b6782e25a
+20261201T122928Z-306c21a251328879ffd0d9f300916530c50563b7 84aa389a3787112bd2d4654c5cd1a5568072609e4917464617b0e49aba390a16
+20261201T123903Z-793f399a2f30c06d60bd22d4a42716d3c72a27f0 3ffd1c6ca1d131e688f2c8840003341abe99ba8e4b9091f794e39de87d6b730b
+20261201T153229Z-c374e295d7b2171f15ca59510ca249b0da46acbe ca7647d22ed383f12ed82513d58ca4a3f510aebfb35f0ad9638a72d3eae65bd6
+20261202T083157Z-9d6f4adc6e0b2722dd91656c6b0a45a31aa0690f cd18950c2afb6e350511d7f4843782f3d4bb6e3b003b6a3e43c801466c3332fa
+20261202T095732Z-53c53f71ca01a895468178ec2e0e30db0724f066 82ab926db4d7c81a66c0dd0b83a21573ca680860bd2f28242aa4253f43114182
+20261202T115103Z-4acfd3a5021ca44a12d5e54f744a323ff464f5b0 89e8462007f3846ab63746ec0a54b435aed77a92469e763578d55a875c94598a
+20261202T150641Z-0264cd277a7f7048e212c63168a6ec377b04b9c1 093e328d3a520ce8a25430d8352c489fc1fc8da6b0319c8a558ff565d42dfe1a
+20261202T155024Z-c240c33ecdfd19d0e1bd933eb0949c27bc0653fb 9f94b4dd82ccb26f8126a25488fa5e321eb4c107e176d1261f5188e0914e48b5
+20261202T190841Z-3266abcff9f326cac364b988c8b36771fe5f4ec9 cf652d4f08db844026b3dd6b1c7c035a3b9b60163973de8cdc555ce7d3c7f16f
+RECEIPTS
