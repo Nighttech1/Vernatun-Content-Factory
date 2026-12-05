@@ -295,7 +295,10 @@ async function dispatch(req: Request, p: string[]) {
     if (method === "POST") {
       const mime = req.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
       if (!mime || !["audio/webm","audio/mp4","audio/ogg","audio/wav","audio/x-wav"].includes(mime)) fail("invalid_media",415);
-      return json(await store("sendDictation",{cardId,id:p[3],mime,bytes:await chunkBody(req,3*1024**2)}));
+      const supersedes = req.headers.get("X-Dictation-Supersedes");
+      if (supersedes && (!uuid.test(supersedes) || supersedes === p[3])) fail("invalid_parameters",422);
+      return json(await store("sendDictation",{cardId,id:p[3],mime,preview:req.headers.get("X-Dictation-Preview") === "1",
+        supersedes,bytes:await chunkBody(req,3*1024**2)}));
     }
   }
   if (p[2] === "edit-chat" && p.length === 3) {

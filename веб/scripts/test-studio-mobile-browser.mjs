@@ -517,6 +517,8 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     const mic = chat.getByTestId("reel-dictation");
     // Force the Studio worker path, including on Chromium builds exposing on-device speech.
     await page.evaluate(() => { window.SpeechRecognition = undefined; window.webkitSpeechRecognition = undefined; });
+    // Older browsers report a MediaRecorder stream without an AudioWorklet. Its previews must be replaced by the full utterance.
+    await page.route("**/audio/reel-dictation-pcm.js",route => route.abort());
     const firstPhrase = page.waitForResponse(r => r.url().includes("/dictation/") && r.request().method() === "POST");
     await mic.tap();
     await chat.getByRole("button",{name:"Остановить диктовку"}).waitFor();
@@ -541,6 +543,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await chat.getByLabel("Прослушать свою запись").waitFor();
     await chat.getByText("Расшифровка добавлена в сообщение").waitFor();
     assert.equal(await composer.inputValue(), spoken + " пожалуйста");
+    await page.unroute("**/audio/reel-dictation-pcm.js");
     // On-device interim hypotheses replace one another without duplicating the typed prefix.
     await page.evaluate(() => {
       window.SpeechRecognition = class {

@@ -1063,6 +1063,7 @@ def chat_history(history):
 def dictation(db, c, p):
     require(c["format"] in REEL_EDITOR_FORMATS,"not_found",404)
     jid, card = p["id"], c["id"]
+    cancel_id = None
     previous = db.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
     if p["op"] == "sendDictation":
         audio = base64.b64decode(p["bytes"],validate=True)
@@ -1073,13 +1074,19 @@ def dictation(db, c, p):
                     and json.loads(previous["payload"])["context"]["sha256"] == digest,"id_conflict",409)
         else:
             rows = db.execute("SELECT * FROM jobs WHERE card=? AND type='reel_dictation' ORDER BY rowid DESC LIMIT 1",(card,)).fetchone()
-            require(not rows or status(rows)["status"] in TERMINAL, "dictation_busy",409)
+            if rows and status(rows)["status"] not in TERMINAL:
+                # Only replace the caller's own unfinished preview on this same card.
+                require(not p.get("preview") and p.get("supersedes") == rows["id"] and
+                        json.loads(rows["payload"])["context"].get("preview") is True, "dictation_busy",409)
+                cancel_id = rows["id"]
             require(shutil.disk_usage(ROOT).free >= RESERVE + 3*len(audio),"limit_reached",507)
             payload = {"jobId":jid,"cardId":card,"type":"reel_dictation","assetIds":[],
-                       "context":{"audio":p["bytes"], "mime":p["mime"],"sha256":digest}}
+                       "context":{"audio":p["bytes"], "mime":p["mime"],"sha256":digest,"preview":bool(p.get("preview"))}}
             db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,?,?,?)",
                        (jid,card,payload["type"],"",stamp(),encoded(payload)))
         pump(db,card)
+        if cancel_id:
+            atomic_json(ROOT/"cancel"/(cancel_id+".json"), {"jobId":cancel_id,"cardId":card,"at":stamp()})
     target = row_by_id(db,"jobs",card,jid)
     require(target["type"] == "reel_dictation","not_found",404)
     current = status(target)

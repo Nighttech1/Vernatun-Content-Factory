@@ -151,6 +151,23 @@ class ReferenceChatTests(unittest.TestCase):
         self.assertEqual((self.work/"inputs"/uid).read_bytes(),path.read_bytes())
         self.assertEqual(job["assetIds"],[uid])
 
+    def test_final_dictation_replaces_only_own_preview(self):
+        card = "dictation-replace"
+        with store.db_open() as db:
+            db.execute("INSERT INTO cards VALUES(?,?,?,?,?)",(card,"custom-reels","Монтаж","","[]"))
+        first, final = str(uuid4()), str(uuid4())
+        req = {"op":"sendDictation","cardId":card,"id":first,"mime":"audio/webm","bytes":base64.b64encode(b"partial").decode()}
+        self.assertEqual(store.run({**req,"preview":True})["status"],"queued")
+        with self.assertRaises(store.Problem):
+            store.run({**req,"id":final,"supersedes":str(uuid4())})
+        self.assertFalse((self.root/"cancel"/(first+".json")).exists())
+        full = {**req,"id":final,"supersedes":first,"bytes":base64.b64encode(b"full recording").decode()}
+        self.assertEqual(store.run(full)["status"],"queued")
+        self.assertTrue((self.root/"cancel"/(first+".json")).is_file())
+        self.assertEqual(store.run(full)["status"],"queued")
+        with self.assertRaises(store.Problem):
+            store.run({**req,"id":str(uuid4()),"supersedes":final})
+
     @patch("production.sandbox",return_value=[])
     def test_dictation_decodes_webm_and_clears_outbox_audio(self, _sandbox):
         card, uid = "dictation-test", str(uuid4())
