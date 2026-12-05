@@ -1,4 +1,6 @@
 {
-  "operation": "storage-audit",
-  "attempt": 3
+  "operation": "reclaim-archived-web",
+  "backupRelease": "51031e2f04f6be5c7731bd2f213a9adaaae50676",
+  "sha256": "c773cb05361026b481ce139b674d7a5874620455e8e527f46953a4349271e3cd",
+  "attempt": 1
 }
