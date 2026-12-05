@@ -345,8 +345,12 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await ours.getByRole("button",{name:"Черновики",exact:true}).tap();
     const draftLink = ours.getByRole("link", {name:title,exact:true});
     assert.equal(new URL(await draftLink.getAttribute("href"), page.url()).href, editorUrl);
-    await Promise.all([page.waitForURL(editorUrl, {waitUntil:"domcontentloaded"}), draftLink.tap()]);
-    await chat.waitFor();
+    const draftPage = url => url.pathname === "/studio/custom-reels" && url.searchParams.get("edit") === cardId;
+    await page.route(draftPage,route => route.abort("connectionfailed"));
+    try {
+      await Promise.all([page.waitForURL(editorUrl, {waitUntil:"domcontentloaded"}), draftLink.tap()]);
+      await chat.waitFor();
+    } finally { await page.unroute(draftPage); }
     const modes = desk.getByRole("group",{name:"Режим монитора"});
     const tab = name => modes.getByRole("button",{name,exact:true}).tap();
     for (const width of [320,360,390,768,1440]) {

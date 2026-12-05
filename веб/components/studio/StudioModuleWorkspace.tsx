@@ -123,7 +123,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
   const reelEditor = usesReelEditor(moduleId);
   const isShorts = moduleId === "youtube-shorts";
   const edit = useSearchParams().get("edit");
-  const referenceEditor = reelEditor && edit?.startsWith("prototype-") ? edit : null;
+  const selectedEditor = reelEditor && edit && edit !== "new" ? edit : null;
   const openCard = (card: CardSummary, monitor?: "source" | "script") => {
     const query = new URLSearchParams({edit:card.id});
     if (monitor) query.set("monitor",monitor);
@@ -311,7 +311,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
    * Never calls /scout/run from this surface.
    */
   useEffect(() => {
-    if (referenceEditor || productionOnly || (moduleId !== "custom-reels" && shouldSkipFeedNetworkFetch(moduleId))) {
+    if (selectedEditor || productionOnly || (moduleId !== "custom-reels" && shouldSkipFeedNetworkFetch(moduleId))) {
       setFeedLoading(false);
       setFeedRefreshing(false);
       return;
@@ -320,11 +320,11 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     return () => {
       feedAbortRef.current?.abort();
     };
-  }, [referenceEditor,fetchFeed, moduleId, productionOnly]);
+  }, [selectedEditor,fetchFeed, moduleId, productionOnly]);
 
   /** S52 — after Scout «Разведать», refresh competitors from new snapshot. */
   useEffect(() => {
-    if (referenceEditor || productionOnly) return;
+    if (selectedEditor || productionOnly) return;
     function onScoutSnap(ev: Event) {
       const detail = (ev as CustomEvent<{ moduleId?: string }>).detail;
       if (detail?.moduleId && detail.moduleId !== moduleId) return;
@@ -334,7 +334,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     return () => {
       window.removeEventListener(SCOUT_SNAPSHOT_UPDATED_EVENT, onScoutSnap);
     };
-  }, [referenceEditor,fetchFeed, moduleId, productionOnly]);
+  }, [selectedEditor,fetchFeed, moduleId, productionOnly]);
 
   /**
    * C-49: topic via Competitors search (replaces ModuleIdeaBar).
@@ -461,9 +461,9 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     />
   );
 
-  if (referenceEditor && format) return <div data-testid="studio-module-page" data-module-id={moduleId} className={gallery.editorPage}>
+  if (selectedEditor && format) return <div data-testid="studio-module-page" data-module-id={moduleId} className={gallery.editorPage}>
     <Link href={`/studio/${moduleId}`} className={gallery.deskLink}>{isShorts ? "← К Shorts" : "← К рилсам"}</Link>
-    <ProductionPanel key={referenceEditor} format={format} editTarget={referenceEditor}/>
+    <ProductionPanel key={selectedEditor} format={format} editTarget={selectedEditor}/>
   </div>;
   const productionPanel = format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} onCards={reelEditor ? setReelDrafts : undefined}/>;
 

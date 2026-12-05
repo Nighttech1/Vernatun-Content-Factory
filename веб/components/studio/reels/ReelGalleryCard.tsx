@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import Link from "next/link";
 import { Eye, Heart, Pin, Play, Send, Trash2 } from "lucide-react";
 import styles from "./reel-gallery-card.module.css";
 
@@ -50,7 +49,11 @@ export function ReelGalleryCard({title, description, cover, onOpen, href, counts
     </>);
   return <article className={styles.card}>
     {player || (href
-      ? <Link prefetch={false} href={href} aria-label={title} className={styles.surface}>{face}</Link>
+      ? <a href={href} aria-label={title} className={styles.surface} onClick={event => {
+          if (!draft || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          window.history.pushState(null,"",event.currentTarget.href);
+        }}>{face}</a>
       : <button type="button" aria-label={title} className={styles.surface} onClick={onOpen}>{face}</button>)}
     {originalUrl && <a className={styles.original} href={originalUrl} target="_blank" rel="noopener noreferrer">Открыть в Instagram</a>}
     {onRemove && <button type="button" className={styles.remove} aria-label="Удалить из галереи" title="Удалить из галереи" disabled={removing}
