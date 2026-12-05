@@ -91,6 +91,10 @@ def recent_allocations():
                               "-print0"],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=100).stdout.split(b'\0')
     changed = [os.fsdecode(name) for name in changed if name]
     touched, created, seen = Counter(), Counter(), set()
+    opt_created, opt_types = Counter(), Counter()
+    log_types = {".log", ".jsonl", ".db", ".sqlite", ".sqlite3", ".gz", ".vcdiff", ".pack", ".md", ".js", ".zip"}
+    common_dirs = {"logs", "log", "cache", ".cache", "releases", "backups", ".git", "sessions",
+                   "node_modules", ".next", "output", "artifacts", "data", "uploads", "vendor", "storage"}
     for offset in range(0,len(changed),120):
         names = changed[offset:offset+120]
         stats = subprocess.run(["stat","--printf=%d %i %b %W %n\\0","--",*names],stdout=subprocess.PIPE,
@@ -104,7 +108,16 @@ def recent_allocations():
             group = next((g for g in groups if path.startswith(g+"/")),"other")
             allocation = int(blocks)*512
             touched[group] += allocation
-            if since <= int(birth) <= until: created[group] += allocation
+            if since <= int(birth) <= until:
+                created[group] += allocation
+                if group == "/opt":
+                    parts = Path(path).parts
+                    service = parts[2] if len(parts)>2 and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{1,38}",parts[2]) else "other"
+                    category = next((part for part in parts[3:-1] if part in common_dirs),"other")
+                    ext = Path(path).suffix.lower()
+                    opt_created[service+"/"+category] += allocation
+                    opt_types[ext if ext in log_types else "other"] += allocation
+    report("STUDIO_STORAGE_OPT", newAllocatedByProgram=dict(opt_created),newAllocatedByType=dict(opt_types))
     report("STUDIO_STORAGE_INTERVAL", modifiedAllocated=dict(touched), createdAllocated=dict(created))
 
 

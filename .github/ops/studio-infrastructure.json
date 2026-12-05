@@ -1,4 +1,4 @@
 {
-  "operation": "compact-program-archives",
-  "attempt": 4
+  "operation": "audit-import-capacity",
+  "attempt": 2
 }
