@@ -184,6 +184,50 @@ def materialize(folder, payload):
     sync_dir(folder)
 
 
+def refresh_legacy_originals(folder, settings, ts, guard):
+    """Refresh already-listed records in place under the normal worker lock, without a model call."""
+    from instagram_original import check_originals
+    checkpoint=folder/".instagram-originals-recheck.json"
+    progress=read(checkpoint,{})
+    if (progress.get("nextCheckAt") or 0)>ts:
+        return
+    feed_path=folder/"reel-prototypes.json"
+    rows=read(feed_path,[])
+    stale={key(r)[1]:r for r in rows if key(r) and key(r)[0]=="instagram"
+           and (r.get("intelligence") or {}).get("virality_status")=="ranked"
+           and r["intelligence"].get("verification_status")!="original_opened"}
+    ordered=sorted(stale)
+    cursor=bisect_right(ordered,progress.get("lastCode",""))
+    chosen=(ordered[cursor:]+ordered[:cursor])[:10]
+    if chosen:
+        trace={"urls":[],"page_text":{},"opened":[]}
+        candidates=[]
+        check_originals(candidates,trace,guard,chosen)
+        changes={}
+        for candidate in candidates:
+            try:
+                new=normalize(candidate,settings,trace,ts,[])
+            except Rejected:
+                continue
+            code=key(new)[1]
+            old=stale[code]
+            classify(new,old.get("tags",[]))
+            merged=merge_history(old,new)
+            # Preserve earlier observations, independently reported sources and the historical rank.
+            merged["intelligence"]["total_score"]=old["intelligence"].get("total_score")
+            merged["intelligence"]["source_urls"]=list(dict.fromkeys(
+                new["intelligence"]["source_urls"]+old["intelligence"].get("source_urls",[])))
+            evidence=merged["intelligence"]["evidence"]
+            for proof in old["intelligence"].get("evidence",[]):
+                if proof not in evidence and len(evidence)<40:
+                    evidence.append(proof)
+            changes[key(new)]=merged
+        if changes:
+            atomic_json(feed_path,[changes.get(key(r),r) for r in rows])
+    atomic_json(checkpoint,{"lastCode":chosen[-1] if chosen else "",
+                            "nextCheckAt":ts+(300 if cursor+len(chosen)<len(stale) else 86400)})
+
+
 def run_scout(folder, scratch, guard, *, now=None, find=search, logged_in=None):
     ts=time.time() if now is None else now
     if folder.is_symlink() or not folder.is_dir():
@@ -217,6 +261,7 @@ def run_scout(folder, scratch, guard, *, now=None, find=search, logged_in=None):
         tags=[]
         manual=False
     else:
+        refresh_legacy_originals(folder,current,ts,guard)
         if state.get("nextRunAt")!=following or not state.get("sourceVersion")==4:
             atomic_json(status_file,{**({"status":"waiting","lastSuccessAt":state.get("lastSuccessAt")} if state.get("sourceVersion")!=4 else state),
                                        "sourceVersion":4,"nextRunAt":following})
@@ -259,7 +304,7 @@ def run_scout(folder, scratch, guard, *, now=None, find=search, logged_in=None):
             # Recheck older editions in place so existing cards gain an author, caption, cover and metrics.
             stale=sorted((r for r in previous if key(r) and key(r)[0]=="instagram" and (r.get("intelligence") or {}).get("virality_status")=="ranked"),
                          key=lambda r: (r["intelligence"].get("verification_status")=="original_opened",r["intelligence"].get("last_checked_at","")))
-            refresh=[r for r in stale[:10] if key(r)[1] not in excluded and ":".join(key(r)) not in excluded]
+            refresh=stale[:10]
             result,trace=find(Path(tmp),guard,ts,settings,tags,known,**({"refresh":refresh} if refresh else {}))
         if not trace.get("queries"):
             raise Failure("live_search_unavailable")

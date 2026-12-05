@@ -240,6 +240,30 @@ class Runs(unittest.TestCase):
         self.assertEqual(items[1]["discoveredAt"],iso(TS))
         self.assertEqual(len(items[1]["intelligence"]["metric_snapshots"]),2)
 
+    def test_idle_recheck_updates_existing_card_even_when_the_gallery_excludes_its_code(self):
+        from instagram_original import original_metadata
+        code="DViXxJUidaq"
+        self.request(); self.tick([candidate(code)])
+        feed=self.scout/"reel-prototypes.json"
+        rows=read(feed,[])
+        rows[0]["intelligence"]["verification_status"]="source_link"
+        other={"url":"https://www.youtube.com/shorts/"+code,"title":"Archived"}
+        rows.append(other)
+        atomic_json(feed,rows)
+        atomic_json(self.cards/".prototype-exclusions.json",[code])
+        html='<meta property="og:url" content="https://www.instagram.com/inter/reel/'+code+'/">' \
+             '<meta property="al:ios:url" content="instagram://media?id=3846741564060194474">' \
+             '<meta property="og:description" content="55K likes, 2,324 comments - inter on March 6, 2026: &quot;Armenian song&quot;.">'
+        with patch("instagram_original.read_original",return_value=original_metadata(code,html)) as load:
+            self.tick(ts=TS+10); self.tick(ts=TS+20)
+        load.assert_called_once_with(code)
+        updated=read(feed,[])
+        self.assertEqual(len(updated),2)
+        self.assertEqual(updated[1],other)
+        self.assertEqual(updated[0]["intelligence"]["reference_id"],rows[0]["intelligence"]["reference_id"])
+        self.assertEqual((updated[0]["author"],updated[0]["likes"],updated[0]["caption"]),("inter",55000,"Armenian song"))
+        self.assertEqual(self.calls,1)
+
     def test_manual_and_scheduled_have_independent_targets(self):
         self.settings.update(target_count=2,schedule_days=[4,6])
         atomic_json(self.cards/".reels-intelligence-settings.json",self.settings)
