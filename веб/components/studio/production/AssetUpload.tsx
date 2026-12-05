@@ -29,7 +29,7 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
   const [file, setFile] = useState<File | null>(null);
   const [comment, setComment] = useState("");
   const [driveLink, setDriveLink] = useState("");
-  const driveRequest = useRef<{url:string; comment:string; id:string} | null>(null);
+  const driveRequest = useRef<{url:string; comment:string; rights:string; id:string} | null>(null);
   const [rights, setRights] = useState("");
   const [working, setWorking] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
@@ -104,18 +104,18 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
   async function attachDrive() {
     const url = driveLink.trim();
     const text = comment.trim();
-    if (!url || working || controller.current) return;
+    if (!url || working || controller.current || (role === "music" && !rights.trim())) return;
     const request = new AbortController();
     controller.current = request;
     setWorking(true); setMessage("");
-    if (driveRequest.current?.url !== url || driveRequest.current.comment !== text)
-      driveRequest.current = {url,comment:text,id:crypto.randomUUID()};
+    if (driveRequest.current?.url !== url || driveRequest.current.comment !== text || driveRequest.current.rights !== rights.trim())
+      driveRequest.current = {url,comment:text,rights:rights.trim(),id:crypto.randomUUID()};
     try {
       await productionRequest(`/cards/${encodeURIComponent(cardId)}/drive-assets`, {method:"POST",signal:request.signal,
-        body:JSON.stringify({url,role,comment:text,requestId:driveRequest.current.id})},csrf);
+        body:JSON.stringify({url,role,comment:text,...(role === "music" ? {rights:rights.trim()} : {}),requestId:driveRequest.current.id})},csrf);
       await onComplete();
       if (mounted.current) {
-        setDriveLink(""); setComment(""); setMessage("Ссылка добавлена в очередь проверки");
+        setDriveLink(""); setComment(""); setRights(""); setMessage("Ссылка добавлена в очередь проверки");
         driveRequest.current = null;
       }
     } catch (error) {
@@ -132,14 +132,15 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
       <input type="file" ref={input} data-testid={`production-upload-${role}`} disabled={working}
       accept={role === "background" ? "image/png,.png" : role === "voice" || role === "music" ? "audio/*,.wav,.m4a,.flac" : "video/*,audio/*,.mov,.mkv,.m4v,.wav"}
       onChange={e => { const next = e.target.files?.[0] || null; setFile(next); onSelectFile?.(next); setMessage(""); setProgress(null); }} /></label>
-    {(role === "footage" || role === "reference") && <div className={styles.actions}>
+    {role !== "background" && <div className={styles.actions}>
       <label>Ссылка на файл или папку Google Диска<input type="url" data-testid={`production-drive-url-${role}`} disabled={working}
         value={driveLink} onChange={e => setDriveLink(e.target.value)} placeholder="https://drive.google.com/file/d/…" /></label>
-      <button type="button" data-testid={`production-drive-add-${role}`} disabled={working || !driveLink.trim()} onClick={attachDrive}>Прикрепить видео</button>
+      <button type="button" data-testid={`production-drive-add-${role}`} disabled={working || !driveLink.trim() || (role === "music" && !rights.trim())} onClick={attachDrive}>Прикрепить исходники</button>
     </div>}
+    {role === "footage" && driveLink.trim() && <small>После проверки аудио появится в разделе «Голос». Там можно назначить дорожку музыкой.</small>}
     {(file || driveLink.trim()) && role === "reference" && <label>Комментарий к видео<input value={comment} onChange={e => setComment(e.target.value)} disabled={working || progress !== null} maxLength={2000}/></label>}
+    {(file || driveLink.trim()) && role === "music" && <label>Права на музыку<input value={rights} onChange={e => setRights(e.target.value)} disabled={working || progress !== null} maxLength={2000} placeholder="Автор и лицензия или разрешение" required /></label>}
     {file && <>
-      {role === "music" && <label>Права на музыку<input value={rights} onChange={e => setRights(e.target.value)} disabled={working || progress !== null} maxLength={2000} placeholder="Автор и лицензия или разрешение" required /></label>}
       <div className={styles.actions}><button type="button" disabled={working || !file.size || (role === "music" && !rights.trim())} onClick={upload} data-testid={`production-send-${role}`}>{progress === null ? "Загрузить оригинал" : "Продолжить загрузку"}</button>
         {working && <button type="button" onClick={() => controller.current?.abort()}>Приостановить</button>}
         <span>{fileSize(file.size)}</span>
@@ -148,18 +149,48 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
       {!file.size && <p role="alert">Файл пуст.</p>}
     </>}
     <span role="status">{message}</span>
-    {!hideAssets && <AssetList assets={assets} role={role}/>}
+    {!hideAssets && <AssetList assets={assets} role={role} cardId={cardId} csrf={csrf} onComplete={onComplete} onExpired={onExpired}/>}
   </div>;
 }
 
-export function AssetList({assets, role}: {assets: Asset[]; role: Role}) {
+type AudioRoleProps = Pick<Props,"cardId" | "csrf" | "onComplete" | "onExpired">;
+
+function AudioRole({asset,cardId,csrf,onComplete,onExpired}: AudioRoleProps & {asset: Asset}) {
+  const [role,setRole] = useState(asset.role === "music" ? "music" : "voice");
+  const [rights,setRights] = useState(asset.rights || "");
+  const [busy,setBusy] = useState(false);
+  const [message,setMessage] = useState("");
+  async function save() {
+    setBusy(true);
+    setMessage("");
+    try {
+      await productionRequest(`/cards/${cardId}/assets/${asset.id}`,{method:"PATCH",body:JSON.stringify({role,rights:rights.trim()})},csrf);
+      await onComplete();
+    } catch (error) {
+      if (error instanceof ProductionError && error.status === 401) onExpired();
+      else setMessage(errorText(error));
+    } finally { setBusy(false); }
+  }
+  return <div className={styles.actions}>
+    <label>Назначение аудио<select value={role} disabled={busy} onChange={e => setRole(e.target.value)}>
+      <option value="voice">Голос</option><option value="music">Музыка</option>
+    </select></label>
+    {role === "music" && <label>Права на музыку<input maxLength={2000} value={rights} disabled={busy} onChange={e => setRights(e.target.value)} required /></label>}
+    {(role !== asset.role || (role === "music" && rights.trim() !== (asset.rights || ""))) &&
+      <button type="button" disabled={busy || (role === "music" && !rights.trim())} onClick={save}>Сохранить назначение</button>}
+    {message && <span role="alert">{message}</span>}
+  </div>;
+}
+
+function AssetList({assets,role,...controls}: AudioRoleProps & {assets: Asset[]; role: Role}) {
   return <>{assets.filter(asset => asset.role === role).map(asset => {
       const url = privateMediaUrl(asset.url);
       const meta = asset.metadata;
       return <div className={styles.asset} key={asset.id}><strong>{asset.name}</strong>
         <small>{[fileSize(asset.size), meta?.width && meta.height && `${meta.width} × ${meta.height}`, meta?.fps && `${meta.fps} FPS`,
           meta?.duration && `${meta.duration.toFixed(1)} с`, meta?.videoCodec, meta?.audioCodec].filter(Boolean).join(" · ")}</small>
-        {asset.rights && <p>Права на музыку · {asset.rights}</p>}
+        {asset.mime.startsWith("audio/") && asset.role !== "reference" && <details><summary>Изменить назначение аудио</summary><AudioRole asset={asset} {...controls}/></details>}
+        {asset.role === "music" && asset.rights && <p>Права на музыку · {asset.rights}</p>}
         {asset.comment && <p>{asset.comment}</p>}
         {asset.driveVideo && <DriveVideoCover href={asset.driveVideo.driveUrl} cover={asset.coverUrl} title={asset.name} testId={`production-drive-source-${asset.id}`}/>}
         {asset.driveStatus === "local_copy_changed" && <small role="alert">Локальная копия изменилась после проверки и оставлена для сверки.</small>}

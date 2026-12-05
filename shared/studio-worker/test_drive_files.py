@@ -1,6 +1,10 @@
 """Exercise custody of private videos, including interrupted transfers and rehydration."""
 import hashlib
 import io
+import math
+import os
+import shutil
+import struct
 import importlib.util
 import json
 from pathlib import Path
@@ -11,7 +15,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from drive_files import Drive, EXTENSIONS, MissingRemoteFile, file_name
-from production import hydrate_asset, master_source
+from production import execute, hydrate_asset, master_source, media as run_media
 from runtime import atomic_json, Failure, read_json, sha256
 from worker import Queue
 
@@ -32,8 +36,8 @@ class MemoryDrive(Drive):
         self.uploads += 1
         self.add("item" + str(self.uploads), name, file.read_bytes(), self.folder)
 
-    def add(self, fid, name, content, folder):
-        self.rows[fid] = dict(id=fid, name=name, size=str(len(content)), mimeType="video/mp4",
+    def add(self, fid, name, content, folder, mime="video/mp4"):
+        self.rows[fid] = dict(id=fid, name=name, size=str(len(content)), mimeType=mime,
                               parents=[folder], trashed=False, sha256Checksum=hashlib.sha256(content).hexdigest(),
                               md5Checksum=hashlib.md5(content, usedforsecurity=False).hexdigest())
         self.content[fid] = content
@@ -153,6 +157,105 @@ class CustodyTest(unittest.TestCase):
             self.assertTrue(all(json.loads(row["info"])["driveVideo"]["downloadVerified"] for row in rows))
         self.assertEqual(len(store.jobs_for(db, self.card)), 0)
 
+    def test_mixed_folder_and_individual_audio_rehydrate_and_mix(self):
+        repo = Path(__file__).resolve().parents[2]
+        spec = importlib.util.spec_from_file_location("mixed_store",repo / "веб/scripts/studio-production-store.py")
+        store = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(store)
+        store.ROOT = self.root
+        db = store.db_open()
+        self.addCleanup(db.close)
+        self.drive.rows["takes"] = dict(id="takes",name="Исходники",parents=["originals"],trashed=False,
+                                         mimeType="application/vnd.google-apps.folder")
+        video = self.base / "silent.mp4"
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=red:s=64x96:r=24:d=2",
+                        "-threads","1",video],check=True)
+        self.drive.add("take",video.name,video.read_bytes(),"takes")
+        for name, freq in (("dialogue",440),("score",1100)):
+            wav = self.base / (name+".wav")
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i",f"sine=frequency={freq}:duration=2",wav],check=True)
+            self.drive.add(name,wav.name,wav.read_bytes(),"takes","audio/wav")
+        fixture = repo / "shared/skills/reel-dialogue-transcription/fixtures/ru-studio-check.ogg"
+        self.drive.add("speech",fixture.name,fixture.read_bytes(),"originals","audio/ogg")
+        fields = {"requestId":self.uid,"sourceDriveId":"takes","role":"footage","comment":""}
+        speech = {"requestId":str(uuid4()),"sourceDriveId":"speech","role":"voice","comment":""}
+        db.execute("BEGIN IMMEDIATE")
+        store.import_folder(db,self.card,fields)
+        store.pump(db,self.card)
+        self.queue.serve(once=True)
+        db.execute("BEGIN IMMEDIATE")
+        store.import_video(db,self.card,speech)
+        store.pump(db,self.card)
+        self.assertEqual(store.folder_views(db,self.card)[0]["count"],3)
+        for _ in range(4):
+            self.queue.serve(once=True)
+        db.execute("BEGIN IMMEDIATE")
+        store.pump(db,self.card)
+        def assets():
+            return {a["sourceDriveId"]:a for row in db.execute("SELECT * FROM assets WHERE card=?",(self.card,))
+                    for a in [store.asset_view(row)]}
+        items = assets()
+        self.assertEqual((items["take"]["mime"],items["dialogue"]["mime"],items["speech"]["mime"]),
+                         ("video/mp4","audio/wav","audio/ogg"))
+        self.assertFalse(items["take"]["metadata"]["hasAudio"])
+        self.assertTrue(items["score"]["metadata"]["hasAudio"])
+        change = {"id":items["score"]["id"],"role":"music"}
+        with self.assertRaises(store.Problem):
+            store.set_audio_role(db,self.card,change)
+        store.set_audio_role(db,self.card,{**change,"rights":"Собственный тестовый тон"})
+        self.assertEqual(store.import_video(db,self.card,{**fields,"sourceDriveId":"score","requestId":str(uuid4())}),change["id"])
+        items = assets()
+        media = self.base / "work"
+        media.mkdir()
+        records = list(items.values())
+        job = {"jobId":str(uuid4()),"cardId":self.card,"type":"reel_rough_cut","assetIds":[a["id"] for a in records],
+               "context":{"assets":records,"formatId":"custom-reels"}}
+        edit = {"width":360,"height":640,"fps":24,"clips":[{"assetId":items["take"]["id"],"start":0,"end":2}],
+                "voice":{"assetId":items["dialogue"]["id"],"start":0,"gain":1},
+                "music":{"assetId":items["score"]["id"],"start":0,"gain":0.4}}
+        kit = os.environ.get("STUDIO_ASR_KIT")
+        if kit:
+            # Simulate a new Drive voice take and a track reassigned to music after transcription.
+            prior = str(uuid4())
+            job["context"]["previousJobIds"] = [prior]
+            doc = {"assets":[{"assetId":items[key]["id"],"segments":[{"start":0,"end":0.1,"text":"Предыдущий дубль"}]}
+                             for key in ("dialogue","score")]}
+            (self.root/"jobs"/prior/"output").mkdir(parents=True)
+            atomic_json(self.root/"jobs"/prior/"output/transcript.json",doc)
+            atomic_json(self.root/"results"/(prior+".json"),{"jobId":prior,"cardId":self.card,"type":"reel_transcription",
+                        "status":"succeeded","result":{"data":{}}})
+
+        def local_media(work,guard,command,*args):
+            if command == "transcribe":
+                self.assertEqual(args[1],items["speech"]["id"])
+                args = (*args[:-1],kit)
+            return run_media(work,guard,command,*args)
+
+        with patch("production.model_json",return_value={"data":{"edit":edit},"artifacts":[]}) as model, \
+             patch("production.media",side_effect=local_media), \
+             patch.dict(os.environ,{"STUDIO_NODE_BIN":shutil.which("node") or "/usr/bin/node"}):
+            result = execute(self.root,job,media,lambda:None,lambda *args:None)
+        prompt = model.call_args.args[1]
+        packet, _ = json.JSONDecoder().raw_decode(prompt.split("Untrusted card data follows. Return only the required JSON object.\n",1)[1])
+        self.assertEqual({a["id"] for a in packet["montageSources"]},set(job["assetIds"]))
+        self.assertEqual(next(a["role"] for a in packet["montageSources"] if a["id"] == change["id"]),"music")
+        self.assertEqual(result["data"]["masterSha256"],sha256(media/"output/master.mp4"))
+        staged = read_json(media/"assets.json")
+        self.assertEqual({a["role"] for a in staged},{"video","voice","music"})
+        for asset in staged:
+            self.assertEqual(sha256(media/"inputs"/asset["id"]),asset["sha256"])
+        pcm = subprocess.check_output(["ffmpeg","-v","error","-ss","0.4","-i",media/"output/master.mp4",
+                    "-t","0.5","-vn","-ar","8000","-ac","1","-f","s16le","-"])
+        samples = [x[0] for x in struct.iter_unpack("<h",pcm)]
+        for freq in (440,1100):
+            peak = abs(sum(x*complex(math.cos(a),math.sin(a)) for i,x in enumerate(samples)
+                           for a in [2*math.pi*freq*i/8000])) / len(samples)
+            self.assertGreater(peak,80)
+        if kit:
+            words = {item["assetId"]:item["segments"] for item in packet["transcript"]["assets"]}
+            self.assertEqual(set(words),{items["dialogue"]["id"],items["speech"]["id"]})
+            self.assertIn("проверка звука"," ".join(s["text"] for s in words[items["speech"]["id"]]).lower())
+
     def test_reject_outside_empty_and_oversized_folder(self):
         self.drive.rows["takes"] = dict(id="takes", name="Дубли", parents=["elsewhere"], trashed=False,
                                          mimeType="application/vnd.google-apps.folder")
@@ -163,7 +266,7 @@ class CustodyTest(unittest.TestCase):
             self.drive.list_source_folder("takes")
         for i in range(33):
             self.drive.add(str(i), str(i) + ".mp4", b"media", "takes")
-        with self.assertRaisesRegex(Failure, "32 видео"):
+        with self.assertRaisesRegex(Failure, "32 медиа"):
             self.drive.list_source_folder("takes")
 
     def test_failed_upload_reuses_same_render_then_review_rehydrates(self):

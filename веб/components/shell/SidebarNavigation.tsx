@@ -138,7 +138,8 @@ export function SidebarNavigation({
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- static brand PNG asset */}
         <img
-          src="/brand/vernatun-emblem.png"
+          src="/brand/vernatun-emblem-nav.webp"
+          loading="lazy"
           alt=""
           width={36}
           height={36}

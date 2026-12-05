@@ -1,5 +1,7 @@
 "use client";
 
+import { MarkdownDocument } from "@/components/studio/documents/MarkdownDocument";
+
 import { useEffect, useState } from "react";
 import { productionRequest, type LinkRef } from "./client";
 import styles from "./production.module.css";
@@ -44,6 +46,7 @@ export function CardBrief({brief, tags, links, busy, onSave}: {brief: string; ta
   }
   return <form onSubmit={e => {e.preventDefault(); void save();}} className={styles.brief}>
     <label>Творческое задание<textarea disabled={busy} value={draft} maxLength={12000} rows={3} onChange={e => {setDraft(e.target.value); setSaved(false);}} placeholder="Что должна получить аудитория клуба?"/></label>
+    {draft.trim() && <details><summary>Предпросмотр задания</summary><MarkdownDocument>{draft}</MarkdownDocument></details>}
     {isReel && <>
       <label>Теги рилса через запятую<input disabled={busy} value={tagText} onChange={e=>{setDraftTags(e.target.value);setSaved(false);}} placeholder="Армения, культура"/></label>
       {catalog.length > 0 && <label>Добавить тег из каталога<select disabled={busy} value="" onChange={e=>{if(e.target.value) {setDraftTags([...nextTags,e.target.value].join(", "));setSaved(false);}}}><option value="">Выберите тег</option>{catalog.filter(t=>!nextTags.some(n=>n.toLocaleLowerCase()===t.toLocaleLowerCase())).map(t=><option key={t}>{t}</option>)}</select></label>}

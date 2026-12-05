@@ -71,27 +71,18 @@
 .right .attach {border-top:1px solid var(--desk-line);overflow:visible;}
 .right .attach[open] {max-height:none;}
 .right [hidden] {display:none;}
-.mediaPane,.plan,.plan li,.build {display:grid;min-width:0;gap:9px;}
-.plan ol {display:grid;gap:12px;padding:0;margin:0;list-style:none;}
-.plan li {border:1px solid var(--desk-line);border-radius:9px;padding:10px;}
+.mediaPane,.plan,.shots>ol>li,.build {display:grid;min-width:0;gap:9px;}
+.shots>ol {display:grid;gap:12px;padding:0;margin:0;list-style:none;}
+.shots>ol>li {border:1px solid var(--desk-line);border-radius:9px;padding:10px;}
 .shotHead,.plan .shotHead label {display:flex;align-items:center;flex-wrap:wrap;gap:6px;}
 .shotHead {justify-content:space-between;}
 .plan .shotHead input {width:18px;height:18px;min-height:18px;accent-color:var(--desk-gold);}
 .plan button,.build button {justify-self:start;}
 .document {min-width:0;overflow-wrap:anywhere;color:#fff;}
-.document>header {display:flex;align-items:center;gap:6px;color:var(--desk-gold);font-size:.85rem;}
+.document>header {margin-block-end:.8rem;display:flex;align-items:center;gap:6px;color:var(--desk-gold);font-size:.85rem;}
 .document>header a:hover {text-decoration:underline;}
-.document .markdown {margin-block:12px;line-height:1.6;}
-.document .markdown :is(p,li,td,th) {color:#fff;}
-.document .markdown :is(h1,h2,h3,h4) {margin-block:.9em .35em;font-weight:650;line-height:1.25;}
-.document .markdown h1 {font-size:1.35rem;}
-.document .markdown h2 {font-size:1.15rem;}
-.document .markdown :is(ul,ol) {display:block;margin:.4em 0;padding-left:1.4em;list-style:revert;}
-.document .markdown li {display:list-item;border:0;padding:0;}
-.document .markdown :is(pre,table) {display:block;max-width:100%;overflow-x:auto;}
-.document .markdown p {margin:.45em 0;}
 .shots ol {margin-block-start:10px;}
-.shots li {gap:5px;}
+.shots>ol>li {gap:5px;}
 .shots li label {display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:#fff;}
 .shots li input {width:18px;min-height:18px;height:18px;accent-color:var(--desk-gold);}
 .shots li span {font-size:.8rem;color:var(--desk-gold);}
@@ -111,3 +102,5 @@
 .storyApproval details {min-width:0;overflow-wrap:anywhere;}
 .storyApproval summary {cursor:pointer;font-weight:600;padding-block:.35rem;}
 .veoText {white-space:pre-wrap;line-height:1.55;}
+
+.shots>ol>li>h4 {white-space:pre-line;}

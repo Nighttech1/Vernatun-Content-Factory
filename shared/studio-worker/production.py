@@ -81,7 +81,10 @@ def stage_assets(root, job, work, guard):
         if str(record.get("name", "")).casefold() == "img_4702.mov":
             continue
         hydrate_asset(root, job["cardId"], record, work / "inputs" / uid, guard)
-        selected.append({**record, "path": uid, "role": "video" if record["role"] == "footage" else record["role"]})
+        role = record["role"]
+        if role == "footage":
+            role = "voice" if record.get("mime", "").startswith("audio/") else "video"
+        selected.append({**record, "path": uid, "role": role})
     atomic_json(work / "assets.json", selected)
     return selected
 
@@ -142,19 +145,31 @@ def video_cover(work, source, destination, guard):
         raise Failure("invalid_result")
 
 
-def inspect_video(work, source, guard):
+def inspect_source(work, source, guard):
     raw = checked_run([*sandbox(work), "/usr/bin/ffprobe", "-v", "error", "-protocol_whitelist", "file",
-                       "-format_whitelist", "mov,matroska,avi", "-show_entries",
-                       "format=format_name,duration:stream=codec_type,codec_name,width,height", "-of", "json", str(source)],
+                       "-format_whitelist", "mov,matroska,avi,wav,mp3,ogg,flac,aac", "-show_entries",
+                       "format=format_name,duration:stream=codec_type,codec_name,width,height:stream_disposition=attached_pic", "-of", "json", str(source)],
                       work, guard, timeout=90, error="drive_source_invalid")
     doc = json.loads(raw)
-    video = next((s for s in doc.get("streams", []) if s.get("codec_type") == "video"), None)
+    streams = doc.get("streams", [])
+    video = next((s for s in streams if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")), None)
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
     formats = doc.get("format", {}).get("format_name", "").split(",")
-    mime = next((mime for f, mime in (("mov", "video/mp4"), ("matroska", "video/webm"), ("avi", "video/x-msvideo"))
-                 if f in formats), None)
-    if not video or not mime:
+    if video:
+        types = {"mov":"video/mp4", "matroska":"video/webm", "avi":"video/x-msvideo"}
+    elif audio:
+        types = {"wav":"audio/wav", "mov":"audio/mp4", "matroska":"audio/webm", "mp3":"audio/mpeg",
+                 "ogg":"audio/ogg", "flac":"audio/flac", "aac":"audio/aac"}
+    else:
         raise Failure("drive_source_invalid")
-    meta = {"width": video["width"], "height": video["height"], "videoCodec": video["codec_name"]}
+    mime = next((types[f] for f in formats if f in types), None)
+    if not mime:
+        raise Failure("drive_source_invalid")
+    meta = {"hasAudio": bool(audio)}
+    if video:
+        meta.update(width=video["width"], height=video["height"], videoCodec=video["codec_name"])
+    if audio:
+        meta["audioCodec"] = audio["codec_name"]
     try:
         seconds = float(doc["format"]["duration"])
         if 0 < seconds < 86400:
@@ -162,6 +177,13 @@ def inspect_video(work, source, guard):
     except (KeyError, TypeError, ValueError):
         pass
     return mime, meta
+
+
+def inspect_video(work, source, guard):
+    mime, metadata = inspect_source(work, source, guard)
+    if not mime.startswith("video/"):
+        raise Failure("drive_source_invalid")
+    return mime, metadata
 
 
 def archive_asset(root, job, work, guard):
@@ -181,12 +203,17 @@ def archive_asset(root, job, work, guard):
         asset = {"sha256": record["sha256"], "name": record["name"], "size": source.stat().st_size}
         if asset["size"] != record.get("size", record.get("bytes")):
             raise Failure("invalid_job")
-    mime, info = inspect_video(work, source, guard)
+    mime, info = inspect_source(work, source, guard)
+    if record["role"] in ("voice", "music") and not info["hasAudio"]:
+        raise Failure("drive_source_invalid")
     asset.update(mime=mime, metadata=info)
-    video_cover(work, source, work / "output/cover.jpg", guard)
+    artifacts = []
+    if mime.startswith("video/"):
+        video_cover(work, source, work / "output/cover.jpg", guard)
+        artifacts.append(artifact("cover", "cover.jpg"))
     target = file_name("source", uid, asset["sha256"], source_extension(asset["name"], mime))
     receipt = drive.put(source, target, asset["sha256"])
-    return {"data": {"driveVideo": receipt, "asset": asset}, "artifacts": [artifact("cover", "cover.jpg")]}
+    return {"data": {"driveVideo": receipt, "asset": asset}, "artifacts": artifacts}
 
 
 def download_references(job, work, guard):
@@ -270,17 +297,23 @@ def bridge(action, job, work, guard, result=None):
     return json.loads(raw)
 
 
-def transcribe(work, guard, assets):
+def transcribe(work, guard, assets, *, require_speech=True):
     documents = []
     for asset in assets:
-        if asset["role"] == "music":
+        if asset["role"] == "music" or (asset.get("metadata") or {}).get("hasAudio") is False:
             continue
+        if asset.get("mime","").startswith("video/") and "hasAudio" not in (asset.get("metadata") or {}):
+            _, metadata = inspect_source(work, work / "inputs" / asset["id"], guard)
+            if not metadata["hasAudio"]:
+                continue
         media(work, guard, "transcribe", "--asset", asset["id"], "--kit", "/opt/vernatun-media/asr")
         doc = read_json(checked_file(work / "output", "transcripts", asset["id"], "index.json"))
-        if doc["sha256"] != asset["sha256"] or not doc["segments"]:
-            raise Failure("waiting_material")
+        if doc["sha256"] != asset["sha256"]:
+            raise Failure("invalid_result")
+        if not doc["segments"]:
+            continue
         documents.append({"assetId": asset["id"], "segments": doc["segments"]})
-    if not documents:
+    if require_speech and not documents:
         raise Failure("waiting_material")
     atomic_json(work / "output/transcript.json", {"assets": documents})
     return documents
@@ -425,6 +458,17 @@ def execute(root, job, work, guard, progress):
         else:
             result = {"data":{"storyboard":[{"time":s["timing"],"shot":s["scene"],"dialogue":s["text"],
                          "action":s["text"]} for s in director["shots"]],"geminiPrompt":director["veoPrompt"]},"artifacts":[]}
+    elif kind == "reel_storyboard":
+        from shooting_takes import TAKE, TEXT, GUIDANCE, record, render_takes
+        schema=record({"shots":{"type":"array","items":TAKE},"geminiPrompt":TEXT})
+        board=model_json(work,prompt+json.dumps(evidence,ensure_ascii=False)+"\n"+GUIDANCE+
+                         " Верни shots и полный geminiPrompt непосредственно по схеме.",guard,schema=schema)
+        shots=render_takes(board.get("shots"))
+        rows=[]
+        for shot,take in zip(shots,board["shots"]):
+            dialogue="\n".join(a["dialogue"] for a in take["actions"] if a.get("dialogue")) or "Без реплики"
+            rows.append({"time":shot["timing"],"shot":shot["scene"],"action":shot["text"],"dialogue":dialogue})
+        result={"data":{"storyboard":rows,"geminiPrompt":board.get("geminiPrompt")},"artifacts":[]}
     elif kind in GRAPHICS_JOBS:
         result = execute_graphics(root, job, work, assets, previous, inference, guard, sandbox, checked_run)
     elif kind == "reel_transcription":
@@ -437,12 +481,22 @@ def execute(root, job, work, guard, progress):
             raise Failure("waiting_material")
         if not any(a["role"] == "video" for a in assets):
             raise Failure("waiting_material")
-        # Original audio timing is required to make any dialogue edit; feed the verified previous transcript.
         for prior in reversed(previous):
             if prior["type"] == "reel_transcription":
-                evidence["transcript"] = read_json(checked_file(root, "jobs", prior["jobId"], "output", "transcript.json"))
+                transcript = read_json(checked_file(root, "jobs", prior["jobId"], "output", "transcript.json"))
+                eligible = {a["id"] for a in assets if a["role"] in {"video","voice"}}
+                words = [item for item in transcript["assets"] if item["assetId"] in eligible]
+                covered = {item["assetId"] for item in words}
+                # A voice take can be imported or reassigned after the original transcription stage.
+                missing = [a for a in assets if a["role"] == "voice" and a["id"] not in covered]
+                if missing:
+                    words.extend(transcribe(work, guard, missing, require_speech=False))
+                evidence["transcript"] = {"assets":words}
                 break
         edit_instructions = "Prepare data.edit using exact selected assetIds and timings. The trusted renderer will create the files."
+        evidence["montageSources"] = [{k:a[k] for k in ("id","name","role","mime","metadata","rights") if k in a} for a in assets]
+        edit_instructions += (" Use montageSources for verified roles. clips use video IDs only. Select relevant dialogue "
+                              "from the timecoded transcripts and available voice tracks. Only authorized music may occupy music.")
         if job["context"].get("design"):
             edit_instructions += (" For on-screen text, use hook:{text,start,end} for the opening title and "
                                   "captions:[{role:'title'|'heading'|'body',text,start,end}] for subsequent titles, "

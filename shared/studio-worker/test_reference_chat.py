@@ -200,7 +200,8 @@ class ReferenceChatTests(unittest.TestCase):
         for conflict in ({**send,"time":2}, {**send,"requestId":str(uuid4())}):
             with self.assertRaises(store.Problem):
                 store.run(conflict)
-        proposal = {"script":"Встреча клуба","shots":[{"scene":"Крупный","timing":"0:03","text":"Показать героя"}]}
+        proposal = {"script":"Встреча клуба","shots":[{"id":None,"framing":"Крупный","angle":"На уровне глаз","movement":"Штатив",
+                                                       "start":0,"end":3,"actions":[{"start":0,"end":3,"action":"Показать героя","dialogue":None}]}]}
         with (patch("reference_chat.subscription_session",return_value=object()),
               patch("reference_chat.sandbox",return_value=[]),
               patch("reference_chat.model_json",return_value={"reply":"Смена плана на отметке 3 с.","shootingPlan":proposal}) as model):
@@ -215,7 +216,8 @@ class ReferenceChatTests(unittest.TestCase):
             self.assertEqual(len(model.call_args.kwargs["images"]),4)
         reply, = store.run({"op":"readEditChat","cardId":card})["turns"]
         self.assertEqual((reply["status"],reply["evidence"]),("succeeded","frames"))
-        self.assertEqual(reply["shootingPlan"],proposal)
+        self.assertEqual(reply["shootingPlan"]["shots"][0],{"id":None,"scene":"Крупность: Крупный\nРакурс: На уровне глаз\nКамера: Штатив",
+                                                           "timing":"00:00–00:03","text":"00:00–00:03 — Показать героя"})
         output_id = str(uuid4())
         output_dir = self.root / "jobs" / output_id / "output"
         output_dir.mkdir(parents=True)

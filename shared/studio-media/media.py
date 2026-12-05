@@ -18,7 +18,7 @@ from text_overlays import overlay_filter, verified_design
 
 SHARED = Path(__file__).resolve().parents[1]
 ASR = SHARED / "skills/reel-dialogue-transcription/transcribe_cpp.py"
-FORMATS = "mov,matroska,wav,mp3,flac,aac,ogg"
+FORMATS = "mov,matroska,avi,wav,mp3,flac,aac,ogg"
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 
 

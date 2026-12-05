@@ -1,5 +1,7 @@
 "use client";
 
+import { MarkdownDocument } from "@/components/studio/documents/MarkdownDocument";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { AgentProfessionAvatar } from "@/components/mesh/nodes/AgentProfessionAvatar";
@@ -266,7 +268,7 @@ function ScriptFieldsCard({ script }: { script: RazborScript }) {
             data-testid="razbor-script-plot"
             className="mt-0.5 whitespace-pre-wrap leading-relaxed"
           >
-            {script.plot}
+            <MarkdownDocument>{script.plot}</MarkdownDocument>
           </dd>
         </div>
         <div>
@@ -277,7 +279,7 @@ function ScriptFieldsCard({ script }: { script: RazborScript }) {
             data-testid="razbor-script-text"
             className="mt-0.5 whitespace-pre-wrap leading-relaxed"
           >
-            {script.text}
+            <MarkdownDocument>{script.text}</MarkdownDocument>
           </dd>
         </div>
         <div>
@@ -1383,7 +1385,7 @@ export function RazborModal({
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             transition={reduceMotion ? INSTANT : MSG_SPRING}
                           >
-                            {msg.text}
+                            {isUser ? msg.text : <MarkdownDocument>{msg.text}</MarkdownDocument>}
                           </motion.li>
                         );
                       })}

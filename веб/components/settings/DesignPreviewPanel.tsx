@@ -1,5 +1,7 @@
 "use client";
 
+import { MarkdownDocument } from "@/components/studio/documents/MarkdownDocument";
+
 import {
   useCallback,
   useEffect,
@@ -279,9 +281,12 @@ export function DesignPreviewPanel({
               className="min-h-0 flex-1 overflow-y-auto px-3 py-3"
             >
               {markdown.trim() ? (
-                <pre className="whitespace-pre-wrap break-words font-[family-name:var(--font-mono-jb)] text-[11px] leading-relaxed text-[var(--text-primary)]">
-                  {markdown}
-                </pre>
+                <>
+                  <MarkdownDocument>{markdown}</MarkdownDocument>
+                  <details className="mt-3"><summary>Исходный Markdown</summary>
+                    <pre className="whitespace-pre-wrap break-words text-xs">{markdown}</pre>
+                  </details>
+                </>
               ) : (
                 <p className="text-xs text-[var(--text-muted)]">
                   Файл пуст. Загрузите design.md выше — превью обновится.

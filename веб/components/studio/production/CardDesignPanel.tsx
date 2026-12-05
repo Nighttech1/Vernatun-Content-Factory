@@ -1,5 +1,6 @@
 "use client";
 
+import {preload} from "react-dom";
 import {useEffect, useRef, useState, type CSSProperties} from "react";
 import {
   defaultCardDesign, designAnimations, designFonts, designRoles,
@@ -17,6 +18,19 @@ const animations: Record<DesignAnimation, string> = {
   "rotate-left": "Поворот влево", "rotate-right": "Поворот вправо", stretch: "Растяжение", blur: "Из размытия", typewriter: "Печать по буквам",
 };
 type Props = {card: Card; motion: boolean; busy: boolean; onSave: (patch: {design: CardDesignPatch}) => Promise<boolean>};
+
+// Swatches are rendered from the licensed production fonts on the VPS.
+// Warm the small same-origin images once the user is inside a production card.
+export function preloadDesignSamples(design: Card["design"]) {
+  for (const role of designRoles) {
+    const style = {...defaultCardDesign[role], ...design?.[role]};
+    const url = `/api/studio-production/design-samples/${style.font}`;
+    preload(url, {as: "image", fetchPriority: "low"});
+    if (style.animation === "typewriter" || (role === "title" && design?.hook?.animation === "typewriter")) {
+      preload(url + "?effect=typewriter", {as: "image", fetchPriority: "low"});
+    }
+  }
+}
 
 function AnimationOptions() {
   return designAnimations.map(id => <option key={id} value={id}>{animations[id]}</option>);

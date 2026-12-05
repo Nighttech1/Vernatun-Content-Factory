@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect, useRef, useState} from "react";
-import ReactMarkdown from "react-markdown";
+import { MarkdownDocument } from "@/components/studio/documents/MarkdownDocument";
 import {errorText, productionRequest} from "../production/client";
 import styles from "./edit-desk.module.css";
 
@@ -80,9 +80,9 @@ export function ReelStoryApproval({cardId,csrf,visible,revisionKey,onChange}: {
       {story.job && !pending && !story.director && ["failed","invalid_result","cancelled","waiting_material"].includes(story.job.status)
         && <p role="status">{story.job.error || "Задание не завершилось. Подготовку можно повторить."}</p>}
       {story.director && <>
-        <details><summary>Съёмочный лист</summary><div className={styles.markdown}>
-          <ReactMarkdown skipHtml disallowedElements={["img","input"]}>{story.director.shootingSheet}</ReactMarkdown>
-        </div></details>
+        <details><summary>Съёмочный лист</summary>
+          <MarkdownDocument>{story.director.shootingSheet}</MarkdownDocument>
+        </details>
         <details><summary>Промпт Gemini / Veo</summary><p className={styles.veoText}>{story.director.veoPrompt}</p></details>
       </>}
     </>}

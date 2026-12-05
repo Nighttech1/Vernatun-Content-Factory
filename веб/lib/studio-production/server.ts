@@ -59,8 +59,9 @@ function driveSource(raw: string) {
   } catch { /* A Drive file is identified by its canonical ID; arbitrary URLs never reach the worker. */ }
 }
 const driveInput = z.object({
-  requestId: z.string().uuid(), role: z.enum(["reference","footage"]), url: z.string().max(2000), comment: note.default(""),
-}).strict();
+  requestId: z.string().uuid(), role: z.enum(["reference","footage","voice","music"]), url: z.string().max(2000), comment: note.default(""),
+  rights: z.string().trim().max(2000).optional(),
+}).strict().refine(input => input.role !== "music" || !!input.rights);
 const job = z.object({ type: z.string().regex(slug), notes: note.default(""), requestId: z.string().uuid(),
   baseJobId: z.string().uuid().optional() }).strict().refine(input => !input.baseJobId || input.type === "reel_revision");
 const shot = z.object({id:z.string().uuid(), text:z.string().max(1000), scene:z.string().max(300), timing:z.string().max(100), done:z.boolean()}).strict();
@@ -112,8 +113,8 @@ const messages: Record<string, string> = {
   offset_conflict: "Позиция загрузки изменилась. Продолжите с подтверждённого байта.", invalid_media: "Файл не распознан как поддерживаемое видео или аудио.",
   probe_unavailable: "ffprobe на сервере недоступен.", job_not_ready: "Сначала завершите предыдущий этап и согласование.",
   music_rights_required: "Укажите разрешение на использование музыки.",
-  invalid_drive_source: "Вставьте ссылку Google Диска на видео или папку с исходниками.",
-  drive_import_pending: "Дождитесь проверки видео с Google Диска.",
+  invalid_drive_source: "Вставьте ссылку Google Диска на аудио, видео или папку с исходниками.",
+  drive_import_pending: "Дождитесь проверки исходников с Google Диска.",
   engine_unavailable: "Для этого этапа монтажный движок ещё не подключён.", job_already_active: "У карточки уже есть активное задание.",
   master_not_approved: "Скачивание мастера откроется после утверждения проверенной версии.",
   tag_exists: "Такой тег уже существует. Выберите другое название.",
@@ -314,6 +315,10 @@ async function dispatch(req: Request, p: string[]) {
     return json(await store(source.folder ? "importDriveFolder" : "importDrive",{cardId,...input,sourceDriveId:source.id}));
   }
   const id = p[3];
+  if (p[2] === "assets" && p.length === 4 && uuid.test(id) && method === "PATCH") {
+    const changes = await body(req,z.object({role:z.enum(["music","voice"]),rights:z.string().trim().max(2000).optional()}).strict());
+    return json(await store("setAudioRole",{cardId,id,...changes}));
+  }
   if (p[2] === "uploads" && p.length === 4 && uuid.test(id)) {
     if (method === "GET") return json(await store("uploadStatus", { cardId, id }));
     if (method === "PATCH") {

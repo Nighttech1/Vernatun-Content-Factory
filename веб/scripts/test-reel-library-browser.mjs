@@ -74,7 +74,11 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     const publication = proof.getByRole("link",{name:"Источник · publisher.example"});
     await publication.waitFor();
     assert.equal(await publication.getAttribute("href"),"https://publisher.example/reel-review");
-    await proof.getByText("Издатель описал шутку из этого рилса",{exact:true}).first().waitFor();
+    assert.equal(await proof.getByText("Издатель описал шутку из этого рилса",{exact:true}).count(),0);
+    assert.equal(await proof.getByText("Проверка оригинала",{exact:true}).count(),0);
+    await proof.getByRole("button",{name:"Теги",exact:true}).click();
+    await proof.getByLabel("Теги через запятую").waitFor();
+    await proof.getByRole("button",{name:"Отмена"}).click();
     assert.equal(await proof.getByRole("link",{name:"Открыть в Instagram"}).getAttribute("href"),url);
     await proof.getByText("Фаворит подборки",{exact:false}).waitFor();
     await proof.getByRole("button",{name:"Отложить"}).click();

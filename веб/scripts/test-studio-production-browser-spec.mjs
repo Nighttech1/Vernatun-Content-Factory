@@ -453,9 +453,10 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     await revealUploads(owner,"Музыка");
     await owner.getByTestId("production-upload-music").setInputFiles(music);
     assert(await owner.getByTestId("production-send-music").isDisabled());
-    await owner.getByTestId("production-upload-music").locator("..").locator("..").getByRole("textbox").fill("Контрольный синус сгенерирован специально для теста");
+    await owner.getByRole("textbox", {name:"Права на музыку", exact:true}).fill("Контрольный синус сгенерирован специально для теста");
     await owner.getByTestId("production-send-music").click();
-    await owner.getByText(path.basename(music), { exact: true }).waitFor();
+    await owner.getByRole("status").filter({hasText:"Файл сохранён"}).waitFor();
+    await owner.locator("strong").and(owner.getByText(path.basename(music), { exact:true })).waitFor();
     const musicCard = await json(await owner.request.get(cardBase), "music on card");
     const savedMusic = musicCard.assets.find(asset => asset.role === "music");
     assert.equal(savedMusic.sha256, sha256(await readFile(music)));

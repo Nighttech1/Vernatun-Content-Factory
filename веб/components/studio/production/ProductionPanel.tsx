@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clapperboard, LockKeyhole } from "lucide-react";
 import { usesReelEditor } from "../modules";
-import { ProductionCard } from "./ProductionCard";
+import dynamic from "next/dynamic";
 import { openProductionSession, productionRequest, errorText, ProductionError, type CardSummary, type Format } from "./client";
 import styles from "./production.module.css";
+
+const ProductionCard = dynamic(() => import("./ProductionCard").then(m => m.ProductionCard));
 
 type Session = {configured: boolean; authenticated: boolean; publicDevelopment?: boolean; csrfToken?: string | null};
 const emptySession: Session = {configured: true, authenticated: false};

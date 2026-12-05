@@ -1,5 +1,7 @@
 "use client";
 
+import { MarkdownDocument } from "@/components/studio/documents/MarkdownDocument";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, productionRequest, statusLabel } from "@/components/studio/production/client";
 import { ReelDictation } from "./ReelDictation";
@@ -13,7 +15,7 @@ type Turn = {
   sourceName?: string | null; resultName?: string | null; time?: number | null; assetId?: string; referenceId?: string; jobId?: string; activeSource?: Mode;
   error?: string; errorCode?: string; evidence?: string;
   planStatus?: "applied" | "conflict" | "unchanged" | "invalid";
-  contextEvidence?: Partial<Record<Mode, "frames" | "unavailable" | "missing">>;
+  contextEvidence?: Partial<Record<Mode, "frames" | "speech" | "unavailable" | "missing">>;
 };
 type Page = {turns:Turn[]; hasOlder?:boolean};
 type Props = {cardId: string; csrfToken: string; onReplyReady: (turnId: string) => void;
@@ -32,7 +34,7 @@ export function ReferenceChat(props: Props) {
   return <Conversation key={props.cardId} {...props} />;
 }
 
-const evidenceState = {frames:"кадры доступны", unavailable:"видео недоступно", missing:"нет видео"};
+const evidenceState = {frames:"кадры доступны", speech:"речь расшифрована", unavailable:"файл недоступен для анализа", missing:"нет файла"};
 
 function Conversation({ cardId, csrfToken, onReplyReady, sourceContext, pendingSource, suggestAnalysis }: Props) {
   const base = "/cards/" + encodeURIComponent(cardId) + "/edit-chat";
@@ -144,7 +146,7 @@ function Conversation({ cardId, csrfToken, onReplyReady, sourceContext, pendingS
             turn.contextEvidence.source && "Исходник · " + evidenceState[turn.contextEvidence.source],
             turn.contextEvidence.result && "Результат · " + evidenceState[turn.contextEvidence.result],
           ].filter(Boolean).join(" / ")}</small> : turn.evidence && <small>{evidenceLabels[turn.evidence]}</small>}
-          <p>{turn.reply}</p>
+          <MarkdownDocument>{turn.reply}</MarkdownDocument>
           {turn.planStatus === "applied" && <small>Сценарий обновлён</small>}
           {turn.planStatus === "conflict" && <small>Сценарий уже изменился. Попросите внести правку ещё раз.</small>}
           {turn.planStatus === "invalid" && <small>Не удалось применить правки сценария.</small>}

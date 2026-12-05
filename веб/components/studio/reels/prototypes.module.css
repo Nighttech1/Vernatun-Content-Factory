@@ -10,7 +10,7 @@
 .heading h2 {font-size:clamp(1.1rem,1.6vw,1.45rem); font-weight:650; line-height:1.2; overflow-wrap:anywhere;}
 .heading :first-child:is(svg) {color:var(--accent);flex-shrink:0;}
 .heading>button:last-child {margin-left:auto;flex-shrink:0;}
-.panel button,.dialog button,.media a {
+.panel button,.dialog button,.media a,.detailToolbar a {
   color:inherit; background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:7px 11px; min-height:38px;
   display:inline-flex; align-items:center; justify-content:center; gap:6px; cursor:pointer; font-size:14px; font-weight:500; text-align:start;
   transition:background-color .15s,border-color .15s,transform .15s;
@@ -41,6 +41,11 @@
 .dialog {position:fixed; inset:0; margin:auto; width:min(930px,calc(100vw - 24px)); max-height:calc(100dvh - 32px); padding:18px; overflow-y:auto; overscroll-behavior:contain;}
 .dialog[open] {animation:open .16s ease-out;}
 .dialog::backdrop {background:rgb(0 0 0 / .73);}
+.detailToolbar {display:flex;align-items:center;gap:8px;justify-content:space-between;margin-block:12px;}
+.detailToolbar button {margin-inline-start:auto;}
+.detailToolbar a {text-decoration:none;}
+.dialog .coverPlay {position:relative;justify-self:stretch;padding:0;border:0;overflow:hidden;background:transparent;}
+.coverPlay span {position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:48px;height:48px;border-radius:50%;color:white;background:#161616b8;}
 .detail {margin-top:16px;display:grid;grid-template-columns:minmax(230px,.85fr) minmax(0,1.15fr);gap:18px;align-items:start;}
 .controls,.media {min-width:0; align-content:start;}
 .metrics {display:grid;gap:6px;}

@@ -7,7 +7,7 @@ import { usesReelEditor } from "../modules";
 import { ReelEditDesk } from "../reels/ReelEditDesk";
 import { AssetUpload } from "./AssetUpload";
 import { DriveVideoCover } from "./DriveVideoCover";
-import { CardDesignPanel } from "./CardDesignPanel";
+import { CardDesignPanel, preloadDesignSamples } from "./CardDesignPanel";
 import { CardBrief } from "./CardBrief";
 import { MasterInspection } from "./MasterInspection";
 import { fieldsOf, JobResult } from "./JobResult";
@@ -128,6 +128,7 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
 
   const retryRead = <button type="button" onClick={() => refresh()}>Повторить загрузку</button>;
   if (!card) return <div role="status">{readError ? <>{readError} {retryRead}</> : "Открываем карточку…"}</div>;
+  preloadDesignSamples(card.design);
   const jobs = [...card.jobs].sort((a,b) => b.createdAt.localeCompare(a.createdAt));
   const stages = new Map(format.stages.map(stage => [stage.id, stage]));
   const latest = (type: string) => jobs.find(job => job.type === type);
@@ -141,7 +142,7 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
   const imports = card.uploads.filter(u => u.sourceDriveId);
   const partialUploads = card.uploads.filter(u => !u.complete && !u.sourceDriveId);
   const showImports = (role: Role) => imports.filter(item => item.role === role).map(item => <p role="status" key={item.id}>{item.driveStatus === "verification_failed" || item.driveStatus === "failed"
-        ? "Не удалось получить видео с Google Диска. Проверьте ссылку и доступ к файлу." : "Проверяем видео с Google Диска…"} · {item.sourceDriveId}</p>);
+        ? "Не удалось получить файл с Google Диска. Проверьте ссылку и доступ к файлу." : "Проверяем файл с Google Диска…"} · {item.sourceDriveId}</p>);
   const anyActive = jobs.some(job => job.type !== "full" && activeJob(job));
   const currentFull = jobs.find(job => job.type === "full" && (activeJob(job) || job.status === "waiting_approval"));
   const hasFull = !!currentFull;
@@ -262,7 +263,7 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
       {uploads("reference")}
       {showImports("reference")}
       <p>После паузы или перезагрузки выберите тот же файл, чтобы продолжить с сохранённого места.</p>
-      {showImports("footage")}
+      {showImports("footage")}{showImports("voice")}{showImports("music")}
       {partialUploads.length > 0 && <details><summary>Незавершённые загрузки</summary><ul>{partialUploads.map(u => <li key={u.id}>{u.name} · {Math.floor(100*u.offset/u.size)}%</li>)}</ul></details>}
       {isArticle ? null : isGraphics ? <><p>{format.id === "carousel-engine" ? "Загрузите семь принятых PNG-фонов по порядку слайдов. Перед следующим файлом дождитесь сохранения предыдущего." : "Загрузите подготовленный PNG с утверждённым текстом для фирменной сборки."}</p>{uploads("background")}</> :
         <div className={styles.sourceGrid}>{uploads("footage")}{uploads("voice")}{uploads("music")}</div>}

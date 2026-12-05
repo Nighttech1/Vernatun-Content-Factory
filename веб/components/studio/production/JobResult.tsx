@@ -1,5 +1,7 @@
 "use client";
 
+import { MarkdownDocument } from "@/components/studio/documents/MarkdownDocument";
+import { MarkdownFilePreview } from "../documents/MarkdownFilePreview";
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { driveUrl, privateMediaUrl, type Job, type Stage } from "./client";
@@ -29,7 +31,7 @@ function valueView(value: unknown, depth = 0): ReactNode {
     const vocabulary: Record<string,string> = {likes:"Отметки «Нравится»",views:"Просмотры",shares:"Репосты",saves:"Сохранения",comments:"Комментарии",ACCEPT:"Принято",REWORK:"На доработку",BLOCKED:"Ожидает проверки"};
     if (vocabulary[value]) return vocabulary[value];
     const url = driveUrl(value);
-    return url ? <a href={url} rel="noopener noreferrer" target="_blank">Открыть в Google Drive</a> : value;
+    return url ? <a href={url} rel="noopener noreferrer" target="_blank">Открыть в Google Drive</a> : <MarkdownDocument>{value}</MarkdownDocument>;
   }
   if (depth > 5) return <code>{JSON.stringify(value)}</code>;
   if (Array.isArray(value)) {
@@ -60,6 +62,8 @@ export function JobResult({stage, job}: {stage: Stage; job: Job}) {
         {file.driveVideo && !job.type.startsWith("reel_") && <DriveVideoCover href={file.driveVideo.driveUrl} cover={file.coverUrl} title={file.name}/>}
         {preview && file.mimeType === "image/png" && <Image src={preview} width={540} height={540} alt={file.name} unoptimized />}
         {preview && file.mimeType === "video/mp4" && !job.type.startsWith("reel_") && <video controls playsInline preload="metadata" src={preview} aria-label={file.name}/>}
+        {(preview || download) && (/^text\/(?:x-)?markdown(?:;|$)/i.test(file.mimeType) || /\.(?:md|markdown)$/i.test(file.name)) &&
+          <MarkdownFilePreview url={(preview || download) as string} name={file.name}/>}
         {download && <a href={download} download>Скачать {file.name}</a>}
       </div>;
     })}

@@ -18,7 +18,11 @@ ID = re.compile(r"[A-Za-z0-9_-]{1,160}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,220}")
 EXTENSIONS = {"video/mp4": "mp4", "video/quicktime": "mov", "video/x-msvideo": "avi",
-              "video/webm": "webm", "video/x-matroska": "mkv"}
+              "video/webm": "webm", "video/x-matroska": "mkv",
+              "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a",
+              "audio/aac": "aac", "audio/wav": "wav", "audio/x-wav": "wav", "audio/vnd.wave": "wav",
+              "audio/flac": "flac", "audio/x-flac": "flac", "audio/ogg": "ogg", "audio/opus": "opus",
+              "audio/webm": "webm", "audio/x-matroska":"mka", "application/ogg": "ogg"}
 MAX_SOURCE_BYTES = 8 * 1024**3
 FILE_FIELDS = "id,name,size,mimeType,parents,trashed,md5Checksum,sha256Checksum,videoMediaMetadata"
 
@@ -268,7 +272,7 @@ class Drive:
                 if (item.get("parents") != [fid] or item.get("trashed") is not False
                         or item.get("mimeType") not in EXTENSIONS or not isinstance(child,str) or not ID.fullmatch(child)):
                     raise Failure("drive_source_invalid")
-                files[child] = {"id":child, "name":str(item.get("name") or "Видео")[:200]}
+                files[child] = {"id":child, "name":str(item.get("name") or "Исходник")[:200]}
             if len(files) > 32:
                 raise Failure("drive_folder_limit")
             token = data.get("nextPageToken")

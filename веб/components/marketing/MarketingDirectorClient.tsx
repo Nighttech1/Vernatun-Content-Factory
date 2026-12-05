@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { MarkdownDocument } from "@/components/studio/documents/MarkdownDocument";
 import { AIInput } from "@/components/ui/ai-input";
 import { MarketingProjectsRail } from "@/components/marketing/MarketingProjectsRail";
 import { cn } from "@/lib/cn";
@@ -255,11 +254,7 @@ export function MarketingDirectorClient() {
                   )}
                 >
                   {m.role === "assistant" ? (
-                    <div className="prose prose-invert max-w-none font-[family-name:var(--font-ui)] prose-p:my-2 prose-li:my-0.5">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {m.content}
-                      </ReactMarkdown>
-                    </div>
+                    <MarkdownDocument>{m.content}</MarkdownDocument>
                   ) : (
                     <p className="whitespace-pre-wrap">{m.content}</p>
                   )}

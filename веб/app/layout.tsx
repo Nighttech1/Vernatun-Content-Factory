@@ -8,6 +8,7 @@ const jetbrainsMono = localFont({
   weight: "100 800",
   style: "normal",
   variable: "--font-mono-jb",
+  preload: false,
   display: "swap",
 });
 

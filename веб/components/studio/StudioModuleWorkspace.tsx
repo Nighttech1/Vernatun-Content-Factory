@@ -15,7 +15,7 @@ import { Plus } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import { DraftEmptyBlock } from "@/components/studio/workspace/DraftEmptyBlock";
 import type { DraftEmptyMode } from "@/components/studio/workspace/DraftEmptyBlock";
-import { VerticalPostCarousel } from "@/components/studio/workspace/VerticalPostCarousel";
+
 import type { FeedPostCardAspect } from "@/components/studio/workspace/FeedPostCard";
 import {
   type StudioModule,
@@ -80,6 +80,7 @@ const GenerationDrawer = dynamic(
   { ssr: false },
 );
 
+const VerticalPostCarousel = dynamic(() => import("./workspace/VerticalPostCarousel").then(m => m.VerticalPostCarousel));
 const ProductionPanel = dynamic(() => import("./production/ProductionPanel").then(m => m.ProductionPanel));
 const PrototypeLibrary = dynamic(() => import("./reels/PrototypeLibrary").then(m => m.PrototypeLibrary));
 import type { CardSummary, Format } from "./production/client";
@@ -168,6 +169,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
   const feedAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    if (isCore) return;
     let cancelled = false;
     void hydrateCustomModules().finally(() => {
       if (!cancelled) setCustomReady(true);
@@ -175,7 +177,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     return () => {
       cancelled = true;
     };
-  }, [hydrateCustomModules]);
+  }, [hydrateCustomModules, isCore]);
 
   useEffect(() => {
     setReelsPageSize(readReelsPageSizeFromStorage());

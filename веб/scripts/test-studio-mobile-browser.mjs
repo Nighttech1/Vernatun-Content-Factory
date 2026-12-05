@@ -458,7 +458,13 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     assert.deepEqual(scriptJob.context.design.heading,{font:nextFont,animation:nextAnimation,size:nextSize,color:nextColor.toUpperCase()});
     assert.deepEqual(scriptJob.context.design.hook,{intro:false,animation:nextHook,duration:nextDuration});
     assert(!("designGuide" in scriptJob.context));
-    const scenario = {script:"## Вступление\n\nВедущий задаёт **вопрос о клубе**.",shots:[
+    const scenario = {script:[
+      "## Вступление", "Ведущий задаёт **вопрос о клубе**.", "- [ ] Снять диалог\n- [x] Выбрать место",
+      "> Привет, բարեւ", "| Герой | Реплика |\n| --- | --- |\n| Алик | Привет |",
+      "[Сайт](https://vernatunspeakclub.com/) · [неактивная ссылка](data:text/plain,test)",
+      "![Текст вместо загрузки](https://markdown-fixture.invalid/tracker)",
+      "<button data-raw-markdown>Сырая разметка</button>",
+    ].join("\n\n"),shots:[
       {scene:"Встреча",timing:"0:00–0:03",text:"Ведущий смотрит в камеру"},
     ]};
     const writeTerminal = async (turn, data, artifacts = []) => {
@@ -473,6 +479,15 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     const markdown = plan.getByTestId("reel-script-markdown");
     await markdown.getByRole("heading",{name:"Вступление",exact:true}).waitFor();
     await markdown.getByText("вопрос о клубе",{exact:true}).waitFor();
+    const reading = markdown.locator("[data-markdown-reading]").first();
+    assert.equal(await reading.getByRole("checkbox").count(),2);
+    assert.equal(await reading.getByRole("checkbox",{name:"Выполнено",exact:true}).isChecked(),true);
+    assert.equal(await reading.getByRole("checkbox",{name:"Не выполнено",exact:true}).isDisabled(),true);
+    await reading.getByRole("cell",{name:"Алик"}).waitFor();
+    assert.equal(await reading.locator("blockquote").innerText(),"Привет, բարեւ");
+    assert.equal(await reading.getByRole("link",{name:"Сайт"}).getAttribute("href"),"https://vernatunspeakclub.com/");
+    assert.equal(await reading.locator("[data-raw-markdown],img,a[href^='data:']").count(),0);
+    await withinScreen(reading,"Сценарий Markdown");
     await plan.getByText("Ведущий смотрит в камеру",{exact:false}).first().waitFor();
     const [persisted] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith("/shoot-plan") && r.request().method() === "PATCH"),
@@ -540,7 +555,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await chat.getByText("Расшифровка добавлена в сообщение").waitFor();
     assert.equal(await composer.inputValue(), spoken + " пожалуйста ещё чуть выше");
     await tab("Исходники");
-    const source = desk.getByLabel("Видео в мониторе");
+    const source = desk.getByLabel("Исходник в мониторе");
     for (const width of [320,390,1440]) {
       await page.setViewportSize({width,height:840});
       const sourceBox = await withinScreen(source,"Выбор исходника");

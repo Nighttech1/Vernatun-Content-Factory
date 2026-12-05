@@ -72,9 +72,9 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
   useEffect(() => () => { if (objectUrl) URL.revokeObjectURL(objectUrl); }, [objectUrl]);
 
   function preview(file: File | null) {
-    const video = file && (file.type.startsWith("video/") || /\.(mov|mp4|m4v|mkv|webm)$/i.test(file.name));
-    setLocal(video ? {file, url:URL.createObjectURL(file)} : null);
-    if (video) {
+    const media = file && (/^(audio|video)\//.test(file.type) || /\.(mov|mp4|m4v|mkv|webm|wav|mp3|m4a|aac|flac|ogg|opus)$/i.test(file.name));
+    setLocal(media ? {file, url:URL.createObjectURL(file)} : null);
+    if (media) {
       setDocumentTab(null);
       setSourceKey("local");
       setPreferred("source");
@@ -82,12 +82,12 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
     }
   }
   const own: MonitorSource[] = card.assets.flatMap(asset => {
-    if (!asset.mime.startsWith("video/") || (local?.assetId === asset.id)) return [];
+    if (!/^(audio|video)\//.test(asset.mime) || (local?.assetId === asset.id)) return [];
     const original = driveUrl(asset.driveVideo?.driveUrl);
     const native = privateMediaUrl(asset.url);
-    return [{key:asset.id, title:asset.name, assetId:asset.id, native, original, embed:original ? embedUrl(original) || undefined : undefined}];
+    return [{key:asset.id, title:asset.name, audio:asset.mime.startsWith("audio/"), assetId:asset.id, native, original, embed:original ? embedUrl(original) || undefined : undefined}];
   });
-  if (local) own.unshift({key:"local", title:local.file.name, native:local.url, assetId:local.assetId});
+  if (local) own.unshift({key:"local", title:local.file.name, audio:local.file.type.startsWith("audio/") || /\.(wav|mp3|m4a|aac|flac|ogg|opus)$/i.test(local.file.name), native:local.url, assetId:local.assetId});
   const results: MonitorSource[] = [...card.jobs].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).flatMap(job => {
     if (job.status !== "succeeded" || !outputLabels[job.type]) return [];
     const native = privateMediaUrl(job.playbackUrl);
@@ -148,9 +148,9 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
   const nativeUrl = selected?.native;
   const position = () => nativeUrl ? positions.current.get(nativeUrl) || 0 : undefined;
 
-  const materialPicker = mode === "source" ? (own.length > 0 || refs.length > 0) && <label className={styles.picker}>Видео в мониторе
-    <select aria-label="Видео в мониторе" value={source?.key || ""} onChange={e => chooseMaterial(e.currentTarget.value)}>
-      {!source && <option value="">Выберите видео</option>}
+  const materialPicker = mode === "source" ? (own.length > 0 || refs.length > 0) && <label className={styles.picker}>Исходник в мониторе
+    <select aria-label="Исходник в мониторе" value={source?.key || ""} onChange={e => chooseMaterial(e.currentTarget.value)}>
+      {!source && <option value="">Выберите исходник</option>}
       {!!own.length && <optgroup label="Файлы карточки">{own.map(s => <option key={s.key} value={s.key}>{s.title}</option>)}</optgroup>}
       {!!refs.length && <optgroup label="Рилсы-прототипы">{refs.map(s => <option key={s.key} value={s.key}>{s.title}</option>)}</optgroup>}
     </select>
@@ -170,8 +170,11 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
         <button type="button" aria-pressed={uploadRole === "music"} onClick={() => setUploadRole("music")}>Музыка</button>
       </div>
       {(["footage", "reference", "voice", "music"] as const).map(role => <div key={role} hidden={uploadRole !== role}>
-        <AssetUpload role={role} cardId={card.id} csrf={csrf} assets={card.assets} onComplete={refresh} onExpired={onExpired} onSelectFile={role === "footage" || role === "reference" ? preview : undefined}
+        <AssetUpload role={role} cardId={card.id} csrf={csrf} assets={card.assets} onComplete={refresh} onExpired={onExpired} onSelectFile={preview}
           onUploaded={(file,id) => setLocal(current => current?.file === file ? {...current, assetId:id} : current)}/>
+        {card.uploads.filter(item => item.sourceDriveId && item.role === role).map(item =>
+          <small role="status" key={item.id}>{item.name} · {["failed","verification_failed","cancelled"].includes(item.driveStatus || "")
+            ? "Не удалось импортировать. Проверьте подключение Google Диска и доступ к файлу." : "Ожидает проверки на Google Диске"}</small>)}
       </div>)}
     </div>
   </details>;
@@ -222,7 +225,7 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
           <button type="submit" disabled={building}>{building ? "Задание в работе" : hasMaster ? (buildNotes.trim() ? "Пересобрать по замечаниям" : "Пересобрать с текущим дизайном") : "Собрать рилс"}</button>
         </form>}
         </div>
-        {!documentTab && mode === "source" && card.driveFolders?.map(folder => <small key={folder.id} role="status">{folder.message || ("Импорт папки · " + folder.status)}{typeof folder.count === "number" && (" · Видео: " + folder.count)}</small>)}
+        {!documentTab && mode === "source" && card.driveFolders?.map(folder => <small key={folder.id} role="status">{folder.message || ("Импорт папки · " + folder.status)}{typeof folder.count === "number" && (" · Файлов: " + folder.count)}</small>)}
       </div>
     </div>
   </section>;

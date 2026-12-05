@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { FeedPost } from "@/lib/studio/feed-types";
-import { ArrowUpRight, Bookmark, Film, RefreshCw, Search, Plus, Tag, Trash2, X } from "lucide-react";
+import { Play, ArrowUpRight, Bookmark, Film, RefreshCw, Search, Plus, Tag, Trash2, X } from "lucide-react";
 import { errorText, ProductionError, productionRequest, type CardSummary } from "../production/client";
 import { embedUrl } from "./embed";
 import { ReelFilters, matchesReel, uniqueTags, type ReelSort } from "./ReelFilters";
@@ -290,6 +290,11 @@ function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis
   save:(fields:Partial<Pick<Prototype,"tags"|"pinned"|"title"|"decision">>)=>Promise<boolean>; remove:()=>void; openAnalysis:(script?:boolean)=>void; findSimilar:()=>void; close:()=>void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [edit,setEdit] = useState(false);
+  const tagButton = useRef<HTMLButtonElement>(null);
+  function closeTags() {
+    setEdit(false);
+    tagButton.current?.focus();
+  }
   const [confirm,setConfirm] = useState(false);
   const src = embedUrl(item.url);
   const isDrive = src?.startsWith("https://drive.google.com/");
@@ -301,26 +306,27 @@ function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis
   const evidence = objects(item.intelligence?.evidence);
   const publisher = [...evidence.map(row => row.source_url), ...strings(item.intelligence?.source_urls)]
     .map(safeLink).find(url => url && !embedUrl(url) && url !== item.url);
-  const excerpt = publisher && textValue(evidence.find(row => safeLink(row.source_url) === publisher && row.excerpt)?.excerpt);
   const viewsProof = objects(item.intelligence?.metric_snapshots).find(v=>v.metric==="views" && v.value===item.views && v.source_url===item.metricSourceUrl);
   const metricLabel = viewsProof?.source_type==="third_party" ? "Сторонний замер" : viewsProof?.source_type==="original_platform" ? "Площадка оригинала" : item.metricSource && sourceLabels[item.metricSource];
   useEffect(() => {const el=dialog.current; el?.showModal(); return () => {el?.close();};}, []);
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby="prototype-title" onCancel={e => {e.preventDefault(); close();}}>
     <header className={styles.heading}><h2 id="prototype-title">{item.title}</h2><button type="button" onClick={close} aria-label="Закрыть прототип"><X size={20}/></button></header>
-    <div className={styles.detail}><div className={styles.media}>
+    <div className={styles.detailToolbar}>
       {src && <a href={instagram ? src.replace(/embed\/$/,"") : item.url} target="_blank" rel="noopener noreferrer">{instagram ? "Открыть в Instagram" : isDrive ? "Открыть в Google Диске" : "Открыть оригинал"} <ArrowUpRight size={16}/></a>}
+      <button ref={tagButton} type="button" aria-expanded={edit} onClick={() => setEdit(v => !v)}><Tag size={15} aria-hidden/>Теги</button>
+    </div>
+    {edit && <PrototypeForm catalog={catalog} item={item} busy={busy} onSave={save} onCancel={closeTags}/>}
+    <div className={styles.detail}><div className={styles.media}>
       {item.author && <strong>@{item.author.replace(/^@/,"")}</strong>}
-      {item.caption && item.caption !== item.title && <p>{item.caption}</p>}
-      {excerpt && excerpt !== item.caption && excerpt !== item.title && <p>{excerpt}</p>}
-      {publisher && <a href={publisher} target="_blank" rel="noopener noreferrer">Источник · {new URL(publisher).hostname.replace(/^www\./,"")} <ArrowUpRight size={15}/></a>}
       {directVideo ? <video key={directVideo} src={directVideo} poster={item.coverUrl} controls playsInline preload="metadata" aria-label={item.title} onError={() => setFailedVideo(directVideo)}/> :
-        instagram && !showEmbed ? <>
-          {item.coverUrl && item.coverUrl !== failedCover && <img src={item.coverUrl} alt={`Обложка рилса «${item.title}»`} referrerPolicy="no-referrer" onError={() => setFailedCover(item.coverUrl || "")}/>}
-          <button type="button" onClick={() => setShowEmbed(true)}>Показать плеер Instagram</button>
-        </> : src && <iframe src={src} title={`Просмотр рилса «${item.title}»`} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>}
+        instagram && !showEmbed ? <button type="button" className={item.coverUrl && item.coverUrl !== failedCover ? styles.coverPlay : undefined} aria-label="Показать плеер Instagram" onClick={() => setShowEmbed(true)}>
+          {item.coverUrl && item.coverUrl !== failedCover ? <>
+            <img src={item.coverUrl} alt="" referrerPolicy="no-referrer" onError={() => setFailedCover(item.coverUrl || "")}/>
+            <span><Play size={24} fill="currentColor" aria-hidden/></span></> : "Показать плеер Instagram"}
+        </button> : src && <iframe src={src} title={`Просмотр рилса «${item.title}»`} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>}
+      {publisher && <a href={publisher} target="_blank" rel="noopener noreferrer">Источник · {new URL(publisher).hostname.replace(/^www\./,"")} <ArrowUpRight size={15}/></a>}
       {isDrive && <small>Для просмотра нужен доступ к файлу на Диске.</small>}</div>
-    <div className={styles.controls}><div className={styles.tags}>{item.tags.map(t => <span key={t}>#{t}</span>)}</div>
-      <p>{item.source === "manual" ? "Добавлен вами" : "Подборка для клуба"} · {item.expiresAt && !item.pinned ? `До ${date.format(new Date(item.expiresAt))}` : "Хранится до ручного удаления"}</p>
+    <div className={styles.controls}>
       {metricKeys.some(key => item[key] != null) && <section className={styles.metrics} aria-label="Показатели рилса">
         <h3>Показатели рилса</h3>
         {item.comparison && <div><strong>{liftLabel(item)}</strong><p>Медиана по {item.comparison.sampleSize} предыдущим рилсам автора: {count.format(item.comparison.medianViews)} просмотров и {count.format(item.comparison.medianLikes)} лайков.</p></div>}
@@ -339,9 +345,7 @@ function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis
       </div></>}
       <div className={styles.actions}><button type="button" className={styles.primary} disabled={busy} onClick={()=>openAnalysis()}>Разобрать в чате</button></div>
       <div className={styles.actions}><button type="button" aria-pressed={item.pinned} disabled={busy} onClick={() => void save({pinned:!item.pinned})}><Bookmark size={15} fill={item.pinned ? "currentColor":"none"}/>{item.pinned ? "Открепить" : "Закрепить"}</button>
-        <button type="button" aria-expanded={edit} onClick={() => setEdit(v => !v)}>Название и теги</button>
         <button type="button" aria-expanded={confirm} onClick={() => setConfirm(v => !v)}><Trash2 size={15}/>Удалить</button></div>
-      {edit && <PrototypeForm catalog={catalog} item={item} busy={busy} onSave={save} onCancel={() => setEdit(false)}/>}
       {confirm && <div className={styles.form}><p>Удалить этот рилс из вашей библиотеки?</p><div className={styles.actions}>
         <button type="button" disabled={busy} onClick={remove}>Да, удалить</button><button type="button" onClick={() => setConfirm(false)}>Оставить</button></div></div>}
       {error && <p className={styles.error} role="alert">{error}</p>}

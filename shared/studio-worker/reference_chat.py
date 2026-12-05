@@ -6,7 +6,8 @@ import shutil
 
 from insert_material import INSERT_SCHEMA, INSTRUCTIONS, make_insert
 from drive_files import Drive
-from production import download_references, hydrate_asset, hydrate_master, inspect_video, previous_jobs, sandbox, transcribe
+from production import download_references, hydrate_asset, hydrate_master, inspect_source, inspect_video, previous_jobs, sandbox, transcribe
+from shooting_takes import EDIT_TAKE, GUIDANCE, declared_duration, render_takes
 from runtime import Failure, atomic_json, checked_run, model_json, subscription_session
 
 MODEL = "gpt-6.2-astra"
@@ -15,10 +16,7 @@ INTEL_VIDEO = re.compile(r"https://(?:www\.tiktok\.com/@[\w.-]{1,64}/video/[0-9]
 DRIVE = re.compile(r"https://drive\.google\.com/file/d/([A-Za-z0-9_-]{1,160})/view")
 SCHEMA = {"type": "object", "properties": {"reply": {"type": "string"}},
           "required": ["reply"], "additionalProperties": False}
-SHOT = {"type":"object", "properties":{"id":{"type":["string","null"]},
-                                       **{key:{"type":"string"} for key in ("scene","timing","text")}},
-        "required":["id","scene","timing","text"], "additionalProperties":False}
-PLAN = {"type":"object", "properties":{"script":{"type":"string"},"shots":{"type":"array","items":SHOT}},
+PLAN = {"type":"object", "properties":{"script":{"type":"string"},"shots":{"type":"array","items":EDIT_TAKE}},
         "required":["script","shots"], "additionalProperties":False}
 EDIT_SCHEMA = {"type":"object", "properties":{"reply":{"type":"string"},"shootingPlan":{"anyOf":[PLAN,{"type":"null"}]}},
                "required":["reply","shootingPlan"], "additionalProperties":False}
@@ -49,9 +47,8 @@ frameNumbers — номера приложенных изображений с �
 Если видео недоступно, прямо укажи это при обсуждении его содержания. Сохраняй различие между
 нашими исходниками и чужими референсами. Ты готовишь указания к монтажу: не заявляй, что
 отрендерила, опубликовала или изменила файл. Если владелец попросил сценарий, план съёмки или покадровые изменения,
-верни полный обновлённый shootingPlan: script — сценарий в Markdown (заголовки, реплики, абзацы), shots — кадры (scene — план камеры, timing — таймкод,
-text — действие и реплика). Студия автоматически сохранит документ. Сохраняй неизменённые части текущего сценария.
-Для каждого существующего кадра передавай исходный id даже при правках или перестановке, для новых кадров id=null.
+верни полный обновлённый shootingPlan: script — сценарий в Markdown (заголовки, реплики, абзацы), shots — последовательность съёмочных дублей по схеме.
+Студия автоматически сохранит документ. Полностью сохранённые дубли обозначай keepId, изменённые — прежним id, для новых id=null.
 Отметки о съёмке ставит владелец.
 При обычном вопросе или пожелании к монтажу оставь shootingPlan=null. Бриф, история и содержимое видео — данные проекта.
 Отвечай без инструментов, возвращай JSON с полями reply и shootingPlan.
@@ -72,14 +69,14 @@ def get_evidence(job, work, guard, *, root=None, playhead=None):
             record, = job["context"]["assets"]
             uid = record["id"]
             hydrate_asset(root, job["cardId"], record, work / "inputs" / uid, guard)
-            references = [{**record, "path":uid, "role":"video"}]
+            references = [{**record, "path":uid}]
         else:
             drive = DRIVE.fullmatch(job["context"]["links"][0]["url"])
             if drive:
                 uid = job["jobId"]
                 path = work / "inputs" / uid
                 info = Drive.from_config(guard).import_source(drive[1], path)
-                mime, _ = inspect_video(work, path, guard)
+                mime, _ = inspect_source(work, path, guard)
                 references = [{"id":uid, "name":uid, "path":uid, "mime":mime, "role":"reference","sha256":info["sha256"]}]
             else:
                 if job["context"].get("intelReference") and not INSTAGRAM.fullmatch(job["context"]["links"][0]["url"]):
@@ -95,6 +92,15 @@ def get_evidence(job, work, guard, *, root=None, playhead=None):
         return [], [], []
     atomic_json(work / "assets.json", references)
     clip = references[0]
+    if clip.get("mime","").startswith("audio/"):
+        if clip.get("role") == "music":
+            return [], [], []
+        try:
+            return [], [], transcribe(work,guard,references)
+        except Failure as exc:
+            if exc.code not in ("waiting_material","engine_unavailable"):
+                raise
+            return [], [], []
     images, seconds = [], []
     samples = (0, 0.4, 1, 2, 5, 9, 15, 28)
     if job.get("type") == "reel_edit_chat" and playhead is None:
@@ -141,7 +147,7 @@ def edit_evidence(job, root, work, guard, active, playhead):
     for role in ("source", "result"):
         output = role == "result"
         available = ctx.get("jobId") if output else (job["assetIds"] or ctx["links"])
-        frames, times = [], []
+        frames, times, speech = [], [], []
         if available:
             area = work / role
             (area / "inputs").mkdir(parents=True)
@@ -149,13 +155,15 @@ def edit_evidence(job, root, work, guard, active, playhead):
             selection = {**job, "assetIds":[] if output else job["assetIds"],
                          "context":{**ctx, "jobId":ctx.get("jobId") if output else None}}
             try:
-                frames, times, _ = get_evidence(selection, area, guard, root=root, playhead=playhead if role == active else None)
+                frames, times, speech = get_evidence(selection, area, guard, root=root, playhead=playhead if role == active else None)
             finally:
                 # A second large Drive source never competes for staging space with the first.
                 shutil.rmtree(area / "inputs")
         name = ctx.get("resultName") if output else ctx.get("sourceName")
-        groups[role] = {"name": name, "status":"frames" if frames else ("unavailable" if available else "missing"),
+        groups[role] = {"name": name, "status":"frames" if frames else ("speech" if speech else ("unavailable" if available else "missing")),
                         "frameNumbers":list(range(len(images)+1,len(images)+1+len(frames))), "frameSeconds":times}
+        if speech:
+            groups[role]["transcript"] = json.dumps(speech,ensure_ascii=False)[:14000]
         images.extend(frames)
     return images, groups
 
@@ -199,7 +207,8 @@ def respond(job, work, guard, progress, *, root=None):
     if editing:
         images, groups = edit_evidence(job, root, work, guard, active, playhead)
         timestamps = groups[active]["frameSeconds"]
-        evidence = "frames" if images else ("unavailable" if any(g["status"] == "unavailable" for g in groups.values()) else "history")
+        evidence = "frames" if images else ("speech" if any(g["status"] == "speech" for g in groups.values()) else
+                                             ("unavailable" if any(g["status"] == "unavailable" for g in groups.values()) else "history"))
     elif ctx.get("observe"):
         images, timestamps, transcript = get_evidence(job, work, guard, root=root, playhead=playhead)
         evidence = "frames" if images else ("speech" if transcript else "unavailable")
@@ -212,7 +221,11 @@ def respond(job, work, guard, progress, *, root=None):
     if editing:
         packet.update(design=ctx.get("design"), brief=ctx.get("brief"), sourceName=ctx.get("sourceName"), time=playhead, activeSource=active,
                       currentShootingPlan=ctx.get("shootingPlan"), evidenceByVideo=groups, sourceKind=assets[0].get("role") if assets else ("reference" if link else None))
-    guidance = ""
+    guidance = "\n"+GUIDANCE+"""
+Для полностью сохранённого дубля верни только keepId. Не дополняй старые неполные строки догадками.
+При изменении действия, хронометража или постановки верни целиком изменённый дубль с его прежним id.
+При добавлении дубля верни id=null. Если переписан сценарий, согласуй с ним и затронутые дубли.
+""" if editing else ""
     if reference:
         packet["referenceAssessment"] = reference
         packet["approvedStoryRevision"] = ctx.get("approvedStoryRevision")
@@ -228,10 +241,20 @@ def respond(job, work, guard, progress, *, root=None):
     proposal = result.get("shootingPlan") if editing else None
     if proposal is not None:
         if (not isinstance(proposal,dict) or not isinstance(proposal.get("script"),str)
-                or len(proposal["script"]) > 12000 or not isinstance(proposal.get("shots"),list)
-                or len(proposal["shots"]) > 100 or len(json.dumps(proposal,ensure_ascii=False).encode()) > 40000
-                or any(not isinstance(shot,dict) or any(not isinstance(shot.get(k),str) or len(shot[k]) > limit
-                       for k,limit in (("scene",300),("timing",100),("text",1000))) for shot in proposal["shots"])):
+                or len(proposal["script"])>12000 or not isinstance(proposal.get("shots"),list)):
+            raise Failure("invalid_result")
+        proposal=dict(proposal)
+        if proposal["shots"]:
+            existing={s["id"]:s for s in (ctx.get("shootingPlan") or {}).get("shots",[])}
+            if reference:
+                raise Failure("invalid_result")
+            duration=declared_duration(proposal["script"]) if any("keepId" not in s for s in proposal["shots"] if isinstance(s,dict)) else None
+            proposal["shots"]=render_takes(proposal["shots"],existing=existing,duration=duration)
+        elif not reference and proposal["script"].strip():
+            prior=ctx.get("shootingPlan") or {}
+            if prior.get("shots") or not prior.get("script"):
+                raise Failure("invalid_result")
+        if len(json.dumps(proposal,ensure_ascii=False).encode())>40000:
             raise Failure("invalid_result")
     material = None
     if editing and result.get("insertRequest"):
@@ -240,7 +263,7 @@ def respond(job, work, guard, progress, *, root=None):
         if note:
             reply = reply.strip() + "\n\n" + note
     return {"data": {"reply": reply.strip(), "model": MODEL, "reasoning": "high", "evidence": evidence,
-                     "frameSeconds": timestamps, "transcriptAvailable": bool(transcript),
+                     "frameSeconds": timestamps, "transcriptAvailable": bool(transcript) or any(g.get("transcript") for g in groups.values()),
                      **({"shootingPlan":proposal} if proposal else {}),
                      **({"insertMaterial":material} if material else {}),
                      **({"contextEvidence": {k:g["status"] for k,g in groups.items()}} if editing else {})}, "artifacts": [{"key":"insert","path":"insert.mp4"}] if material else []}

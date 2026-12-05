@@ -4,7 +4,7 @@
 .chat header span,.chat .help,.chat small { color:var(--text-muted,#adb5bd); font-size:.8rem; }
 .history { display:grid; gap:12px; padding:0; margin:0; list-style:none; max-height:55vh; overflow:auto; }
 .history:empty { display:none; }
-.history li,.reply,.chat form { display:grid; gap:8px; min-width:0; }
+.history>li,.reply,.chat form { display:grid; gap:8px; min-width:0; }
 .chat .user,.reply,.status { padding:10px 12px; border-radius:10px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .chat .user { display:grid; gap:5px; margin-left:20px; background:var(--bg-elevated,#252735); }
 .reply,.status { background:var(--bg-card,#141820); }

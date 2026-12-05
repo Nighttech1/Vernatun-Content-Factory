@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { MarkdownDocument } from "@/components/studio/documents/MarkdownDocument";
 import { FileText } from "lucide-react";
 import { productionApi, productionRequest, errorText } from "../production/client";
 import { ReelStoryApproval } from "./ReelStoryApproval";
@@ -58,8 +57,7 @@ export function ShootPlanEditor({cardId, csrf, visible, revisionKey}: Props) {
       <p>Попросите руководителя Reels написать сценарий в чате.</p> :
       <article className={styles.document} data-testid="reel-script-markdown">
         <header><FileText size={16} aria-hidden/><a href={productionApi + base + ".md"} download="Сценарий.md">Сценарий.md</a></header>
-        {plan.script && <div className={styles.markdown}><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml
-          disallowedElements={["img","input"]}>{plan.script}</ReactMarkdown></div>}
+        {plan.script && <MarkdownDocument>{plan.script}</MarkdownDocument>}
         {!!plan.shots.length && <section className={styles.shots} aria-label="План съёмки">
           <h3>План съёмки</h3>
           <ol>{plan.shots.map((shot, i) => <li key={shot.id}>
@@ -68,7 +66,7 @@ export function ShootPlanEditor({cardId, csrf, visible, revisionKey}: Props) {
               <strong>Кадр {i + 1}</strong>{shot.timing && <span>{shot.timing}</span>}
             </label>
             {shot.scene && <h4>{shot.scene}</h4>}
-            {shot.text && <p>{shot.text}</p>}
+            {shot.text && <MarkdownDocument>{shot.text}</MarkdownDocument>}
           </li>)}</ol>
         </section>}
       </article>}

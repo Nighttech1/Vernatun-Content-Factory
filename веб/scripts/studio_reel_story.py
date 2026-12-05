@@ -16,6 +16,8 @@ def schema(db):
     db.execute("""CREATE TABLE IF NOT EXISTS reel_story_versions(
         card TEXT NOT NULL, version INTEGER NOT NULL, script TEXT NOT NULL, created TEXT NOT NULL,
         prompt_version TEXT, approved TEXT, director TEXT, PRIMARY KEY(card,version))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS reel_story_durations(
+        card TEXT NOT NULL, version INTEGER NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY(card,version))""")
     db.execute("""CREATE TABLE IF NOT EXISTS reel_story_publications(
         card TEXT NOT NULL, shortcode TEXT NOT NULL, version INTEGER NOT NULL, confirmed TEXT NOT NULL,
         PRIMARY KEY(card,shortcode))""")
@@ -99,6 +101,10 @@ def reconcile(db,card,status):
                 outcome = "superseded"
             elif j["type"] == "intel_script" and isinstance(data.get("script"),str) and 0 < len(data["script"].strip()) <= 12000:
                 save_script(db,card,data["script"].strip(),ctx["promptVersion"])
+                duration=data.get("durationSeconds")
+                if type(duration) is int and 0<duration<=20:
+                    db.execute("INSERT OR REPLACE INTO reel_story_durations VALUES(?,?,?)",
+                               (card,source(db,card)["version"],duration))
             elif j["type"] == "intel_director" and v and v["approved"] and valid_director(data):
                 doc = {k:data[k] for k in ("shootingSheet","veoPrompt","shots")}
                 doc["promptVersion"] = ctx["promptVersion"]
@@ -166,6 +172,9 @@ def command(db, c, p, root, repo, status, require, design):
                 ctx["limits"] = {k:config[k] for k in ("max_duration_seconds","max_total_crew","max_actors",
                                 "max_shooting_minutes","max_cuts","max_difficulty","meme_insert_required") if k in config}
                 if action=="approve":
+                    duration=db.execute("SELECT seconds FROM reel_story_durations WHERE card=? AND version=?",(card,n)).fetchone()
+                    if duration:
+                        ctx["approvedDurationSeconds"]=duration["seconds"]
                     ctx["approvedAt"] = v["approved"] or now()
                     db.execute("UPDATE reel_story_versions SET approved=? WHERE card=? AND version=?",(ctx["approvedAt"],card,n))
                 at = now()

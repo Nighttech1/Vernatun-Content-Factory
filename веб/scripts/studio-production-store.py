@@ -499,11 +499,17 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None):
         ctx["notes"] = notes
     else:
         if kind in {"reel_reference_analysis","reel_transcription","reel_rough_cut","reel_motion","reel_render","reel_revision"}:
-            role = "reference" if kind == "reel_reference_analysis" else "footage"
-            pending = db.execute("""SELECT 1 FROM assets WHERE card=? AND digest IS NULL AND json_extract(info,'$.role')=?
-                    AND json_extract(info,'$.sourceDriveId') IS NOT NULL
-                    AND COALESCE(json_extract(info,'$.driveStatus'),'queued') IN ('queued','retrying','running') LIMIT 1""", (c["id"],role)).fetchone()
-            require(not pending,"drive_import_pending",409)
+            roles = ["reference"] if kind == "reel_reference_analysis" else ["footage","voice"]
+            if kind not in {"reel_reference_analysis","reel_transcription"}:
+                roles.append("music")
+            slots = ",".join("?" for _ in roles)
+            params = (c["id"], *roles)
+            pending = db.execute(f"""SELECT 1 FROM assets WHERE card=? AND digest IS NULL
+                    AND json_extract(info,'$.role') IN ({slots}) AND json_extract(info,'$.sourceDriveId') IS NOT NULL
+                    AND COALESCE(json_extract(info,'$.driveStatus'),'queued') IN ('queued','retrying','running') LIMIT 1""", params).fetchone()
+            folder = db.execute(f"""SELECT 1 FROM jobs WHERE card=? AND type='drive_folder_scan'
+                    AND json_extract(payload,'$.context.role') IN ({slots}) AND json_extract(state,'$.folder') IS NULL LIMIT 1""", params).fetchone()
+            require(not (pending or folder),"drive_import_pending",409)
         ctx = {"formatId": c["format"], "title": c["title"], "brief": c["brief"], "links": json.loads(c["links"]),
                "notes": notes, "assets": [{k:v for k,v in a.items() if k != "url"} for a in assets],
                "previousJobIds": [j["id"] for j in all_jobs if j["type"] != "full" and j["status"] == "succeeded"],
@@ -608,13 +614,17 @@ def enqueue_transfer(db, row):
 def import_video(db, card_id, p):
     id = p["requestId"]
     existing = db.execute("SELECT * FROM assets WHERE id=?", (id,)).fetchone()
-    info = {"sourceDriveId":p["sourceDriveId"], "role":p["role"], "comment":p["comment"], "name":p.get("name") or "Видео с Google Диска", "mime":"video/mp4"}
+    info = {"sourceDriveId":p["sourceDriveId"], "role":p["role"], "comment":p["comment"], "sourceRole":p["role"], "name":p.get("name") or "Файл с Google Диска", "mime":"application/octet-stream"}
+    if p["role"] == "music":
+        require(bool(p.get("rights","").strip()), "music_rights_required",422)
+        info["rights"] = info["sourceRights"] = p["rights"].strip()
     if existing:
         old = json.loads(existing["info"])
-        require(existing["card"] == card_id and all(old.get(k) == info[k] for k in ("sourceDriveId","role","comment")), "id_conflict",409)
+        require(existing["card"] == card_id and old.get("sourceRole",old.get("role")) == p["role"]
+                and old.get("sourceRights") == info.get("sourceRights") and all(old.get(k) == info[k] for k in ("sourceDriveId","comment")), "id_conflict",409)
         return id
     match = db.execute("""SELECT id FROM assets WHERE card=? AND json_extract(info,'$.sourceDriveId')=?
-        AND json_extract(info,'$.role')=? AND COALESCE(json_extract(info,'$.driveStatus'),'queued')
+        AND COALESCE(json_extract(info,'$.sourceRole'),json_extract(info,'$.role'))=? AND COALESCE(json_extract(info,'$.driveStatus'),'queued')
         NOT IN ('failed','cancelled','verification_failed') LIMIT 1""",(card_id,p["sourceDriveId"],p["role"])).fetchone()
     if match:
         return match["id"]
@@ -625,9 +635,27 @@ def import_video(db, card_id, p):
     return id
 
 
+def set_audio_role(db, card, p):
+    row = row_by_id(db,"assets",card,p["id"])
+    info = json.loads(row["info"])
+    require(row["digest"] and info["mime"].startswith("audio/") and info["role"] in {"footage","voice","music"}, "invalid_media",422)
+    require(p["role"] in {"music","voice"},"invalid_parameters",422)
+    if info.get("sourceDriveId"):
+        info.setdefault("sourceRole",info["role"])
+    if p["role"] == "music":
+        rights = (p.get("rights") or "").strip()
+        require(0 < len(rights) <= 2000,"music_rights_required",422)
+        info["rights"] = rights
+    info["role"] = p["role"]
+    db.execute("UPDATE assets SET info=? WHERE card=? AND id=?",(encoded(info),card,p["id"]))
+
+
 def import_folder(db, card, p):
     uid = p["requestId"]
     context = {"folderId":p["sourceDriveId"], "role":p["role"], "comment":p["comment"]}
+    if p["role"] == "music":
+        require(bool(p.get("rights","").strip()), "music_rights_required",422)
+        context["rights"] = p["rights"].strip()
     existing = db.execute("SELECT * FROM jobs WHERE id=?", (uid,)).fetchone()
     if existing:
         require(existing["card"] == card and existing["type"] == "drive_folder_scan"
@@ -665,7 +693,7 @@ def sync_drive_folders(db, card):
                     for f in files:
                         request = str(uuid5(NAMESPACE_URL,row["id"] + "/" + f["id"]))
                         imported.add(import_video(db,row["card"],{"requestId":request,"sourceDriveId":f["id"],
-                            "role":context["role"],"comment":context["comment"],"name":f["name"]}))
+                            "role":context["role"],"comment":context["comment"],"rights":context.get("rights"),"name":f["name"]}))
                     summary = {"status":"succeeded","message":"Файлы папки добавлены в очередь импорта.","count":len(imported)}
                 except Problem as exc:
                     db.execute("ROLLBACK TO folder_files")
@@ -683,7 +711,7 @@ def folder_views(db, card):
         summary = json.loads(row["state"] or "{}").get("folder")
         if not summary:
             view = status(row)
-            summary = {"status":view["status"], "message":view.get("message") or "Ищем видео в папке Google Диска…"}
+            summary = {"status":view["status"], "message":view.get("message") or "Ищем исходники в папке Google Диска…"}
         views.append({"id":row["id"], **summary})
     return views
 
@@ -707,11 +735,14 @@ def sync_video_transfers(db, card_id):
             if valid and info.get("sourceDriveId"):
                 asset = data.get("asset") or {}
                 valid = (isinstance(asset,dict) and asset.get("size") == receipt["bytes"] and asset.get("sha256") == receipt["sha256"]
-                         and isinstance(asset.get("mime"),str) and asset["mime"].startswith("video/")
+                         and isinstance(asset.get("mime"),str) and asset["mime"].startswith(("video/","audio/"))
                          and isinstance(asset.get("metadata"),dict) and isinstance(asset.get("name"),str) and bool(asset["name"].strip()))
                 if valid:
                     info.update(name=Path(asset["name"]).name[:200], mime=asset["mime"])
                     metadata = asset["metadata"]
+                    if info["role"] == "footage" and asset["mime"].startswith("audio/"):
+                        info.setdefault("sourceRole","footage")
+                        info["role"] = "voice"
             if valid:
                 info.update(driveVideo=receipt,driveStatus="succeeded")
                 cover = next((x for x in job.get("artifacts",[]) if x["name"] == "cover.jpg" and x.get("url")),None)
@@ -1072,7 +1103,11 @@ def generated_shoot_plan(db, card_id):
                 for i, scene in enumerate(data.get("storyboard",[])[:100]):
                     if not isinstance(scene,dict):
                         continue
-                    text = "\n".join(str(scene[k]) for k in ("action","dialogue") if scene.get(k))
+                    action=str(scene.get("action") or "")
+                    dialogue=str(scene.get("dialogue") or "")
+                    text=action
+                    if dialogue and (not action or (dialogue!="Без реплики" and not all(line in action for line in dialogue.splitlines()))):
+                        text=(action+"\n"+dialogue).strip()
                     shots.append({"id":str(uuid5(NAMESPACE_URL,f"vernatun:{row['id']}:{i}")),
                                  "scene":str(scene.get("shot",""))[:300],"timing":str(scene.get("time",""))[:100],
                                  "text":text[:1000],"done":False})
@@ -1240,13 +1275,13 @@ def edit_chat(db, c, p):
                 ref_id = linked["id"]
             else:
                 latest = db.execute("""SELECT id FROM assets WHERE card=? AND digest IS NOT NULL
-                                    AND json_extract(info,'$.mime') LIKE 'video/%' ORDER BY rowid DESC LIMIT 1""", (c["id"],)).fetchone()
+                                    AND (json_extract(info,'$.mime') LIKE 'video/%' OR json_extract(info,'$.mime') LIKE 'audio/%') ORDER BY rowid DESC LIMIT 1""", (c["id"],)).fetchone()
                 source_id = latest["id"] if latest else None
         if source_id:
             asset = row_by_id(db, "assets", c["id"], source_id)
             require(asset["digest"], "waiting_material", 409)
             source = asset_view(asset)
-            require(source["mime"].startswith("video/"), "invalid_media", 422)
+            require(source["mime"].startswith(("video/","audio/")), "invalid_media", 422)
             assets = [{k:v for k,v in source.items() if k != "url"}]
             source_name = source["name"]
         elif ref_id:
@@ -1544,11 +1579,15 @@ def run(p):
             id = import_folder(db,c["id"],p) if op == "importDriveFolder" else import_video(db,c["id"],p)
             pump(db,c["id"])
             return {"id":id}
+        elif op == "setAudioRole":
+            set_audio_role(db,c["id"],p)
         elif op == "upload":
             result = create_upload(db,c,p)
             db.commit()
             return result
         elif op in {"action","job"}:
+            sync_drive_folders(db,c["id"])
+            sync_video_transfers(db,c["id"])
             result = command(db,c,p)
             db.commit()
             db.execute("BEGIN IMMEDIATE")

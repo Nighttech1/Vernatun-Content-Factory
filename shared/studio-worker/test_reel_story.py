@@ -9,6 +9,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from reel_story import execute_story
+from shooting_takes import declared_duration, render_takes
 from runtime import Failure
 from worker import Queue
 
@@ -17,7 +18,9 @@ spec = importlib.util.spec_from_file_location("story_store_test", REPO/"веб/s
 store = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(store)
 SHEET = {"shootingSheet":"План и контроль дублей","veoPrompt":"Демонстрация, вымышленные персонажи.",
-         "shots":[{"scene":"Разговор","timing":"00:00–00:10","text":"Один дубль."}]}
+         "shots":[{"framing":"Средний план","angle":"На уровне глаз","movement":"Неподвижна на штативе","start":0,"end":10,
+                  "actions":[{"start":0,"end":2,"action":"Герой открывает дверь","dialogue":None},
+                             {"start":2,"end":10,"action":"Ждёт ответа","dialogue":"Уже ухожу!"}]}]}
 
 
 class ReelStoryTests(unittest.TestCase):
@@ -52,6 +55,39 @@ class ReelStoryTests(unittest.TestCase):
         self.assertEqual(model.call_count,1)
         return self.call("readStory")
 
+    def test_actions_and_camera_are_required_through_the_final_second(self):
+        import copy
+        self.assertEqual(declared_duration("**Длительность ролика:** 10 секунд"),10)
+        self.assertIsNone(declared_duration("00:00–00:02 — только хук"))
+        shot=SHEET["shots"][0]
+        rendered=render_takes([shot],duration=10)[0]
+        self.assertEqual(rendered["scene"],"Крупность: Средний план\nРакурс: На уровне глаз\nКамера: Неподвижна на штативе")
+        self.assertEqual(rendered["text"].splitlines()[-1],"00:02–00:10 — Ждёт ответа — Уже ухожу!")
+        for field,value in (("angle",""),("movement",""),("framing",""),("start",1),("end",11)):
+            with self.subTest(field=field),self.assertRaises(Failure):
+                render_takes([{**shot,field:value}])
+        for start,end in ((3,10),(1,10),(2,9),(2,11)):
+            altered=copy.deepcopy(shot)
+            altered["actions"][1].update(start=start,end=end)
+            with self.subTest(start=start,end=end),self.assertRaises(Failure): render_takes([altered])
+        with self.assertRaises(Failure): render_takes([shot],duration=12)
+        legacy={"id":"old","scene":"За столом","timing":"в конце","text":"Пауза"}
+        self.assertEqual(render_takes([{"keepId":"old"}],existing={"old":legacy}),[legacy])
+
+    def test_storyboard_pipeline_preserves_timed_actions_in_legacy_storage_shape(self):
+        import production
+        take=SHEET["shots"][0]
+        job={"type":"reel_storyboard","assetIds":[],"context":{"title":"Встреча в клубе"}}
+        with (patch("production.stage_assets",return_value=[]),patch("production.previous_jobs",return_value=[]),
+              patch("production.bridge",side_effect=[{"instructions":"Напиши раскадровку"},{"ok":True}]),
+              patch("production.model_json",return_value={"shots":[take],"geminiPrompt":"Свет из окна"})):
+            board=production.execute(self.root,job,self.root,lambda:None,lambda *args:None)
+        row=board["data"]["storyboard"][0]
+        self.assertEqual(row["time"],"00:00–00:10")
+        self.assertEqual(row["dialogue"],"Уже ухожу!")
+        self.assertIn("00:02–00:10 — Ждёт ответа",row["action"])
+        self.assertIn("Ракурс: На уровне глаз",row["shot"])
+
     def test_legacy_draft_unchanged(self):
         self.assertEqual(self.call("readStory"),{"managed":False})
         self.call("saveShootPlan",script="Сохранённый сценарий",shots=[],revision=0)
@@ -81,6 +117,7 @@ class ReelStoryTests(unittest.TestCase):
         ready = self.finish(job,SHEET)
         self.assertEqual(ready["stage"],"Готов к съёмке")
         self.assertEqual(ready["director"]["veoPrompt"],SHEET["veoPrompt"])
+        self.assertIn("| 00:02–00:10 | Средний план | На уровне глаз | Неподвижна на штативе | Ждёт ответа — Уже ухожу! |",ready["director"]["shootingSheet"])
         self.assertEqual(self.action("approve",version=2)["job"]["id"],job["id"])
         shot, = self.call("readShootPlan")["shots"]
         self.call("checkShot",shotId=shot["id"],done=True)
@@ -108,6 +145,9 @@ class ReelStoryTests(unittest.TestCase):
         self.assertEqual(story["version"],1)
         self.assertIsNone(story["director"])
         self.assertFalse(story["approvedAt"])
+        director=self.action("approve",version=story["version"])["job"]["id"]
+        packet=json.loads((self.root/"queue"/(director+".json")).read_text())
+        self.assertEqual(packet["context"]["approvedDurationSeconds"],10)
 
     def test_worker_requires_signed_revision_and_short_script(self):
         with self.assertRaises(Failure):
