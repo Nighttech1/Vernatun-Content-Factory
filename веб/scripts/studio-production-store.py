@@ -748,7 +748,40 @@ def folder_views(db, card):
     return views
 
 
+def archive_delivered_audio(db, card_id):
+    where, params = (" AND a.card=?", (card_id,)) if card_id else ("", ())
+    candidates = {}
+    for asset in db.execute("""SELECT a.* FROM assets a LEFT JOIN drive_transfers t ON t.asset=a.id
+        WHERE t.asset IS NULL AND a.digest IS NOT NULL AND json_extract(a.info,'$.mime') LIKE 'audio/%'
+        AND json_extract(a.info,'$.role') IN ('footage','reference','voice','music')""" + where, params):
+        candidates.setdefault(asset["card"], {})[asset["id"]] = asset
+    for card, assets in candidates.items():
+        jobs = db.execute("SELECT * FROM jobs WHERE card=? AND type='reel_delivery' ORDER BY rowid DESC", (card,))
+        for job in jobs:
+            view = status(job)
+            if view["status"] != "succeeded":
+                continue
+            context = json.loads(job["payload"])["context"]
+            result = review_data(view)
+            delivery = result.get("delivery") or {}
+            digest = context.get("approvedMasterSha256")
+            if (not digest or result.get("masterSha256") != digest
+                    or delivery.get("cardId") != card or delivery.get("versionId") != context.get("approvedRenderJobId")
+                    or not valid_drive(view.get("driveVideo"), digest)
+                    or view["driveVideo"]["driveId"] != delivery.get("driveId")):
+                continue
+            # Preserve newer uploads on the same card for its next cut.
+            for source in context.get("assets", []):
+                asset = assets.get(source["id"])
+                if asset is not None and asset["digest"] == source.get("sha256"):
+                    enqueue_transfer(db, asset)
+                    assets.pop(source["id"])
+            if not assets:
+                break
+
+
 def sync_video_transfers(db, card_id):
+    archive_delivered_audio(db, card_id)
     where, params = (" AND a.card=?", (card_id,)) if card_id else ("", ())
     for row in db.execute("""SELECT a.* FROM assets a LEFT JOIN drive_transfers t ON t.asset=a.id
             WHERE t.asset IS NULL AND a.digest IS NOT NULL AND (json_extract(a.info,'$.mime') LIKE 'video/%' OR (json_extract(a.info,'$.role') IN ('footage','reference') AND json_extract(a.info,'$.mime') IN ('image/jpeg','image/png','image/webp')))""" + where, params).fetchall():

@@ -33,7 +33,7 @@ async function test() {
   const base = "cards/test-reel";
   async function detail(): Promise<ProductionCard> { return ok("GET", base); }
   const mutate = (job: ProductionJob, action: string, extra: object = {}) => ok("POST",base + "/jobs/" + job.id, { action, requestId:randomUUID(),...extra });
-  async function terminal(j: ProductionJob, result: Record<string, unknown> = {}, artifacts: {name:string;mimeType:string}[] = []) {
+  async function terminal(j: ProductionJob, result: Record<string, unknown> = {}, artifacts: {name:string;mimeType:string;driveVideo?:object}[] = []) {
     await mkdir(path.join(root,"results"),{recursive:true});
     await writeFile(path.join(root,"results",j.id + ".json"), JSON.stringify({jobId:j.id,cardId:"test-reel",type:j.type,status:"succeeded",result:{data:result},artifacts}));
   }
@@ -297,8 +297,30 @@ async function test() {
     const snapshot=JSON.parse(await readFile(path.join(root,"queue",delivery.id+".json"),"utf8"));
     assert.equal(snapshot.context.playbackApproval.masterSha256,sha);
     assert.equal(snapshot.context.approvedRenderJobId,render!.id);
-    await terminal(delivery);
+    const audioArchive = path.join(root,"queue",upload.id+".json");
+    const audioOriginal = path.join(root,"cards","test-reel","assets",upload.id,"original");
+    await assert.rejects(readFile(audioArchive), {code:"ENOENT"});
+    const deliveryReceipt = {storage:"google-drive", driveId:"approved-master", driveUrl:"https://drive.google.com/file/d/approved-master/view",
+      sha256:sha, bytes:7, downloadVerified:true};
+    const sentMaster = {name:"master.mp4",mimeType:"video/mp4",driveVideo:deliveryReceipt};
+    const delivered = {...deliveryReceipt,cardId:"test-reel",versionId:render!.id};
+    await terminal(delivery,{masterSha256:sha,delivery:{...delivered,versionId:randomUUID()}},[sentMaster]);
+    await detail();
+    await assert.rejects(readFile(audioArchive), {code:"ENOENT"});
+    await terminal(delivery,{masterSha256:sha,delivery:delivered},[sentMaster]);
     assert.equal((await detail()).jobs.find(j=>j.type==="full")!.status,"succeeded");
+    const sourceTransfer = JSON.parse(await readFile(audioArchive,"utf8"));
+    assert.equal(sourceTransfer.type,"drive_asset_archive");
+    assert.deepEqual(await readFile(audioOriginal),wav);
+    const voiceReceipt = {...deliveryReceipt,driveId:"approved-voice",driveUrl:"https://drive.google.com/file/d/approved-voice/view",
+      sha256:uploaded.asset.sha256,bytes:wav.length};
+    const voiceTransfer = {id:upload.id,type:"drive_asset_archive"} as ProductionJob;
+    await terminal(voiceTransfer,{driveVideo:{...voiceReceipt,downloadVerified:false}});
+    await detail();
+    assert.deepEqual(await readFile(audioOriginal),wav);
+    await terminal(voiceTransfer,{driveVideo:voiceReceipt});
+    assert.equal((await detail()).assets.find(asset=>asset.id===upload.id)?.driveVideo?.driveId,"approved-voice");
+    await assert.rejects(readFile(audioOriginal),{code:"ENOENT"});
     assert.equal((await req("POST",base+"/jobs",{type:"reel_revision",baseJobId:randomUUID(),requestId:randomUUID()})).status,409);
     const revision = await ok("POST",base+"/jobs",{type:"reel_revision",baseJobId:render!.id,notes:"Сократи паузу",requestId:randomUUID()});
     const revisionInput = JSON.parse(await readFile(path.join(root,"queue",revision.id+".json"),"utf8"));
