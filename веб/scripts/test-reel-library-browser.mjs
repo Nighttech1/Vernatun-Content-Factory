@@ -159,10 +159,17 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await dialog.getByRole("button",{name:"Показать плеер Instagram"}).click();
     assert.equal(await dialog.locator("iframe").getAttribute("src"),"https://www.instagram.com/reel/VernatunTest1/embed/");
     await dialog.getByRole("link",{name:"Открыть в Instagram"}).waitFor();
-    await dialog.getByRole("button",{name:"Разобрать в чате"}).click();
     const desk = page.getByTestId("reel-edit-desk");
     const chat = desk.getByRole("region",{name:"Монтажный чат"});
-    await chat.waitFor();
+    // Opening a saved reference stays functional even if the page router is offline.
+    const editorFlight = url => url.pathname === "/studio/custom-reels" && url.searchParams.get("edit")?.startsWith("prototype-");
+    await page.route(editorFlight, route => route.abort("connectionfailed"));
+    try {
+      const saved = page.waitForResponse(r => r.request().method() === "POST" && /\/prototypes\/[^/]+\/draft$/.test(r.url()));
+      await dialog.getByRole("button",{name:"Разобрать в чате"}).click();
+      assert((await saved).ok());
+      await chat.waitFor();
+    } finally { await page.unroute(editorFlight); }
     const editing = new URL(page.url());
     assert.match(editing.searchParams.get("edit") || "",/^prototype-/);
     assert.equal(editing.searchParams.get("monitor"),"source");
