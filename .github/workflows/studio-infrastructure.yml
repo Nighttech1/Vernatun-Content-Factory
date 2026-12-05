@@ -51,8 +51,8 @@ jobs:
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
           fi
           op="$(jq -r .operation .github/ops/studio-infrastructure.json)"
-          if [[ "$op" = verify-publisher-transport ]]; then
-            ssh "${ssh_args[@]}" "$host" 'systemd-run --quiet --wait --pipe --collect --property=User=vernatun-worker --property=Group=vernatun-studio --property=NoNewPrivileges=true --property=PrivateTmp=true --property=RuntimeMaxSec=100 --property=EnvironmentFile=/etc/vernatun-content-worker.env /usr/bin/python3 -I -B -' < scripts/studio/verify-publisher-transport.py
+          if [[ "$op" = verify-publisher-transport || "$op" = verify-instagram-transport ]]; then
+            ssh "${ssh_args[@]}" "$host" 'systemd-run --quiet --wait --pipe --collect --property=User=vernatun-worker --property=Group=vernatun-studio --property=NoNewPrivileges=true --property=PrivateTmp=true --property=RuntimeMaxSec=100 --property=EnvironmentFile=/etc/vernatun-content-worker.env /usr/bin/python3 -I -B -' < "scripts/studio/$op.py"
             ssh "${ssh_args[@]}" "$host" 'df -PB1 /opt/vernatun-media/worker'
             exit 0
           fi
