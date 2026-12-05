@@ -4,13 +4,11 @@ set -euo pipefail
 umask 077
 test "$(id -u)" = 0
 mode=${1:-live}
-[[ "$mode" = offline || "$mode" = live ]]
+[[ "$mode" = offline || "$mode" = live || "$mode" = vision ]]
 systemctl is-active --quiet vernatun-content-worker.service
 worker=$(readlink -e /opt/vernatun-media/worker/current)
 web=$(readlink -e /opt/content-factory/current)
 [[ "$worker" = /opt/vernatun-media/worker/releases/* && "$web" = /opt/content-factory/releases/* ]]
-test -r "$worker/shared/studio-worker/test_drive_files.py"
-test -r /opt/vernatun-media/asr/SMOKE-RU.ogg
 stage=$(mktemp -d /run/vernatun-mixed-check.XXXXXXXX)
 attempt=''
 cleanup() {
@@ -22,12 +20,19 @@ attempt=$(mktemp -d /var/lib/vernatun-worker-private/attempts/mixed-check.XXXXXX
 chown vernatun-worker:vernatun-studio "$attempt"
 chgrp vernatun-studio "$stage"
 chmod 0750 "$stage"
-install -m 0444 "$web/scripts/studio-production-store.py" "$web/scripts/studio_reel_story.py" "$stage/"
+if [[ "$mode" != vision ]]; then
+  test -r "$worker/shared/studio-worker/test_drive_files.py"
+  test -r /opt/vernatun-media/asr/SMOKE-RU.ogg
+  install -m 0444 "$web/scripts/studio-production-store.py" "$web/scripts/studio_reel_story.py" "$stage/"
+fi
 isolation=(--property="ReadWritePaths=$attempt /var/lib/vernatun-worker-private/codex")
+limit=600
 if [[ "$mode" = offline ]]; then
   isolation=(--property="ReadWritePaths=$attempt" --property=PrivateNetwork=true
              --property="InaccessiblePaths=/var/lib/vernatun-worker-private/codex -/var/lib/vernatun-worker-private/drive"
              --setenv=STUDIO_CODEX_BIN=/bin/false)
+elif [[ "$mode" = vision ]]; then
+  limit=165
 fi
 echo "STUDIO_MIXED_STAGE service_start mode=$mode"
 
@@ -43,7 +48,7 @@ systemd-run --quiet --wait --pipe --collect \
   "${isolation[@]}" \
   --property=CPUQuota=125% --property=MemoryHigh=700M --property=MemoryMax=950M \
   --property=TasksMax=96 --property=LimitNOFILE=2048 --property=LimitCORE=0 \
-  --property=Nice=10 --property=RuntimeMaxSec=600 \
+  --property=Nice=10 --property="RuntimeMaxSec=$limit" \
   --property=EnvironmentFile=/etc/vernatun-content-worker.env \
   --working-directory="$worker/shared/studio-worker" \
   --setenv=CODEX_HOME=/var/lib/vernatun-worker-private/codex --setenv=STUDIO_MODEL_TIMEOUT=360 \
@@ -61,6 +66,7 @@ import time
 import traceback
 import unittest
 import production
+import runtime
 from runtime import Failure, MESSAGES
 import test_drive_files
 
@@ -68,6 +74,58 @@ mode = sys.argv[1]
 start = time.monotonic()
 def mark(event):
     print('STUDIO_MIXED_STAGE', event, f't={int(time.monotonic()-start)}', flush=True)
+
+if mode == 'vision':
+    import random
+    import struct
+    import tempfile
+    from uuid import uuid4
+    import zlib
+    # Generate anonymous image inputs with independent random IDs and shuffle attachment order.
+    colors = [(255,0,0), (0,0,255), (0,255,0)]
+    random.SystemRandom().shuffle(colors)
+    def chunk(kind, data):
+        return struct.pack('>I',len(data)) + kind + data + struct.pack('>I',zlib.crc32(kind+data))
+    saved_run = runtime.run
+    def observed_run(args, *a, **kw):
+        stage = {"login":"subscription_login", "sandbox":"subscription_sandbox", "exec":"subscription_request"}.get(args[1])
+        if stage:
+            mark(stage+'_begin')
+        result = saved_run(args,*a,**kw)
+        if stage:
+            mark(stage+('_ok' if result[0]==0 else '_failed'))
+        return result
+    runtime.run = observed_run
+    os.environ['STUDIO_MODEL_TIMEOUT'] = '90'
+    try:
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            work = Path(directory)
+            (work/'inputs').mkdir()
+            (work/'output').mkdir()
+            ids, photos = [], []
+            for color in colors:
+                uid = str(uuid4())
+                ids.append(uid)
+                source = work/'inputs'/uid
+                scan = (b'\0'+bytes(color)*64)*64
+                source.write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR',struct.pack('>IIBBBBB',64,64,8,2,0,0,0))
+                                   + chunk(b'IDAT',zlib.compress(scan)) + chunk(b'IEND',b''))
+                dest = work/'output'/('still-'+uid+'.jpg')
+                production.video_cover(work, source, dest, lambda:None, still=True)
+                photos.append(dest)
+            mark('synthetic_thumbnails_ready')
+            schema = {'type':'object','properties':{'assetId':{'type':'string','enum':ids}},
+                      'required':['assetId'],'additionalProperties':False}
+            response = runtime.model_json(work, 'Return the ID of the solid BLUE photograph. '
+                'The attached photos correspond in order to this list of IDs. '+json.dumps(ids), lambda:None,
+                images=photos, schema=schema, reasoning='low')
+            if response.get('assetId') != ids[colors.index((0,0,255))]:
+                raise Failure('invalid_result')
+            print('STUDIO_MIXED_VISION_OK', 'submitted=3 selected=blue id_verified=true', flush=True)
+    except Failure as exc:
+        print('STUDIO_MIXED_VISION_FAILED', exc.code if exc.code in MESSAGES else 'runtime_error', flush=True)
+        raise SystemExit(1)
+    raise SystemExit(0)
 
 def trace_method(module, name, label):
     original = getattr(module, name)
