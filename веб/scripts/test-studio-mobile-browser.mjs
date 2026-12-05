@@ -559,6 +559,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     });
     await mic.tap();
     await chat.getByRole("button",{name:"Остановить диктовку"}).waitFor();
+    await page.waitForFunction(() => typeof window.studioSpeechTest?.onresult === "function");
     for (const [phrase, final] of [["ещё",false],["ещё чуть",false],["ещё чуть выше",true]]) {
       await page.evaluate(([text, isFinal]) => window.studioSpeechTest.onresult({results:[Object.assign([{transcript:text}],{isFinal})]}), [phrase, final]);
       assert.equal(await composer.inputValue(), spoken + " пожалуйста " + phrase);
