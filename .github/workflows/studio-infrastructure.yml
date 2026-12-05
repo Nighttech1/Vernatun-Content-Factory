@@ -111,6 +111,12 @@ jobs:
             ssh "${ssh_args[@]}" "$host" "nice -n 10 ionice -c 3 bash '$stage/compact.sh'"
             exit 0
           fi
+          if [[ "$op" = resume-existing-folder-scan ]]; then
+            current=$(jq -er .source .github/ops/studio-release.json)
+            [[ "$current" =~ ^[a-f0-9]{40}$ ]]
+            ssh "${ssh_args[@]}" "$host" "test \"\$(readlink -e /opt/content-factory/current)\" = /opt/content-factory/releases/$current && test \"\$(readlink -e /opt/vernatun-media/worker/current)\" = /opt/vernatun-media/worker/releases/$current && cd / && flock -n /run/lock/vernatun-studio-install.lock /usr/bin/python3 -I -B -" < scripts/studio/resume-existing-folder-scan.py
+            exit 0
+          fi
           if [[ "$op" = verify-growth-candidate ]]; then
             candidate="$(jq -er .source .github/ops/studio-release.json)"
             [[ "$candidate" =~ ^[a-f0-9]{40}$ ]]
