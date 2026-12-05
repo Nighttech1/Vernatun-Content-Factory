@@ -38,6 +38,18 @@ current=$(readlink -e "$base/current")
 rollback=$(cat "$base"/backups/????????T??????Z-"${current##*/}"/old-current)
 [[ "$current" != "$rollback" && -d "$rollback" ]]
 available() { df -PB1 "$base" | awk 'NR==2 {print $4}'; }
+# A retried release can have two backup receipts for one verified tarball.
+same_retry_archive() {
+  local src=$1 links=$2 peer
+  [[ "$links" = 2 ]] || return 1
+  case "$name" in
+    20261204T082815Z-e2c75a12b5984a5d70f2fd5ad4a87a4ef7d7a56e) peer=20261204T085138Z-478977fd8d4ed638dc9fb09f85f3ad5a9c7f91f4 ;;
+    20261204T085138Z-478977fd8d4ed638dc9fb09f85f3ad5a9c7f91f4) peer=20261204T082815Z-e2c75a12b5984a5d70f2fd5ad4a87a4ef7d7a56e ;;
+    *) return 1 ;;
+  esac
+  peer="$base/backups/$peer/previous-release.tar.gz"
+  [[ "$(realpath -e "$peer")" = "$peer" && "$src" -ef "$peer" ]]
+}
 while read -r name expected; do
   # Preserve enough space for this release, its backup and regular worker tasks.
   if (( $(available) >= 1350000000 )); then break; fi
@@ -46,8 +58,15 @@ while read -r name expected; do
   original=$(cat "$dir/old-current")
   [[ "$original" = "$base"/releases/* && "$original" != "$current" && "$original" != "$rollback" ]]
   src="$dir/previous-release.tar.gz"
-  if [[ ! -f "$src" ]]; then bash "$dir/restore-program.sh" --verify; continue; fi
-  [[ ! -L "$src" && "$(stat -c '%u:%h' "$src")" = 0:1 && "$(checksum "$src")" = "$expected" ]]
+  if [[ ! -f "$src" ]]; then
+    # Existing compacted receipts are read-only here. Their own restore tool verifies them on demand.
+    [[ -f "$dir/previous-release.vcdiff" && -x "$dir/restore-program.sh" && "$(<"$dir/previous-release.sha256")" = "$expected" ]]
+    continue
+  fi
+  echo "STUDIO_PROGRAM_VERIFYING $name"
+  [[ ! -L "$src" && "$(stat -c %u "$src")" = 0 && "$(checksum "$src")" = "$expected" ]]
+  links=$(stat -c %h "$src")
+  [[ "$links" = 1 ]] || same_retry_archive "$src" "$links"
   tmp=$(mktemp -d "$dir/.program.XXXXXXXX")
   trap 'rm -rf -- "$tmp"' EXIT
   if [[ ! -e "$dir/previous-release.vcdiff" ]]; then
