@@ -87,6 +87,8 @@ class Drive:
                 raise ValueError()
             result._check_private(folder)
             return result
+        except FileNotFoundError:
+            raise Failure("drive_not_connected") from None
         except Failure as exc:
             if exc.code in {"disk_space", "cancelled", "timeout"}:
                 raise

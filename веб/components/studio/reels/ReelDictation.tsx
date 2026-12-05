@@ -309,11 +309,12 @@ export function ReelDictation({cardId, csrf, onTranscript, onPartial, disabled, 
     {notice && <small role="status">{notice}</small>}
     {playback && <audio controls preload="metadata" src={playback} aria-label="Прослушать свою запись"/>}
     {state === "idle" && retryable && <button type="button" disabled={disabled} onClick={() => void start(true)}>Повторить распознавание</button>}
-    {state === "idle" && <details><summary>{browserService ? "Речь может обрабатываться сервисом браузера" : "Распознавание в Студии"}</summary><label>
-      <input type="checkbox" checked={browserService} onChange={e => {
-        setBrowserService(e.target.checked);
-        try { localStorage.setItem("studio.reel.browserSpeech",e.target.checked ? "1" : "0"); } catch {}
-      }}/> Использовать сервис браузера для живого текста. Браузер может передавать ему запись.
-    </label></details>}
+    {state === "idle" && <details><summary>{browserService ? "Речь может обрабатываться сервисом браузера" : "Распознавание в Студии"}</summary>
+      <button type="button" onClick={() => {
+        const enabled = !browserService;
+        setBrowserService(enabled);
+        try { localStorage.setItem("studio.reel.browserSpeech",enabled ? "1" : "0"); } catch {}
+      }}>{browserService ? "Использовать только Студию" : "Разрешить сервис браузера"}</button>
+    </details>}
   </>;
 }

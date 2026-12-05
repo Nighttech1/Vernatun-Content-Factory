@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Film, Paperclip } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { AssetUpload } from "../production/AssetUpload";
+import { AssetUpload, DriveImports } from "../production/AssetUpload";
 import { driveUrl, privateMediaUrl, type Card, type Job } from "../production/client";
 import { ShootPlanEditor } from "./ShootPlanEditor";
 import { ReferenceChat } from "./ReferenceChat";
@@ -147,9 +147,7 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
       {(["footage", "reference", "voice", "music"] as const).map(role => <div key={role} hidden={uploadRole !== role}>
         <AssetUpload role={role} cardId={card.id} csrf={csrf} assets={card.assets} onComplete={refresh} onExpired={onExpired} onSelectFile={preview}
           onUploaded={(file,id) => setLocal(current => current?.file === file ? {...current, assetId:id} : current)}/>
-        {card.uploads.filter(item => item.sourceDriveId && item.role === role).map(item =>
-          <small role="status" key={item.id}>{item.name} · {["failed","verification_failed","cancelled"].includes(item.driveStatus || "")
-            ? "Не удалось импортировать. Проверьте подключение Google Диска и доступ к файлу." : "Ожидает проверки на Google Диске"}</small>)}
+
       </div>)}
     </div>
   </details>;
@@ -170,7 +168,7 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
           onReplyReady={onReplyReady}/>
       </div>
       <div className={styles.right}>
-        <div hidden={Boolean(documentTab) || mode !== "source"}>{attachments}</div>
+        <div hidden={Boolean(documentTab) || mode !== "source"}>{attachments}<DriveImports card={card}/></div>
         <div hidden={!scriptOpen}><ShootPlanEditor cardId={card.id} csrf={csrf} visible={scriptOpen && !showChatOnly} revisionKey={latestReply + (scriptStage?.id || "")}/>{scriptOpen && scriptApprovals}</div>
         {designOpen && designPanel}
         <div className={styles.mediaPane} hidden={Boolean(documentTab)}>
@@ -200,7 +198,7 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
           <button type="submit" disabled={building}>{building ? "Задание в работе" : hasMaster ? (buildNotes.trim() ? "Пересобрать по замечаниям" : "Пересобрать с текущим дизайном") : "Собрать рилс"}</button>
         </form>}
         </div>
-        {!documentTab && mode === "source" && card.driveFolders?.map(folder => <small key={folder.id} role="status">{folder.message || ("Импорт папки · " + folder.status)}{typeof folder.count === "number" && (" · Файлов: " + folder.count)}</small>)}
+
       </div>
     </div>
   </section>;

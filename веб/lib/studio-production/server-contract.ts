@@ -10,11 +10,11 @@ export type DriveVideo = {
 export type ProductionAsset = {
   insertMaterial?: {provider: "Wikimedia Commons" | "Студия"; sourceUrl?: string; license: string};
   id: string; name: string; size: number; mime: string; role: ProductionRole; comment: string;
-  rights?: string; sha256: string; metadata: ProductionMetadata; url?: string; driveVideo?: DriveVideo; coverUrl?: string; driveStatus?: string;
+  rights?: string; sha256: string; metadata: ProductionMetadata; url?: string; driveVideo?: DriveVideo; coverUrl?: string; driveStatus?: string; driveMessage?: string; driveRetryAfter?: number;
 };
 export type ProductionUpload = {
   id: string; name: string; size: number; mime: string; role: ProductionRole; comment: string;
-  sourceDriveId?: string; driveStatus?: string; offset: number; chunkSize: number; complete: boolean; asset?: ProductionAsset;
+  sourceDriveId?: string; driveStatus?: string; driveMessage?: string; driveRetryAfter?: number; offset: number; chunkSize: number; complete: boolean; asset?: ProductionAsset;
 };
 export type ProductionJob = {
   id: string; type: string; status: string; notes: string; createdAt: string;
@@ -24,7 +24,7 @@ export type ProductionJob = {
 };
 export type ProductionCard = {
   design?: CardDesign;
-  driveFolders?: {id: string; status: string; message?: string; count?: number}[];
+  driveFolders?: {id: string; role?: ProductionRole; status: string; message?: string; count?: number; ready?: number; retryAfter?: number}[];
   tags?: string[];
   prototype?: {id: string; title: string; url: string} | null;
   id: string; format: string; title: string; brief: string; links: ProductionLink[];

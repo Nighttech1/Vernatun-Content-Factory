@@ -59,6 +59,22 @@ class WorkerTest(unittest.TestCase):
         self.q.serve(once=True)
         self.assertEqual(self.status("results")["status"], "succeeded")
 
+    def test_dictation_keeps_its_floor_on_both_volumes_and_media_reserve(self):
+        original = shutil.disk_usage(self.root)
+        with patch.object(production,"RESERVE",768*1024**2), patch("shutil.disk_usage") as disk:
+            space = original._replace(free=716*1024**2)
+            disk.return_value = space
+            with self.assertRaises(Failure) as media:
+                production.disk_check(self.root)
+            self.assertEqual(media.exception.code,"disk_space")
+            production.disk_check(self.scratch,production.DICTATION_WORK_BYTES,dictation=True)
+            disk.side_effect = lambda path: space._replace(free=(140 if path == self.scratch else 716)*1024**2)
+            self.job["type"]="reel_dictation"
+            atomic_json(self.request,self.job)
+            self.q.serve(once=True)
+            self.assertEqual(self.status("failed")["error"]["code"],"dictation_space")
+            self.assertEqual(self.count,0)
+
     def test_single_worker(self):
         with self.q.lock() as first:
             self.assertTrue(first)

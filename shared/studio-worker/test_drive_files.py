@@ -62,6 +62,14 @@ class MemoryDrive(Drive):
         return io.BytesIO(self.content[path[1:]])
 
 
+class ConnectionTest(unittest.TestCase):
+    def test_missing_config_is_reported_separately_from_a_provider_failure(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,{"STUDIO_DRIVE_CONFIG":str(Path(folder)/"missing.json")}):
+            with self.assertRaises(Failure) as failure:
+                Drive.from_config(lambda:None)
+        self.assertEqual(failure.exception.code,"drive_not_connected")
+
+
 class CustodyTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -143,12 +151,25 @@ class CustodyTest(unittest.TestCase):
             db.execute("BEGIN IMMEDIATE")
             for _ in range(2):
                 self.assertEqual(store.import_folder(db, self.card, fields), fields["requestId"])
+            self.assertEqual(store.import_folder(db,self.card,{**fields,"requestId":str(uuid4())}),fields["requestId"])
             store.pump(db, self.card)
+            if not attempt:
+                clock = self.queue.clock
+                for error in ("disk_space", "drive_not_connected", "drive_not_connected", "drive_not_connected"):
+                    with patch("drive_files.Drive.from_config",side_effect=Failure(error)):
+                        self.queue.serve(once=True)
+                    view = store.folder_views(db,self.card)[0]
+                    self.assertEqual(view["status"],"retrying")
+                    self.assertIn("Google Диск" if error=="drive_not_connected" else "места",view["message"])
+                    when = view["retryAfter"] + 1
+                    self.queue.clock = lambda: when
             self.queue.serve(once=True)
+            if not attempt:
+                self.queue.clock = clock
             db.execute("BEGIN IMMEDIATE")
             store.pump(db, self.card)
             view = store.folder_views(db, self.card)[0]
-            self.assertEqual((view["status"], view["count"]), ("succeeded", 2))
+            self.assertEqual((view["status"], view["count"],view["ready"]), ("succeeded" if attempt else "importing", 2,2 if attempt else 0))
             for _ in range(2):
                 self.queue.serve(once=True)
             db.execute("BEGIN IMMEDIATE")
@@ -156,6 +177,7 @@ class CustodyTest(unittest.TestCase):
             rows = db.execute("SELECT info FROM assets WHERE card=?", (self.card,)).fetchall()
             self.assertEqual(len(rows), 2)
             self.assertTrue(all(json.loads(row["info"])["driveVideo"]["downloadVerified"] for row in rows))
+            self.assertEqual(store.folder_views(db,self.card)[0]["ready"],2)
         self.assertEqual(len(store.jobs_for(db, self.card)), 0)
 
     def test_mixed_folder_with_optional_photos_and_individual_audio_rehydrate_and_mix(self):

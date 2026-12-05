@@ -21,11 +21,15 @@ UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,150}")
 CUTS = {"reel_rough_cut", "reel_motion", "reel_render", "reel_revision"}
 RESERVE = int(os.environ.get("STUDIO_RESERVE_MIB", "768")) * 1024**2
+DICTATION_DISK_FLOOR = 128 * 1024**2
+# At most 3 MiB of encoded audio and several mono 16 kHz, 16-bit WAVs of at most 121 seconds.
+DICTATION_WORK_BYTES = 20 * 1024**2
 
 
-def disk_check(path, additional=0):
-    if shutil.disk_usage(path).free < RESERVE + additional:
-        raise Failure("disk_space")
+def disk_check(path, additional=0, *, dictation=False):
+    floor = DICTATION_DISK_FLOOR if dictation else RESERVE
+    if shutil.disk_usage(path).free < floor + additional:
+        raise Failure("dictation_space" if dictation else "disk_space")
 
 
 def copy_verified(src, dest, expected, guard):

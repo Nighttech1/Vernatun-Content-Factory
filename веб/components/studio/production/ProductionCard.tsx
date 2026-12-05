@@ -5,7 +5,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { Pencil } from "lucide-react";
 import { usesReelEditor } from "../modules";
 import { ReelEditDesk } from "../reels/ReelEditDesk";
-import { AssetUpload } from "./AssetUpload";
+import { AssetUpload, DriveImports } from "./AssetUpload";
 import { DriveVideoCover } from "./DriveVideoCover";
 import { CardDesignPanel, preloadDesignSamples } from "./CardDesignPanel";
 import { CardBrief } from "./CardBrief";
@@ -140,10 +140,8 @@ export function ProductionCard({id, initialCard, format, csrf, onExpired}: Props
   const isGraphics = format.acceptsBackground === true;
   const isArticle = format.id === "site-articles" || format.id === "tg-articles";
   const versionJobs = jobs.filter(job => job.status === "succeeded" && (driveUrl(job.driveVideo?.driveUrl) || privateMediaUrl(job.playbackUrl)) && (job.type === "reel_render" || job.type === "reel_revision"));
-  const imports = card.uploads.filter(u => u.sourceDriveId);
   const partialUploads = card.uploads.filter(u => !u.complete && !u.sourceDriveId);
-  const showImports = (role: Role) => imports.filter(item => item.role === role).map(item => <p role="status" key={item.id}>{item.driveStatus === "verification_failed" || item.driveStatus === "failed"
-        ? "Не удалось получить файл с Google Диска. Проверьте ссылку и доступ к файлу." : "Проверяем файл с Google Диска…"} · {item.sourceDriveId}</p>);
+  const showImports = (role: Role) => <DriveImports card={card} role={role}/>;
   const anyActive = jobs.some(job => job.type !== "full" && activeJob(job));
   const currentFull = jobs.find(job => job.type === "full" && (activeJob(job) || job.status === "waiting_approval"));
   const hasFull = !!currentFull;

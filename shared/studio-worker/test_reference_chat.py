@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -200,9 +201,42 @@ class ReferenceChatTests(unittest.TestCase):
                 decode(name,body,8000)
             self.assertEqual(raised.exception.code,code)
 
+    def test_dictation_admission_and_legacy_outbox_with_low_space(self):
+        card, rid = "dictation-space", str(uuid4())
+        audio = b"bounded voice payload"
+        data = base64.b64encode(audio).decode()
+        digest = hashlib.sha256(audio).hexdigest()
+        req = {"op":"sendDictation","cardId":card,"id":rid,"mime":"audio/webm","bytes":data}
+        with store.db_open() as db:
+            db.execute("INSERT INTO cards VALUES(?,?,?,?,?)",(card,"custom-reels","Монтаж","","[]"))
+        space = shutil.disk_usage(self.root)._replace(free=128*1024**2)
+        with patch("shutil.disk_usage",return_value=space):
+            with self.assertRaises(store.Problem) as failure:
+                store.run(req)
+            self.assertEqual((failure.exception.code,failure.exception.status),("dictation_space",507))
+        self.assertFalse((self.root/"queue"/(rid+".json")).exists())
+        # An outbox written before this release can still be published after a restart.
+        intent = {"jobId":rid,"cardId":card,"type":"reel_dictation","assetIds":[],
+                  "context":{"audio":data,"sha256":digest,"mime":"audio/webm"}}
+        with store.db_open() as db:
+            db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,?,?,?)",
+                       (rid,card,"reel_dictation","",store.stamp(),json.dumps(intent)))
+        with patch("shutil.disk_usage",return_value=space):
+            self.assertEqual(store.run(req)["id"],rid)
+            self.assertEqual(store.run(req)["id"],rid)
+            with self.assertRaises(store.Problem) as conflict:
+                store.run({**req,"bytes":base64.b64encode(b"different recording").decode()})
+            self.assertEqual(conflict.exception.code,"id_conflict")
+        self.assertEqual(read_json(self.root/"queue"/(rid+".json")),intent)
+        with store.db_open() as db:
+            row = db.execute("SELECT payload FROM jobs WHERE id=?",(rid,)).fetchone()
+            self.assertNotIn("audio",json.loads(row["payload"])["context"])
+
     @patch("production.sandbox",return_value=[])
     def test_dictation_decodes_webm_and_clears_outbox_audio(self, _sandbox):
         card, uid = "dictation-test", str(uuid4())
+        # Reproduce the incident: the mounted volume has only 716 MiB left, below both video reserves.
+        self.enterContext(patch("shutil.disk_usage",return_value=shutil.disk_usage(self.root)._replace(free=716*1024**2)))
         with store.db_open() as db:
             db.execute("INSERT INTO cards VALUES(?,?,?,?,?)",(card,"custom-reels","Монтаж","","[]"))
         audio = subprocess.check_output(["ffmpeg","-v","error","-f","lavfi","-i","sine=duration=0.5","-c:a","libopus","-f","webm","-"])
@@ -221,6 +255,8 @@ class ReferenceChatTests(unittest.TestCase):
         with patch("production.transcribe",side_effect=whisper):
             self.queue.attempt(path)
         self.assertFalse(path.exists())
+        self.assertFalse((self.root/"jobs"/uid).exists())
+        self.assertFalse(any(self.queue.scratch.glob("attempt-*")))
         self.assertEqual(store.run({**request,"op":"readDictation"})["text"],"Сократи паузу")
 
     @patch("production.sandbox", return_value=[])

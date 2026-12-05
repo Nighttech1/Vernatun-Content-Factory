@@ -13,7 +13,7 @@ import tempfile
 import time
 
 from drive_files import Drive, checked_receipt, file_name
-from production import NAME, UUID, checked_file, disk_check, execute, video_cover
+from production import DICTATION_WORK_BYTES, NAME, UUID, checked_file, disk_check, execute, video_cover
 from legacy_video import migrate_master
 from prototype_scout import run_scout
 from runtime import sha256
@@ -102,8 +102,9 @@ class Queue:
                 raise Failure("cancelled")
             if time.monotonic() >= deadline:
                 raise Failure("timeout")
-            disk_check(self.scratch)
-            disk_check(self.root)
+            voice = base["type"] == "reel_dictation"
+            disk_check(self.scratch, dictation=voice)
+            disk_check(self.root, dictation=voice)
         def progress(stage, percent):
             atomic_json(names["running"], {**base, "status": "running", "stage": stage, "attempt": attempt,
                                           "progress": percent, "updatedAt": now()})
@@ -115,8 +116,10 @@ class Queue:
             validate(job, uid)
             base.update(cardId=job["cardId"], type=job["type"])
             guard()
-            transfer = job["type"] in ("drive_asset_archive", "drive_asset_import", "reel_delivery")
-            if attempt > 3 and not transfer and not pending.exists() and status.get("error", {}).get("code") != "drive_unavailable":
+            if job["type"] == "reel_dictation":
+                disk_check(self.scratch, DICTATION_WORK_BYTES, dictation=True)
+            transfer = job["type"] in ("drive_asset_archive", "drive_asset_import", "drive_folder_scan", "reel_delivery")
+            if attempt > 3 and not transfer and not pending.exists() and status.get("error", {}).get("code") not in {"drive_unavailable", "drive_not_connected"}:
                 raise Failure("interrupted")
             progress("preparing", 5)
             with tempfile.TemporaryDirectory(prefix="attempt-", dir=self.scratch) as tmp:
@@ -137,7 +140,11 @@ class Queue:
                     else:
                         self.checkpoint_videos(work, pending, result, guard)
                 guard()
-                if pending.is_dir():
+                if job["type"] == "reel_dictation":
+                    if result["artifacts"]:
+                        raise Failure("invalid_result")
+                    artifacts = []  # Only the terminal text is durable. The private recording leaves with this attempt.
+                elif pending.is_dir():
                     progress("drive", 96)
                     artifacts = self.publish_videos(job, pending, result, guard)
                 else:
@@ -153,8 +160,8 @@ class Queue:
             raise
         except Exception as exc:
             code = exc.code if isinstance(exc, Failure) else "worker_error"
-            retry_drive = code == "drive_unavailable" or (
-                code in {"disk_space", "timeout"} and (pending.is_dir() or base["type"] in ("drive_asset_archive", "drive_asset_import")))
+            retry_drive = code in {"drive_unavailable", "drive_not_connected"} or (
+                code in {"disk_space", "timeout"} and (pending.is_dir() or base["type"] in ("drive_asset_archive", "drive_asset_import", "drive_folder_scan")))
             if retry_drive or (code in ("model_unavailable", "timeout", "quota") and attempt < 3):
                 delay = min(900, 30 * (2 ** min(attempt - 1, 5))) if retry_drive else (900 if code == "quota" else 30) * attempt
                 atomic_json(names["running"], {**base, "status": "retrying", "stage": "retry",

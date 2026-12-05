@@ -679,13 +679,21 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     ]);
     assert(scan.ok(),"Прикрепление папки Drive: HTTP " + scan.status());
     const scanId = scan.request().postDataJSON().requestId;
+    await desk.getByText("Папка ожидает проверки.").waitFor();
+    const running = path.join(storage,"running",scanId + ".json");
+    const problem = "Google Диск студии не подключён. После подключения проверка продолжится автоматически.";
+    await writeFile(running + ".tmp",JSON.stringify({jobId:scanId,cardId,type:"drive_folder_scan",status:"retrying",attempt:2,
+      retryAfter:Date.now()/1000+600,error:{code:"drive_not_connected",message:problem}}));
+    await rename(running+".tmp",running);
+    await desk.getByText(/Google Диск студии не подключён.*Следующая проверка/).waitFor();
+    assert.equal(await desk.getByText("Ссылка добавлена в очередь проверки").count(),0);
     const scanFile = path.join(storage,"results",scanId + ".json");
     await writeFile(scanFile + ".tmp",JSON.stringify({jobId:scanId,cardId,type:"drive_folder_scan",status:"succeeded",
       result:{data:{files:[{id:"qa_clip_from_folder",name:"Кадр из папки.mp4"}]}}}));
     await rename(scanFile + ".tmp",scanFile);
     await page.reload();
     await tab("Исходники");
-    await desk.getByText(/Файлы папки добавлены в очередь импорта/).waitFor();
+    await desk.getByText(/Импортировано файлов: 0 из 1/).waitFor();
     await acceptLivePlanning({page,origin,cardId,title});
     assert.deepEqual(errors, [], "Необработанная ошибка мобильной Студии");
     return {stageRangeAndReviews:true, reelDesignPersistence:true, liveCrossFormatPlanning:true, scopedGrowthFunnels:true, mobileStudioScreens: true, reelsSideBySide: true, montageSourceTimelineAndChat: true};

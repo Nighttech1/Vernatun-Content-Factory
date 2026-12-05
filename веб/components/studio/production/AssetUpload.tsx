@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { fileSize, privateMediaUrl, productionRequest, ProductionError, errorText, type Role, type Asset } from "./client";
+import { fileSize, privateMediaUrl, productionRequest, ProductionError, errorText, type Role, type Asset, type Card } from "./client";
 import { DriveVideoCover } from "./DriveVideoCover";
 import styles from "./production.module.css";
 
@@ -115,7 +115,7 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
         body:JSON.stringify({url,role,comment:text,...(role === "music" ? {rights:rights.trim()} : {}),requestId:driveRequest.current.id})},csrf);
       await onComplete();
       if (mounted.current) {
-        setDriveLink(""); setComment(""); setRights(""); setMessage("Ссылка добавлена в очередь проверки");
+        setDriveLink(""); setComment(""); setRights("");
         driveRequest.current = null;
       }
     } catch (error) {
@@ -154,6 +154,19 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
 }
 
 type AudioRoleProps = Pick<Props,"cardId" | "csrf" | "onComplete" | "onExpired">;
+
+function nextDriveCheck(epoch?: number) {
+  return epoch && epoch * 1000 > Date.now() ? ` Следующая проверка в ${new Date(epoch * 1000).toLocaleTimeString("ru-RU", {hour:"2-digit",minute:"2-digit"})}.` : "";
+}
+
+export function DriveImports({card,role}: {card: Card; role?: Role}) {
+  return <>
+    {card.driveFolders?.filter(f => !role || f.role === role).map(f => <p key={f.id} role="status">{f.message || "Папка ожидает проверки."}{nextDriveCheck(f.retryAfter)}</p>)}
+    {card.uploads.filter(a => a.sourceDriveId && (!role || a.role === role)).map(a => <p key={a.id} role="status">{a.name} · {a.driveMessage || (
+      ["verification_failed","failed","cancelled"].includes(a.driveStatus || "") ? "Не удалось импортировать файл. Проверьте ссылку и доступ." :
+      a.driveStatus === "running" ? "Проверяем и сохраняем оригинал." : "Файл ожидает проверки.")}{nextDriveCheck(a.driveRetryAfter)}</p>)}
+  </>;
+}
 
 function AudioRole({asset,cardId,csrf,onComplete,onExpired}: AudioRoleProps & {asset: Asset}) {
   const [role,setRole] = useState(asset.role === "music" ? "music" : "voice");
@@ -194,8 +207,8 @@ function AssetList({assets,role,...controls}: AudioRoleProps & {assets: Asset[];
         {asset.comment && <p>{asset.comment}</p>}
         {asset.driveVideo && <DriveVideoCover href={asset.driveVideo.driveUrl} cover={asset.coverUrl} title={asset.name} testId={`production-drive-source-${asset.id}`}/>}
         {asset.driveStatus === "local_copy_changed" && <small role="alert">Локальная копия изменилась после проверки и оставлена для сверки.</small>}
-        {asset.driveStatus && !asset.driveVideo && <small role="status">{asset.driveStatus === "failed" || asset.driveStatus === "verification_failed"
-          ? "Не удалось подтвердить копию на Google Диске. Исходник сохранён." : "Ожидает сохранения на Google Диске"}</small>}
+        {asset.driveStatus && !asset.driveVideo && <small role="status">{asset.driveMessage || (asset.driveStatus === "failed" || asset.driveStatus === "verification_failed"
+          ? "Не удалось подтвердить копию на Google Диске. Исходник сохранён." : "Ожидает сохранения на Google Диске")}{nextDriveCheck(asset.driveRetryAfter)}</small>}
         {!asset.driveVideo && url && (asset.mime.startsWith("video/") ? <video controls playsInline preload="metadata" src={url} aria-label={asset.name} /> :
           asset.mime.startsWith("audio/") ? <audio controls preload="metadata" src={url} aria-label={asset.name} /> :
             asset.mime.startsWith("image/") && meta?.width && meta.height ? <Image src={url} width={meta.width} height={meta.height} alt={asset.name} unoptimized /> : null)}

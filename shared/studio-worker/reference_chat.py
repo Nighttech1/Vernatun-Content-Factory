@@ -85,7 +85,7 @@ def get_evidence(job, work, guard, *, root=None, playhead=None):
     except FileNotFoundError:
         return [], [], []
     except Failure as exc:
-        if exc.code not in ("waiting_material", "drive_unavailable", "drive_source_invalid"):
+        if exc.code not in ("waiting_material", "drive_unavailable", "drive_not_connected", "drive_source_invalid"):
             raise
         return [], [], []
     if not references:

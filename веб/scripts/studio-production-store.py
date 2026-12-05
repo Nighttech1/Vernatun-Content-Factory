@@ -31,6 +31,8 @@ REPO = Path(os.environ.get("STUDIO_REPO_ROOT", Path.cwd().parent))
 CHUNK = 768 * 1024
 QUOTA = int(os.getenv("STUDIO_QUOTA_BYTES") or 100 * 1024 ** 3)
 RESERVE = int(os.getenv("STUDIO_MIN_FREE_BYTES") or 1024 ** 3)
+# Voice admission leaves room for the worker's bounded PCM workspace as well as the system floor.
+DICTATION_ADMISSION_BYTES = 160 * 1024**2
 TERMINAL = {"failed", "cancelled", "waiting_material", "succeeded"}
 SAFE_NAME = re.compile(r"^[\w .()-]{1,120}$", re.ASCII)
 DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{1,160}$")
@@ -366,7 +368,7 @@ def status(job):
             continue
         require(packet.get("jobId") == job["id"] and packet.get("cardId") == job["card"] and packet.get("type") == job["type"], "invalid_worker_result", 503)
         base["status"] = packet.get("status", "running")
-        for key in ("stage", "progress", "attempt", "finishedAt", "result"):
+        for key in ("stage", "progress", "attempt", "finishedAt", "result", "retryAfter"):
             if key in packet:
                 base[key] = packet[key]
         if isinstance(packet.get("error"), dict):
@@ -666,6 +668,9 @@ def import_folder(db, card, p):
         require(existing["card"] == card and existing["type"] == "drive_folder_scan"
                 and json.loads(existing["payload"]).get("context") == context, "id_conflict",409)
         return uid
+    for row in db.execute("SELECT id,payload FROM jobs WHERE card=? AND type='drive_folder_scan' AND json_extract(state,'$.folder') IS NULL",(card,)):
+        if json.loads(row["payload"])["context"] == context:
+            return row["id"]
     require(not db.execute("SELECT 1 FROM assets WHERE id=?",(uid,)).fetchone(), "id_conflict",409)
     require(db.execute("SELECT count(*) FROM jobs WHERE card=? AND type='drive_folder_scan'", (card,)).fetchone()[0] < 256,
             "limit_reached",409)
@@ -699,7 +704,7 @@ def sync_drive_folders(db, card):
                         request = str(uuid5(NAMESPACE_URL,row["id"] + "/" + f["id"]))
                         imported.add(import_video(db,row["card"],{"requestId":request,"sourceDriveId":f["id"],
                             "role":context["role"],"comment":context["comment"],"rights":context.get("rights"),"name":f["name"]}))
-                    summary = {"status":"succeeded","message":"Файлы папки добавлены в очередь импорта.","count":len(imported)}
+                    summary = {"status":"succeeded","assetIds":sorted(imported),"count":len(imported)}
                 except Problem as exc:
                     db.execute("ROLLBACK TO folder_files")
                     if exc.code == "limit_reached":
@@ -714,10 +719,32 @@ def folder_views(db, card):
     views = []
     for row in rows:
         summary = json.loads(row["state"] or "{}").get("folder")
+        context = json.loads(row["payload"])["context"]
         if not summary:
             view = status(row)
-            summary = {"status":view["status"], "message":view.get("message") or "Ищем исходники в папке Google Диска…"}
-        views.append({"id":row["id"], **summary})
+            summary = {"status":view["status"], "message":view.get("message") or ("Папка ожидает проверки." if view["status"]=="queued" else "Проверяем содержимое папки Google Диска…"), "retryAfter":view.get("retryAfter")}
+        elif summary["status"] == "succeeded":
+            ids = summary.get("assetIds")
+            if ids is None:
+                # Earlier scans persisted only the count. Recover membership from their signed result.
+                originals = {f["id"] for f in review_data(status(row)).get("files",[]) if isinstance(f,dict) and "id" in f}
+                ids = [a["id"] for a in db.execute("SELECT id,info FROM assets WHERE card=?",(card,))
+                       if (i:=json.loads(a["info"])).get("sourceDriveId") in originals and i.get("sourceRole",i["role"])==context["role"]]
+            if ids:
+                slots = ",".join("?" for _ in ids)
+                items = [json.loads(a[0]) for a in db.execute(f"SELECT info FROM assets WHERE card=? AND id IN ({slots})",(card,*ids))]
+                total = summary["count"]
+                ready = sum(bool(a.get("driveVideo")) for a in items)
+                failed = sum(a.get("driveStatus") in ("failed","cancelled","verification_failed") for a in items)
+                blocked = next((a for a in items if a.get("driveMessage")),{})
+                message = f"Импортировано файлов: {ready} из {total}."
+                if failed:
+                    message += f" С ошибкой: {failed}."
+                summary = {"count":total,"ready":ready,"status":"succeeded" if ready==total else "failed" if ready+failed==total else "importing",
+                           "message":message + (" " + blocked["driveMessage"] if blocked else ""),"retryAfter":blocked.get("driveRetryAfter")}
+            else:
+                summary = {"status":"failed","count":summary["count"],"message":"Список исходников папки недоступен. Проверьте импортированные материалы карточки."}
+        views.append({"id":row["id"], "role":context["role"], **summary})
     return views
 
 
@@ -730,6 +757,8 @@ def sync_video_transfers(db, card_id):
                              WHERE t.receipt IS NULL""" + where, params).fetchall()
     for row in pending:
         info = json.loads(row["info"])
+        info.pop("driveMessage",None)
+        info.pop("driveRetryAfter",None)
         # Retain originals if the result is missing, malformed, or belongs to a different card or asset.
         try:
             job = status(row_by_id(db,"jobs",row["card"],row["id"]))
@@ -758,6 +787,10 @@ def sync_video_transfers(db, card_id):
                            (receipt["bytes"],receipt["bytes"],receipt["sha256"],encoded(metadata),row["id"]))
             else:
                 info["driveStatus"] = "verification_failed" if job["status"] == "succeeded" else job["status"]
+                if job.get("message"):
+                    info["driveMessage"] = job["message"]
+                if job.get("retryAfter"):
+                    info["driveRetryAfter"] = job["retryAfter"]
         except (Problem,ValueError,OSError):
             info["driveStatus"] = "verification_failed"
         if encoded(info) != row["info"]:
@@ -1079,7 +1112,8 @@ def dictation(db, c, p):
                 require(not p.get("preview") and p.get("supersedes") == rows["id"] and
                         json.loads(rows["payload"])["context"].get("preview") is True, "dictation_busy",409)
                 cancel_id = rows["id"]
-            require(shutil.disk_usage(ROOT).free >= RESERVE + 3*len(audio),"limit_reached",507)
+            # The durable SQLite outbox, its journal and the atomic queue file temporarily carry base64.
+            require(shutil.disk_usage(ROOT).free >= DICTATION_ADMISSION_BYTES + 6*len(audio),"dictation_space",507)
             payload = {"jobId":jid,"cardId":card,"type":"reel_dictation","assetIds":[],
                        "context":{"audio":p["bytes"], "mime":p["mime"],"sha256":digest,"preview":bool(p.get("preview"))}}
             db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,?,?,?)",
