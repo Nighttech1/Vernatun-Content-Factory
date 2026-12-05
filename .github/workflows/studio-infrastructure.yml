@@ -63,6 +63,10 @@ jobs:
             ssh "${ssh_args[@]}" "$host" "bash -se -- '$revision' '$digest'" < scripts/studio/install-navigation-emblem.sh
             exit 0
           fi
+          if [[ "$op" = verify-mixed-runtime-offline ]]; then
+            ssh "${ssh_args[@]}" "$host" 'bash -se -- offline' < scripts/studio/verify-mixed-runtime.sh
+            exit 0
+          fi
           if [[ "$op" = verify-mixed-runtime ]]; then
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/verify-mixed-runtime.sh
             exit 0

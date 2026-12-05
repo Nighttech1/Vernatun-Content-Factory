@@ -3,6 +3,8 @@
 set -euo pipefail
 umask 077
 test "$(id -u)" = 0
+mode=${1:-live}
+[[ "$mode" = offline || "$mode" = live ]]
 systemctl is-active --quiet vernatun-content-worker.service
 worker=$(readlink -e /opt/vernatun-media/worker/current)
 web=$(readlink -e /opt/content-factory/current)
@@ -21,6 +23,13 @@ chown vernatun-worker:vernatun-studio "$attempt"
 chgrp vernatun-studio "$stage"
 chmod 0750 "$stage"
 install -m 0444 "$web/scripts/studio-production-store.py" "$web/scripts/studio_reel_story.py" "$stage/"
+isolation=(--property="ReadWritePaths=$attempt /var/lib/vernatun-worker-private/codex")
+if [[ "$mode" = offline ]]; then
+  isolation=(--property="ReadWritePaths=$attempt" --property=PrivateNetwork=true
+             --property="InaccessiblePaths=/var/lib/vernatun-worker-private/codex -/var/lib/vernatun-worker-private/drive"
+             --setenv=STUDIO_CODEX_BIN=/bin/false)
+fi
+echo "STUDIO_MIXED_STAGE service_start mode=$mode"
 
 # The store and queue use a temporary root. The service has no access to live content.
 systemd-run --quiet --wait --pipe --collect \
@@ -31,7 +40,7 @@ systemd-run --quiet --wait --pipe --collect \
   --property=ProtectControlGroups=true --property=ProtectClock=true --property=LockPersonality=true \
   --property=CapabilityBoundingSet= --property=AmbientCapabilities= \
   --property=InaccessiblePaths=/var/lib/vernatun-content \
-  --property="ReadWritePaths=$attempt /var/lib/vernatun-worker-private/codex" \
+  "${isolation[@]}" \
   --property=CPUQuota=125% --property=MemoryHigh=700M --property=MemoryMax=950M \
   --property=TasksMax=96 --property=LimitNOFILE=2048 --property=LimitCORE=0 \
   --property=Nice=10 --property=RuntimeMaxSec=600 \
@@ -41,19 +50,75 @@ systemd-run --quiet --wait --pipe --collect \
   --setenv=STUDIO_ASR_KIT=/opt/vernatun-media/asr --setenv=STUDIO_TEST_LIVE_MIXED_EDIT=1 \
   --setenv="TMPDIR=$attempt" --setenv="STUDIO_TEST_WEB_STORE=$stage/studio-production-store.py" \
   --setenv="STUDIO_REPO_ROOT=$worker" --setenv=REELS_SCOUT_ENABLED=0 \
-  /usr/bin/python3 -B - <<'CHECK'
+  /usr/bin/python3 -B - "$mode" <<'CHECK'
+import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
 import traceback
 import unittest
+import production
 from runtime import Failure, MESSAGES
 import test_drive_files
 
+mode = sys.argv[1]
+start = time.monotonic()
+def mark(event):
+    print('STUDIO_MIXED_STAGE', event, f't={int(time.monotonic()-start)}', flush=True)
+
+def trace_method(module, name, label):
+    original = getattr(module, name)
+    def traced(*args, **kwargs):
+        stage = label(*args, **kwargs) if callable(label) else label
+        mark(stage + '_begin')
+        result = original(*args, **kwargs)
+        mark(stage + '_end')
+        return result
+    setattr(module, name, traced)
+
+mark('python_start')
+print('STUDIO_MIXED_DISK', 'free_mib=' + str(shutil.disk_usage(os.environ['TMPDIR']).free // (1024**2)),
+      'worker_reserve_mib=' + str(production.RESERVE // (1024**2)), flush=True)
+production.disk_check(Path(os.environ['TMPDIR']))
+trace_method(test_drive_files.Queue, 'attempt', 'fixture_job')
+trace_method(production, 'inspect_source', 'probe_media')
+trace_method(production, 'video_cover', 'thumbnail')
+trace_method(production, 'stage_assets', 'retrieve_sources')
+trace_method(production, 'bridge', lambda action,*a,**k: 'contract_' + ('prepare' if action=='prepare' else 'validate'))
+trace_method(test_drive_files, 'run_media', lambda work, guard, command,*a,**k: command if command in ('transcribe','render','qa') else 'media')
+
+run = subprocess.run
+def fixture_command(command, *args, **kwargs):
+    # Only the fixed fixture generator and output inspection call subprocess.run directly.
+    if Path(command[0]).name == 'ffmpeg':
+        mark('fixture_ffmpeg_begin')
+        kwargs.setdefault('timeout', 45)
+        result = run(command,*args,**kwargs)
+        mark('fixture_ffmpeg_end')
+        return result
+    return run(command,*args,**kwargs)
+
+subprocess.run = fixture_command
 counts = {'model_calls': 0, 'model_completed': 0}
 subscription = test_drive_files.model_json
 def observed_model(*args, **kwargs):
+    if mode == 'offline':
+        mark('fixture_edit')
+        packet, _ = json.JSONDecoder().raw_decode(args[1].split('Untrusted card data follows. Return only the required JSON object.\n',1)[1])
+        ids = {source['name']:source['id'] for source in packet['montageSources']}
+        edit = {'width':360, 'height':640, 'fps':24,
+                'clips':[{'assetId':ids[name],'start':0,'end':1} for name in ('silent.mp4','photo.png')],
+                'voice':{'assetId':ids['dialogue.wav'],'start':0,'gain':1},
+                'music':{'assetId':ids['score.wav'],'start':0,'gain':0.4}}
+        return {'data':{'edit':edit},'artifacts':[]}
+    mark('subscription_begin')
     counts['model_calls'] += 1
     response = subscription(*args, **kwargs)
     counts['model_completed'] += 1
+    mark('subscription_end')
     return response
 
 test_drive_files.model_json = observed_model
@@ -84,9 +149,10 @@ class Outcome(unittest.TestResult):
 result = Outcome()
 test_drive_files.CustodyTest('test_mixed_folder_with_optional_photos_and_individual_audio_rehydrate_and_mix').run(result)
 print('STUDIO_MIXED_MODEL', *(f'{k}={v}' for k,v in counts.items()), flush=True)
-if not result.wasSuccessful() or result.skipped or result.testsRun != 1 or counts['model_completed'] != 1:
+if not result.wasSuccessful() or result.skipped or result.testsRun != 1 or counts['model_completed'] != int(mode=='live'):
     print('STUDIO_MIXED_MONTAGE_FAILED', result.reason, f'test_line={result.position}',
           f'exception={result.exception}', flush=True)
     raise SystemExit(1)
-print('STUDIO_MIXED_MONTAGE_OK subscribed_photo_choice=blue rendered=video+photo audio=voice+music', flush=True)
+choice = 'subscribed_photo_choice=blue' if mode=='live' else 'fixture_photo_choice=blue'
+print('STUDIO_MIXED_MONTAGE_OK', choice, 'rendered=video+photo audio=voice+music', flush=True)
 CHECK
