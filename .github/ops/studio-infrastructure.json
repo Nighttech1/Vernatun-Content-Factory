@@ -1,4 +1,4 @@
 {
-  "operation": "resume-existing-folder-scan",
-  "attempt": 1
+  "operation": "audit-import-capacity",
+  "attempt": 3
 }
