@@ -88,16 +88,10 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     const month = new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Moscow",year:"numeric",month:"2-digit"}).format(new Date());
     const previous = new Date(month + "-01T12:00:00Z");
     previous.setUTCMonth(previous.getUTCMonth() - 1);
-    const historicVisit = await page.request.post(origin + "/api/growth-workspace/analytics/events", {
-      headers:{Authorization:"Bearer " + eventSecret},
-      data:{source:"site",events:[{kind:"visit",id:"qa-last-measured",personId:"qa-historical-reader",at:previous.toISOString()}]},
-    });
-    assert(historicVisit.ok());
     const initialPage = await browser.newPage({javaScriptEnabled: false, ignoreHTTPSErrors: true});
     try {
-      assert((await initialPage.goto(origin + "/growth")).ok());
-      await initialPage.getByTestId("growth-stage-awareness").locator("strong").filter({hasText:/^1$/}).waitFor();
-      const initialModule = initialPage.getByRole("combobox",{name:"Модуль статистики"});
+      assert((await initialPage.goto(origin + "/growth?month=" + month)).ok());
+      const initialModule = initialPage.locator('select[aria-label="Модуль статистики"]');
       assert(await initialModule.isDisabled(),"Список модулей до запуска интерфейса");
       for (const control of ["prev","label","next"]) {
         assert(await initialPage.getByTestId("growth-period-" + control).isDisabled(),"Переключатель месяца до запуска интерфейса");
@@ -105,6 +99,11 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     } finally {
       await initialPage.close();
     }
+    const historicVisit = await page.request.post(origin + "/api/growth-workspace/analytics/events", {
+      headers:{Authorization:"Bearer " + eventSecret},
+      data:{source:"site",events:[{kind:"visit",id:"qa-last-measured",personId:"qa-historical-reader",at:previous.toISOString()}]},
+    });
+    assert(historicVisit.ok());
     await visit("/growth", "growth-center-funnel");
     const awarenessCount = page.getByTestId("growth-stage-awareness").locator("strong");
     await awarenessCount.filter({hasText:/^1$/}).waitFor();
