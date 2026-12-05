@@ -270,7 +270,7 @@ export function ReelDictation({cardId, csrf, onTranscript, onPartial, disabled, 
         if (interim || interimDisabled || (localActive && nativeText) || elapsed < 2750 || elapsed - previousSnapshot < 2750) return;
         let blob: Blob;
         if (samples.length && audio) {
-          if (!spoken || length < audio.sampleRate * 2) return;
+          if (!spoken || length < audio.sampleRate * 2 || lastPreview?.speechAt === lastSpeechAt) return;
           blob = wavSnapshot(samples,audio.sampleRate,length);
         } else blob = new Blob(chunks,{type:recorder?.mimeType || type || "audio/webm"});
         if (!blob.size || blob.size > maxSize) return;
