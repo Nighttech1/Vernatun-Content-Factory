@@ -1,4 +1,6 @@
 {
-  "operation": "verify-mixed-photo-choice",
+  "operation": "reclaim-archived-web",
+  "backupRelease": "05f8beffa4a76b3b2ac49ab28f8814f446d0a9e5",
+  "sha256": "dd7e24afba9c36b33435d0025685bd2d3770ec500d0814df55bc5f7b519cee9e",
   "attempt": 1
 }
