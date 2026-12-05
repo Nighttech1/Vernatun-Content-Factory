@@ -681,6 +681,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     const scanId = scan.request().postDataJSON().requestId;
     await desk.getByText("Папка ожидает проверки.").waitFor();
     const running = path.join(storage,"running",scanId + ".json");
+    await mkdir(path.dirname(running),{recursive:true});
     const problem = "Google Диск студии не подключён. После подключения проверка продолжится автоматически.";
     await writeFile(running + ".tmp",JSON.stringify({jobId:scanId,cardId,type:"drive_folder_scan",status:"retrying",attempt:2,
       retryAfter:Date.now()/1000+600,error:{code:"drive_not_connected",message:problem}}));
