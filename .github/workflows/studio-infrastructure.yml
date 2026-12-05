@@ -63,6 +63,10 @@ jobs:
             ssh "${ssh_args[@]}" "$host" "bash -se -- '$revision' '$digest'" < scripts/studio/install-navigation-emblem.sh
             exit 0
           fi
+          if [[ "$op" = verify-mixed-runtime ]]; then
+            ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/verify-mixed-runtime.sh
+            exit 0
+          fi
           if [[ "$op" = verify-dictation-runtime ]]; then
             ssh "${ssh_args[@]}" "$host" 'systemd-run --quiet --wait --pipe --collect --property=User=vernatun-worker --property=Group=vernatun-studio \
               --property=UMask=0027 --property=EnvironmentFile=/etc/vernatun-content-worker.env --property=NoNewPrivileges=true \
