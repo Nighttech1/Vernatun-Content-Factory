@@ -351,12 +351,26 @@ def transcribe_dictation(job, work, guard):
                        work, guard, timeout=45, error="sandbox_unavailable")
     if rc:
         raise Failure("sandbox_unavailable" if error.lstrip().startswith(b"bwrap:") else "invalid_recording")
-    with wave.open(str(wav)) as recording:
-        if recording.getnframes() > 120 * recording.getframerate():
-            raise Failure("dictation_too_long")
     uid = job["jobId"]
     audio_file = work / "inputs" / uid
-    wav.replace(audio_file)
+    with wave.open(str(wav)) as recording:
+        rate = recording.getframerate()
+        frames = recording.getnframes()
+        if frames > 120 * rate:
+            raise Failure("dictation_too_long")
+        pcm = recording.readframes(frames)
+    # FFmpeg produced mono signed 16-bit PCM. Discard only a strictly zero tail in the ASR copy.
+    # A nonzero byte in either half of even the quietest sample preserves that sample and all earlier pauses.
+    meaningful_bytes = len(pcm.rstrip(b"\0"))
+    if not meaningful_bytes:
+        raise Failure("no_dictation_speech")
+    last_sample = (meaningful_bytes + 1) // 2
+    if frames-last_sample >= rate:
+        with wave.open(str(audio_file),"wb") as shortened:
+            shortened.setparams((1,2,rate,0,"NONE","not compressed"))
+            shortened.writeframes(pcm[:2 * (last_sample + rate//2)])
+    else:
+        wav.replace(audio_file)
     asset = {"id":uid,"path":uid,"name":"dictation.wav","mime":"audio/wav","role":"voice","sha256":sha256(audio_file)}
     atomic_json(work / "assets.json", [asset])
     try:

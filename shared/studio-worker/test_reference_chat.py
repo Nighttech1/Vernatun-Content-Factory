@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import wave
 from unittest.mock import patch
 from uuid import uuid4
 
-from production import download_references, revision_source
+from production import transcribe_dictation, download_references, revision_source
 from reference_chat import get_evidence
 from runtime import model_json
 from runtime import Failure, read_json
@@ -167,6 +168,37 @@ class ReferenceChatTests(unittest.TestCase):
         self.assertEqual(store.run(full)["status"],"queued")
         with self.assertRaises(store.Problem):
             store.run({**req,"id":str(uuid4()),"supersedes":final})
+
+    @patch("production.sandbox",return_value=[])
+    def test_dictation_trims_only_trailing_zero_samples_after_full_duration_check(self, _sandbox):
+        def decode(name, samples, rate=16000):
+            work = self.work/name
+            (work/"inputs").mkdir(parents=True)
+            (work/"output").mkdir()
+            data = io.BytesIO()
+            with wave.open(data,"wb") as wav:
+                wav.setparams((1,2,rate,0,"NONE","not compressed"))
+                wav.writeframes(samples)
+            source = data.getvalue()
+            uid = str(uuid4())
+            job = {"jobId":uid,"context":{"audio":base64.b64encode(source).decode(),"mime":"audio/wav",
+                                          "sha256":hashlib.sha256(source).hexdigest()}}
+            with patch("production.transcribe",return_value=[{"segments":[{"text":"тест"}]}]):
+                transcribe_dictation(job,work,lambda:None)
+            self.assertEqual((work/"inputs"/"recording").read_bytes(),source)
+            with wave.open(str(work/"inputs"/uid)) as wav:
+                return wav.readframes(wav.getnframes())
+
+        # A one-bit sample after two seconds of internal silence must survive, including both halves of its frame.
+        for last in (b"\x01\x00", b"\x00\x01", b"\xff\xff"):
+            keep = b"\xff\x7f" + b"\x00\x00"*32000 + last
+            self.assertEqual(decode(last.hex(),keep + b"\x00\x00"*416000),keep + b"\x00\x00"*8000)
+        self.assertEqual(decode("short",b"\x01\x00"*30 + b"\x00\x00"*1000),b"\x01\x00"*30 + b"\x00\x00"*1000)
+        for name, body, code in (("silent",b"\x00\x00"*8000,"no_dictation_speech"),
+                                 ("long",b"\xff\x7f"+b"\x00\x00"*(121*8000),"dictation_too_long")):
+            with self.assertRaises(Failure) as raised:
+                decode(name,body,8000)
+            self.assertEqual(raised.exception.code,code)
 
     @patch("production.sandbox",return_value=[])
     def test_dictation_decodes_webm_and_clears_outbox_audio(self, _sandbox):
