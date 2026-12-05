@@ -121,32 +121,36 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     assert(media.ok(),"Загрузка месячных метрик публикаций: " + media.status());
     await visit("/studio/custom-reels/analytics","growth-center-funnel");
     await page.waitForURL(url => url.pathname === "/growth" && url.searchParams.get("module") === "custom-reels");
-    const formats = page.getByRole("group",{name:"Формат контента"});
-    const scopedButtons = formats.locator('button[data-testid^="growth-format-"]:not([data-testid="growth-format-all"])');
-    assert.equal(await scopedButtons.count(),10);
-    for (const id of ["posters","word-cards","custom-clips-to-reels"]) assert.equal(await formats.getByTestId("growth-format-" + id).count(),0);
-    await formats.getByRole("button",{name:"Общие",exact:true}).waitFor();
-    for (const button of await scopedButtons.all()) {
-      const id = (await button.getAttribute("data-testid")).slice("growth-format-".length);
+    const formats = page.getByRole("combobox",{name:"Модуль статистики"});
+    const moduleOptions = await formats.locator("option").evaluateAll(items => items.map(item => ({id:item.value,label:item.textContent})));
+    assert.equal(moduleOptions.length,11);
+    for (const id of ["posters","word-cards","custom-clips-to-reels"]) assert(!moduleOptions.some(option => option.id === id));
+    assert.deepEqual(moduleOptions[0],{id:"all",label:"Общие"});
+    for (const {id,label} of moduleOptions.slice(1)) {
       const tile = studioTiles.find(item => item.id === id);
       assert(tile?.icon && tile.label, "Отсутствует соответствующая плитка Студии: " + id);
-      assert.equal((await button.innerText()).trim(),tile.label);
-      assert.equal(await button.locator("svg[data-studio-icon]").getAttribute("data-studio-icon"),tile.icon);
+      assert.equal(label,tile.label);
     }
+    const moduleBox = await withinScreen(formats,"Список модулей");
+    const periodBox = await withinScreen(page.getByTestId("growth-period-label"),"Месяц");
+    assert(Math.abs(moduleBox.y - periodBox.y) < 3 && moduleBox.x + moduleBox.width < periodBox.x,"Модуль и месяц в одном ряду");
     for (const key of ["custom-reels","carousel-engine","site-articles","youtube","youtube-shorts","all"]) {
-      const btn = formats.getByTestId("growth-format-" + key);
       if (key !== "custom-reels") {
         const loaded = page.waitForResponse(r => {
           const url = new URL(r.url());
           return url.pathname === "/api/growth-workspace/analytics" &&
-            (url.searchParams.get("module") || "all") === key;
+            (url.searchParams.get("module") || "all") === key && url.searchParams.get("month") === month;
         });
-        await btn.tap();
+        await formats.selectOption(key);
         const result = await loaded;
         assert(result.ok());
         if (key !== "all") assert.equal((await result.json()).module,key);
+        assert.equal(new URL(page.url()).searchParams.get("month"),month);
       }
-      assert.equal(await btn.getAttribute("aria-pressed"),"true");
+      assert.equal(await formats.inputValue(),key);
+      const activeBox = await formats.boundingBox();
+      assert(activeBox && Math.abs(activeBox.width - moduleBox.width) < 1 && Math.abs(activeBox.y - moduleBox.y) < 1,"Стабильная позиция модуля");
+      if (key !== "all") assert.equal(await formats.locator("..").locator("svg[data-studio-icon]").getAttribute("data-studio-icon"),key);
       assert.equal(new URL(page.url()).searchParams.get("module") || "all",key);
       const awareness = page.getByTestId("growth-stage-awareness");
       const engagement = page.getByTestId("growth-stage-desire");
@@ -533,7 +537,8 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     assert(await chat.getByRole("button",{name:"Остановить диктовку"}).isVisible(), "Фраза появилась во время записи");
     const lastPhrase = page.waitForResponse(r => r.url().includes("/dictation/") && r.request().method() === "POST");
     await mic.tap();
-    await finishDictation(await lastPhrase, "пожалуйста");
+    await finishDictation(await lastPhrase, spoken + " пожалуйста");
+    await chat.getByLabel("Прослушать свою запись").waitFor();
     await chat.getByText("Расшифровка добавлена в сообщение").waitFor();
     assert.equal(await composer.inputValue(), spoken + " пожалуйста");
     // On-device interim hypotheses replace one another without duplicating the typed prefix.
@@ -555,19 +560,13 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await chat.getByText("Расшифровка добавлена в сообщение").waitFor();
     assert.equal(await composer.inputValue(), spoken + " пожалуйста ещё чуть выше");
     await tab("Исходники");
-    const source = desk.getByLabel("Исходник в мониторе");
     for (const width of [320,390,1440]) {
       await page.setViewportSize({width,height:840});
-      const sourceBox = await withinScreen(source,"Выбор исходника");
-      const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
-      assert(sourceBox.width <= 22*rem + 1,"Выбор исходника занимает слишком много места");
+      assert.equal(await desk.getByLabel("Исходник в мониторе").count(),0);
+      assert.equal(await desk.locator("iframe").count(),0);
       await selectTheme("Исходники");
     }
     await page.setViewportSize({width:360,height:800});
-    const reference = source.locator('optgroup[label="Рилсы-прототипы"] option').first();
-    await reference.waitFor({state: "attached"});
-    await source.selectOption(await reference.getAttribute("value"));
-    await desk.locator("iframe").waitFor();
     await desk.getByTestId("production-upload-footage").setInputFiles(original);
     const monitor = desk.getByTestId("reel-source-monitor");
     const timeline = monitor.getByTestId("reel-timeline");

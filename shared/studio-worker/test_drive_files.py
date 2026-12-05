@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from drive_files import Drive, EXTENSIONS, MissingRemoteFile, file_name
 from production import execute, hydrate_asset, master_source, media as run_media
-from runtime import atomic_json, Failure, read_json, sha256
+from runtime import atomic_json, Failure, model_json, read_json, sha256
 from worker import Queue
 
 
@@ -80,7 +80,8 @@ class CustodyTest(unittest.TestCase):
                     "name": "Вернатун.MOV", "size": self.source.stat().st_size, "sha256": self.digest}]}}
         self.request = self.root / "queue" / (self.uid + ".json")
         self.addCleanup(patch.stopall)
-        patch("production.sandbox", return_value=[]).start()
+        if os.environ.get("STUDIO_TEST_LIVE_MIXED_EDIT")!="1":
+            patch("production.sandbox", return_value=[]).start()
         patch("drive_files.Drive.from_config", return_value=self.drive).start()
 
     def terminal(self):
@@ -157,9 +158,10 @@ class CustodyTest(unittest.TestCase):
             self.assertTrue(all(json.loads(row["info"])["driveVideo"]["downloadVerified"] for row in rows))
         self.assertEqual(len(store.jobs_for(db, self.card)), 0)
 
-    def test_mixed_folder_and_individual_audio_rehydrate_and_mix(self):
+    def test_mixed_folder_with_optional_photos_and_individual_audio_rehydrate_and_mix(self):
         repo = Path(__file__).resolve().parents[2]
-        spec = importlib.util.spec_from_file_location("mixed_store",repo / "веб/scripts/studio-production-store.py")
+        store_path = os.environ.get("STUDIO_TEST_WEB_STORE") or repo / "веб/scripts/studio-production-store.py"
+        spec = importlib.util.spec_from_file_location("mixed_store",store_path)
         store = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(store)
         store.ROOT = self.root
@@ -171,11 +173,19 @@ class CustodyTest(unittest.TestCase):
         subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=red:s=64x96:r=24:d=2",
                         "-threads","1",video],check=True)
         self.drive.add("take",video.name,video.read_bytes(),"takes")
+        self.drive.add("note","лист.pdf",b"%PDF-1.7 untouched","takes","application/pdf")
+        for name,colour,extension,mime in (("photo","blue","png","image/png"),("unused","lime","webp","image/webp"),("jpeg","yellow","jpg","image/jpeg")):
+            still=self.base/(name+"."+extension)
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i",f"color={colour}:s=64x96",
+                            "-frames:v","1","-threads","1",still],check=True)
+            self.drive.add(name,still.name,still.read_bytes(),"takes",mime)
         for name, freq in (("dialogue",440),("score",1100)):
             wav = self.base / (name+".wav")
             subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i",f"sine=frequency={freq}:duration=2",wav],check=True)
             self.drive.add(name,wav.name,wav.read_bytes(),"takes","audio/wav")
-        fixture = repo / "shared/skills/reel-dialogue-transcription/fixtures/ru-studio-check.ogg"
+        kit = os.environ.get("STUDIO_ASR_KIT")
+        fixture = (Path(kit) / "SMOKE-RU.ogg" if kit and (Path(kit) / "SMOKE-RU.ogg").is_file()
+                   else repo / "shared/skills/reel-dialogue-transcription/fixtures/ru-studio-check.ogg")
         self.drive.add("speech",fixture.name,fixture.read_bytes(),"originals","audio/ogg")
         fields = {"requestId":self.uid,"sourceDriveId":"takes","role":"footage","comment":""}
         speech = {"requestId":str(uuid4()),"sourceDriveId":"speech","role":"voice","comment":""}
@@ -186,8 +196,8 @@ class CustodyTest(unittest.TestCase):
         db.execute("BEGIN IMMEDIATE")
         store.import_video(db,self.card,speech)
         store.pump(db,self.card)
-        self.assertEqual(store.folder_views(db,self.card)[0]["count"],3)
-        for _ in range(4):
+        self.assertEqual(store.folder_views(db,self.card)[0]["count"],6)
+        for _ in range(7):
             self.queue.serve(once=True)
         db.execute("BEGIN IMMEDIATE")
         store.pump(db,self.card)
@@ -197,6 +207,11 @@ class CustodyTest(unittest.TestCase):
         items = assets()
         self.assertEqual((items["take"]["mime"],items["dialogue"]["mime"],items["speech"]["mime"]),
                          ("video/mp4","audio/wav","audio/ogg"))
+        for key,mime in (("photo","image/png"),("unused","image/webp"),("jpeg","image/jpeg")):
+            self.assertEqual(items[key]["mime"],mime)
+            self.assertEqual(items[key]["role"],"footage")
+            self.assertEqual(items[key]["metadata"]["width"],64)
+            self.assertTrue(items[key]["coverUrl"])
         self.assertFalse(items["take"]["metadata"]["hasAudio"])
         self.assertTrue(items["score"]["metadata"]["hasAudio"])
         change = {"id":items["score"]["id"],"role":"music"}
@@ -210,10 +225,10 @@ class CustodyTest(unittest.TestCase):
         records = list(items.values())
         job = {"jobId":str(uuid4()),"cardId":self.card,"type":"reel_rough_cut","assetIds":[a["id"] for a in records],
                "context":{"assets":records,"formatId":"custom-reels"}}
-        edit = {"width":360,"height":640,"fps":24,"clips":[{"assetId":items["take"]["id"],"start":0,"end":2}],
+        edit = {"width":360,"height":640,"fps":24,"clips":[{"assetId":items["take"]["id"],"start":0,"end":1},
+                                                        {"assetId":items["photo"]["id"],"start":0,"end":1}],
                 "voice":{"assetId":items["dialogue"]["id"],"start":0,"gain":1},
                 "music":{"assetId":items["score"]["id"],"start":0,"gain":0.4}}
-        kit = os.environ.get("STUDIO_ASR_KIT")
         if kit:
             # Simulate a new Drive voice take and a track reassigned to music after transcription.
             prior = str(uuid4())
@@ -231,7 +246,16 @@ class CustodyTest(unittest.TestCase):
                 args = (*args[:-1],kit)
             return run_media(work,guard,command,*args)
 
-        with patch("production.model_json",return_value={"data":{"edit":edit},"artifacts":[]}) as model, \
+        live=os.environ.get("STUDIO_TEST_LIVE_MIXED_EDIT")=="1"
+        if live:
+            # Only the Drive boundary is emulated. The regular subscription, media sandbox and renderer are used.
+            job["context"]["notes"]=("Тест монтажа. Вертикально 360×640, 24 fps. Ровно две секунды: "
+                "с 0 до 1 секунды красный видеодубль с начала; с 1 до 2 секунд только СИНЯЯ из загруженных "
+                "фотографий. Другие фото и титры пропусти. Одновременно добавь dialogue.wav голосом с gain=1 "
+                "и score.wav музыкой с gain=0.4, обе с нулевой секунды.")
+        model_call=patch("production.model_json",wraps=model_json) if live else patch(
+            "production.model_json",return_value={"data":{"edit":edit},"artifacts":[]})
+        with model_call as model, \
              patch("production.media",side_effect=local_media), \
              patch.dict(os.environ,{"STUDIO_NODE_BIN":shutil.which("node") or "/usr/bin/node"}):
             result = execute(self.root,job,media,lambda:None,lambda *args:None)
@@ -239,9 +263,17 @@ class CustodyTest(unittest.TestCase):
         packet, _ = json.JSONDecoder().raw_decode(prompt.split("Untrusted card data follows. Return only the required JSON object.\n",1)[1])
         self.assertEqual({a["id"] for a in packet["montageSources"]},set(job["assetIds"]))
         self.assertEqual(next(a["role"] for a in packet["montageSources"] if a["id"] == change["id"]),"music")
+        self.assertEqual([c["assetId"] for c in result["data"]["edit"]["clips"]],[items["take"]["id"],items["photo"]["id"]])
         self.assertEqual(result["data"]["masterSha256"],sha256(media/"output/master.mp4"))
         staged = read_json(media/"assets.json")
-        self.assertEqual({a["role"] for a in staged},{"video","voice","music"})
+        self.assertEqual({a["role"] for a in staged},{"video","voice","music","image"})
+        self.assertEqual(set(packet["photoPreviewIds"]),{items[k]["id"] for k in ("photo","unused","jpeg")})
+        self.assertEqual([p.name for p in model.call_args.kwargs["images"]],["still-"+uid+".jpg" for uid in packet["photoPreviewIds"]])
+        for when,index in ((0.5,0),(1.5,2)):
+            pixel=subprocess.check_output(["ffmpeg","-v","error","-ss",str(when),"-i",media/"output/master.mp4",
+                                           "-frames:v","1","-vf","scale=1:1","-pix_fmt","rgb24","-f","rawvideo","-"])
+            self.assertGreater(pixel[index],180)
+            self.assertLess(pixel[1],40)
         for asset in staged:
             self.assertEqual(sha256(media/"inputs"/asset["id"]),asset["sha256"])
         pcm = subprocess.check_output(["ffmpeg","-v","error","-ss","0.4","-i",media/"output/master.mp4",
@@ -255,6 +287,23 @@ class CustodyTest(unittest.TestCase):
             words = {item["assetId"]:item["segments"] for item in packet["transcript"]["assets"]}
             self.assertEqual(set(words),{items["dialogue"]["id"],items["speech"]["id"]})
             self.assertIn("проверка звука"," ".join(s["text"] for s in words[items["speech"]["id"]]).lower())
+
+    def test_photo_import_rejects_corrupt_disguised_and_soundless_audio(self):
+        from production import archive_asset
+        photo=self.base/"still.png"
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=blue:s=24x24","-frames:v","1","-threads","1",photo],check=True)
+        cases=(("broken",b"not an image","image/png","footage"),("video-as-jpg",self.source.read_bytes(),"image/jpeg","footage"),
+               ("wrong-format",photo.read_bytes(),"image/webp","footage"),("picture-as-voice",photo.read_bytes(),"image/png","voice"),
+               ("svg",b"<svg/>","image/svg+xml","footage"))
+        for fid,blob,mime,role in cases:
+            with self.subTest(fid=fid):
+                self.drive.add(fid,"example",blob,"originals",mime)
+                work=self.base/fid
+                (work/"inputs").mkdir(parents=True)
+                (work/"output").mkdir()
+                job={**self.job,"type":"drive_asset_import","context":{"assets":[{"id":self.uid,"sourceDriveId":fid,"role":role}]}}
+                with self.assertRaises(Failure) as err: archive_asset(self.root,job,work,lambda:None)
+                self.assertEqual(err.exception.code,"drive_source_invalid")
 
     def test_reject_outside_empty_and_oversized_folder(self):
         self.drive.rows["takes"] = dict(id="takes", name="Дубли", parents=["elsewhere"], trashed=False,

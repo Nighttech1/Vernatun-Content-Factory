@@ -92,3 +92,5 @@
 .titleForm {align-items:flex-end;flex-wrap:wrap;}
 .titleForm label {flex:1 1 230px;}
 .navigation button[aria-pressed=true] {color:var(--accent-blue-bright,#edbd63);border-color:currentColor}
+
+.editorLoading {min-height:min(55dvh,480px);border:1px solid var(--border-glass);border-radius:16px;background:var(--bg-card);}

@@ -130,15 +130,15 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
     <label className={onSelectFile ? styles.deskFile : undefined}>
       {onSelectFile ? <><Upload size={16} aria-hidden/><span>{file?.name || (role === "reference" ? "Выбрать файл референса" : "Выбрать исходник")}</span></> : roleLabels[role]}
       <input type="file" ref={input} data-testid={`production-upload-${role}`} disabled={working}
-      accept={role === "background" ? "image/png,.png" : role === "voice" || role === "music" ? "audio/*,.wav,.m4a,.flac" : "video/*,audio/*,.mov,.mkv,.m4v,.wav"}
+      accept={role === "background" ? "image/png,.png" : role === "voice" || role === "music" ? "audio/*,.wav,.m4a,.flac" : "video/*,audio/*,image/jpeg,image/png,image/webp,.mov,.mkv,.m4v,.wav"}
       onChange={e => { const next = e.target.files?.[0] || null; setFile(next); onSelectFile?.(next); setMessage(""); setProgress(null); }} /></label>
     {role !== "background" && <div className={styles.actions}>
       <label>Ссылка на файл или папку Google Диска<input type="url" data-testid={`production-drive-url-${role}`} disabled={working}
         value={driveLink} onChange={e => setDriveLink(e.target.value)} placeholder="https://drive.google.com/file/d/…" /></label>
       <button type="button" data-testid={`production-drive-add-${role}`} disabled={working || !driveLink.trim() || (role === "music" && !rights.trim())} onClick={attachDrive}>Прикрепить исходники</button>
     </div>}
-    {role === "footage" && driveLink.trim() && <small>После проверки аудио появится в разделе «Голос». Там можно назначить дорожку музыкой.</small>}
-    {(file || driveLink.trim()) && role === "reference" && <label>Комментарий к видео<input value={comment} onChange={e => setComment(e.target.value)} disabled={working || progress !== null} maxLength={2000}/></label>}
+    {role === "footage" && driveLink.trim() && <small>Можно добавить видео, фотографии JPEG, PNG и WebP и аудио. После проверки аудио появится в разделе «Голос». Там можно назначить дорожку музыкой.</small>}
+    {(file || driveLink.trim()) && role === "reference" && <label>Комментарий к референсу<input value={comment} onChange={e => setComment(e.target.value)} disabled={working || progress !== null} maxLength={2000}/></label>}
     {(file || driveLink.trim()) && role === "music" && <label>Права на музыку<input value={rights} onChange={e => setRights(e.target.value)} disabled={working || progress !== null} maxLength={2000} placeholder="Автор и лицензия или разрешение" required /></label>}
     {file && <>
       <div className={styles.actions}><button type="button" disabled={working || !file.size || (role === "music" && !rights.trim())} onClick={upload} data-testid={`production-send-${role}`}>{progress === null ? "Загрузить оригинал" : "Продолжить загрузку"}</button>
@@ -198,7 +198,7 @@ function AssetList({assets,role,...controls}: AudioRoleProps & {assets: Asset[];
           ? "Не удалось подтвердить копию на Google Диске. Исходник сохранён." : "Ожидает сохранения на Google Диске"}</small>}
         {!asset.driveVideo && url && (asset.mime.startsWith("video/") ? <video controls playsInline preload="metadata" src={url} aria-label={asset.name} /> :
           asset.mime.startsWith("audio/") ? <audio controls preload="metadata" src={url} aria-label={asset.name} /> :
-            asset.mime === "image/png" && meta?.width && meta.height ? <Image src={url} width={meta.width} height={meta.height} alt={asset.name} unoptimized /> : null)}
+            asset.mime.startsWith("image/") && meta?.width && meta.height ? <Image src={url} width={meta.width} height={meta.height} alt={asset.name} unoptimized /> : null)}
         <details><summary>Контрольная сумма SHA-256</summary><code>{asset.sha256}</code></details>
       </div>;
     })}

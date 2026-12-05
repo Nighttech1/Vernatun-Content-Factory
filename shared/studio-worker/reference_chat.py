@@ -6,7 +6,7 @@ import shutil
 
 from insert_material import INSERT_SCHEMA, INSTRUCTIONS, make_insert
 from drive_files import Drive
-from production import download_references, hydrate_asset, hydrate_master, inspect_source, inspect_video, previous_jobs, sandbox, transcribe
+from production import download_references, hydrate_asset, hydrate_master, inspect_source, inspect_video, video_cover, previous_jobs, sandbox, transcribe
 from shooting_takes import EDIT_TAKE, GUIDANCE, declared_duration, render_takes
 from runtime import Failure, atomic_json, checked_run, model_json, subscription_session
 
@@ -92,6 +92,10 @@ def get_evidence(job, work, guard, *, root=None, playhead=None):
         return [], [], []
     atomic_json(work / "assets.json", references)
     clip = references[0]
+    if clip.get("mime","").startswith("image/"):
+        frame=work/"output"/"reference-photo.jpg"
+        video_cover(work,work/"inputs"/clip["id"],frame,guard,still=True)
+        return [frame],[],[]
     if clip.get("mime","").startswith("audio/"):
         if clip.get("role") == "music":
             return [], [], []

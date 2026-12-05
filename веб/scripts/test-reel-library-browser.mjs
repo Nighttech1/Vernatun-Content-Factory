@@ -169,6 +169,8 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     const modes = desk.getByRole("group",{name:"Режим монитора"});
     assert.equal(await modes.getByRole("button",{name:"Исходники"}).getAttribute("aria-pressed"),"true");
     await desk.locator('iframe[src="https://www.instagram.com/reel/VernatunTest1/embed/"]').waitFor();
+    assert.equal(await desk.getByLabel("Исходник в мониторе").count(),0);
+    assert.equal(await desk.getByText(sample[2].title,{exact:true}).count(),0);
     await modes.getByRole("button",{name:"Результат"}).click();
     await desk.getByText("Готовой версии пока нет",{exact:false}).waitFor();
     assert.equal(await desk.locator("iframe").count(),0);

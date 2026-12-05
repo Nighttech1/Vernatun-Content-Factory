@@ -16,7 +16,11 @@ export const stageColors: Record<WorkspaceStageId, string> = {
 };
 
 const monthName = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
-export const displayMonth = (month: string) => monthName.format(new Date(month + "-01T12:00:00Z")).replace(/\s*г\.$/, "");
+const shortMonthName = new Intl.DateTimeFormat("ru-RU", { month: "short", year: "numeric", timeZone: "UTC" });
+export function displayMonth(month: string, length: "long" | "short" = "long") {
+  const format = length === "long" ? monthName : shortMonthName;
+  return format.format(new Date(month + "-01T12:00:00Z")).replace(/\s*г\.$/, "");
+}
 export const shortDate = (day: string) => day.slice(8, 10) + "." + day.slice(5, 7);
 export const currentMonth = () => new Intl.DateTimeFormat("sv-SE", {
   year: "numeric", month: "2-digit", timeZone: "Europe/Moscow",

@@ -14,6 +14,6 @@ export default async function GrowthPage({searchParams}: {searchParams:Promise<{
   const month = typeof params.month === "string" && isAnalyticsMonth(params.month) && params.month <= today ? params.month : undefined;
   const moduleId = analyticsModuleId(selected?.id);
   const report = await dashboardReport(month || today, moduleId, !month).catch(() => null);
-  return <GrowthCenter productionModules={catalog.map(formatTile)}
+  return <GrowthCenter productionModules={catalog.map(format => ({...formatTile(format), moduleIds:format.moduleIds}))}
     initialModule={moduleId} initialMonth={month} initialReport={report}/>;
 }

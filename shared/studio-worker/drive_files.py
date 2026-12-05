@@ -17,7 +17,7 @@ from runtime import checked_run, Failure, read_json, sha256
 ID = re.compile(r"[A-Za-z0-9_-]{1,160}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,220}")
-EXTENSIONS = {"video/mp4": "mp4", "video/quicktime": "mov", "video/x-msvideo": "avi",
+EXTENSIONS = {"image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "video/mp4": "mp4", "video/quicktime": "mov", "video/x-msvideo": "avi",
               "video/webm": "webm", "video/x-matroska": "mkv",
               "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a",
               "audio/aac": "aac", "audio/wav": "wav", "audio/x-wav": "wav", "audio/vnd.wave": "wav",

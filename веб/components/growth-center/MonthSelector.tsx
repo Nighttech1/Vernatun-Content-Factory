@@ -12,6 +12,7 @@ export function MonthSelector({ month, onChange }: { month: string; onChange: (m
   const control = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
   const today = currentMonth();
+  const monthLabel = displayMonth(month);
 
   useEffect(() => {
     if (!open) return;
@@ -33,8 +34,10 @@ export function MonthSelector({ month, onChange }: { month: string; onChange: (m
     if (event.key === "Escape" && open) { setOpen(false); trigger.current?.focus(); }
   }}>
     <button type="button" aria-label="Предыдущий месяц" disabled={month <= "2000-01"} data-testid="growth-period-prev" onClick={() => choose(moveMonth(month, -1), false)}><ChevronLeft size={17} /></button>
-    <button ref={trigger} type="button" data-testid="growth-period-label" aria-expanded={open} className={styles.monthName} onClick={() => setOpen(!open)}>
-      <CalendarDays size={16} aria-hidden />{displayMonth(month)}
+    <button ref={trigger} type="button" data-testid="growth-period-label" aria-expanded={open} aria-label={monthLabel} className={styles.monthName} onClick={() => setOpen(!open)}>
+      <CalendarDays size={16} aria-hidden />
+      <span className={styles.fullMonth}>{monthLabel}</span>
+      <span className={styles.compactMonth} aria-hidden>{displayMonth(month, "short")}</span>
     </button>
     <button type="button" aria-label="Следующий месяц" disabled={month >= today} data-testid="growth-period-next" onClick={() => choose(moveMonth(month, 1), false)}><ChevronRight size={17} /></button>
     {open && <motion.div className={styles.picker} initial={reduce ? false : { opacity: 0, y: -3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.14 }}>

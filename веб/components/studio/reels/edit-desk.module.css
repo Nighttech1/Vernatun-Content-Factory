@@ -33,7 +33,7 @@
 .monitor {align-self:start; overflow:hidden; border:1px solid var(--desk-line); border-radius:12px; background:#0c0e10; color:#f4f0df;}
 .monitorScreen {display:grid;place-items:center;position:relative;background:radial-gradient(ellipse at center,#272a2a 0,#171a1a 55%,#111313 100%);}
 .monitorScreen::before {content:"";inset:14px;position:absolute;pointer-events:none;border:1px solid rgb(255 255 255 / .06);border-radius:3px;}
-.monitor .monitorScreen :is(video,iframe) {position:relative;width:100%;max-width:100%;height:clamp(230px,48vh,520px);max-height:none;object-fit:contain;border:0;border-radius:0;}
+.monitor .monitorScreen :is(video,img,iframe) {position:relative;width:100%;max-width:100%;height:clamp(230px,48vh,520px);max-height:none;object-fit:contain;border:0;border-radius:0;}
 .monitor iframe {background:white;}
 .emptyScreen {display:grid;justify-items:center;align-content:center;gap:10px;min-height:clamp(200px,38vh,380px);text-align:center;color:#c9c8bf;font-size:13px;}
 .emptyScreen svg {color:var(--desk-gold);}
@@ -60,7 +60,7 @@
   .desk .left :is(input,select,textarea) {font-size:16px;}
   .desk .sources>div>div {border-left:0;padding-left:0;}
   .desk .switches button {padding:5px 8px;}
-  .monitor .monitorScreen :is(video,iframe) {height:min(94cqw,60dvh);}
+  .monitor .monitorScreen :is(video,img,iframe) {height:min(94cqw,60dvh);}
   .transport {padding:7px;}
   .transportButtons {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));}
   .desk .transportButtons button {min-width:0;}

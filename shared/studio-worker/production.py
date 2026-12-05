@@ -69,7 +69,7 @@ def stage_assets(root, job, work, guard):
             raise Failure("waiting_material")
         if job["type"] == "reel_reference_analysis" and record["role"] != "reference":
             continue
-        if job["type"] == "reel_transcription" and record["role"] not in ("footage", "voice"):
+        if job["type"] == "reel_transcription" and (record["role"] not in ("footage", "voice") or record.get("mime","").startswith("image/")):
             continue
         if job["type"] in CUTS and record["role"] == "reference":
             continue
@@ -83,7 +83,7 @@ def stage_assets(root, job, work, guard):
         hydrate_asset(root, job["cardId"], record, work / "inputs" / uid, guard)
         role = record["role"]
         if role == "footage":
-            role = "voice" if record.get("mime", "").startswith("audio/") else "video"
+            role = {"audio":"voice","image":"image"}.get(record.get("mime", "").partition("/")[0],"video")
         selected.append({**record, "path": uid, "role": role})
     atomic_json(work / "assets.json", selected)
     return selected
@@ -136,9 +136,11 @@ def source_extension(name, mime):
     return EXTENSIONS[mime]
 
 
-def video_cover(work, source, destination, guard):
+def video_cover(work, source, destination, guard, *, still=False):
+    formats="jpeg_pipe,png_pipe,webp_pipe" if still else "mov,matroska,avi"
+    decoder_limits=["-max_pixels","50000000"] if still else []
     checked_run([*sandbox(work), "/usr/bin/ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file",
-                 "-format_whitelist", "mov,matroska,avi", "-threads", "1", "-i", str(source), "-map", "0:v:0",
+                 "-format_whitelist", formats, *decoder_limits, "-threads", "1", "-i", str(source), "-map", "0:v:0",
                  "-frames:v", "1", "-vf", "scale=480:480:force_original_aspect_ratio=decrease", "-q:v", "4",
                  "-threads", "1", str(destination)], work, guard, timeout=120)
     if not destination.is_file() or destination.is_symlink() or not 0 < destination.stat().st_size < 1048576:
@@ -147,7 +149,7 @@ def video_cover(work, source, destination, guard):
 
 def inspect_source(work, source, guard):
     raw = checked_run([*sandbox(work), "/usr/bin/ffprobe", "-v", "error", "-protocol_whitelist", "file",
-                       "-format_whitelist", "mov,matroska,avi,wav,mp3,ogg,flac,aac", "-show_entries",
+                       "-format_whitelist", "mov,matroska,avi,wav,mp3,ogg,flac,aac,jpeg_pipe,png_pipe,webp_pipe", "-show_entries",
                        "format=format_name,duration:stream=codec_type,codec_name,width,height:stream_disposition=attached_pic", "-of", "json", str(source)],
                       work, guard, timeout=90, error="drive_source_invalid")
     doc = json.loads(raw)
@@ -155,6 +157,13 @@ def inspect_source(work, source, guard):
     video = next((s for s in streams if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")), None)
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
     formats = doc.get("format", {}).get("format_name", "").split(",")
+    still_types={"jpeg_pipe":("mjpeg","image/jpeg"),"png_pipe":("png","image/png"),"webp_pipe":("webp","image/webp")}
+    if formats[0] in still_types:
+        codec,mime=still_types[formats[0]]
+        if (not video or audio or len(streams)!=1 or video.get("codec_name")!=codec
+                or not 0<video.get("width",0)*video.get("height",0)<=50_000_000):
+            raise Failure("drive_source_invalid")
+        return mime,{"width":video["width"],"height":video["height"],"hasAudio":False}
     if video:
         types = {"mov":"video/mp4", "matroska":"video/webm", "avi":"video/x-msvideo"}
     elif audio:
@@ -204,12 +213,15 @@ def archive_asset(root, job, work, guard):
         if asset["size"] != record.get("size", record.get("bytes")):
             raise Failure("invalid_job")
     mime, info = inspect_source(work, source, guard)
+    declared=asset.get("mime") or record.get("mimeType","")
+    if (declared.startswith("image/") or mime.startswith("image/")) and declared not in ("",mime,"application/octet-stream"):
+        raise Failure("drive_source_invalid")
     if record["role"] in ("voice", "music") and not info["hasAudio"]:
         raise Failure("drive_source_invalid")
     asset.update(mime=mime, metadata=info)
     artifacts = []
-    if mime.startswith("video/"):
-        video_cover(work, source, work / "output/cover.jpg", guard)
+    if mime.startswith(("image/","video/")):
+        video_cover(work, source, work / "output/cover.jpg", guard, still=mime.startswith("image/"))
         artifacts.append(artifact("cover", "cover.jpg"))
     target = file_name("source", uid, asset["sha256"], source_extension(asset["name"], mime))
     receipt = drive.put(source, target, asset["sha256"])
@@ -254,12 +266,15 @@ def download_references(job, work, guard):
     return references, stats
 
 
-def sandbox(work):
+def sandbox(work, *, graphics=False):
+    # systemd's protected procfs cannot be remounted in a nested user namespace.
+    # FFmpeg and Whisper run with an empty /proc, an isolated PID namespace and no network.
+    proc_option = "--proc" if graphics else "--dir"
     binary = os.environ.get("STUDIO_BWRAP_BIN", "/usr/bin/bwrap")
     args = [binary, "--die-with-parent", "--new-session", "--unshare-all", "--clearenv",
             "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8",
             "--setenv", "HOME", "/tmp", "--setenv", "OMP_NUM_THREADS", "1",
-            "--ro-bind", "/usr", "/usr", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+            "--ro-bind", "/usr", "/usr", proc_option, "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
     for item in ("/bin", "/sbin", "/lib", "/lib64"):
         path = Path(item)
         if path.is_symlink():
@@ -300,7 +315,7 @@ def bridge(action, job, work, guard, result=None):
 def transcribe(work, guard, assets, *, require_speech=True):
     documents = []
     for asset in assets:
-        if asset["role"] == "music" or (asset.get("metadata") or {}).get("hasAudio") is False:
+        if asset["role"] in ("music","image") or asset.get("mime","").startswith("image/") or (asset.get("metadata") or {}).get("hasAudio") is False:
             continue
         if asset.get("mime","").startswith("video/") and "hasAudio" not in (asset.get("metadata") or {}):
             _, metadata = inspect_source(work, work / "inputs" / asset["id"], guard)
@@ -330,9 +345,12 @@ def transcribe_dictation(job, work, guard):
     raw.write_bytes(audio)
     wav = work / "output" / "recording.wav"
     # MediaRecorder WebM can omit duration. Decode one extra second to reject overlong input explicitly.
-    checked_run([*sandbox(work),"/usr/bin/ffmpeg","-nostdin","-v","error","-protocol_whitelist","file",
-                 "-format_whitelist","mov,matroska,ogg,wav","-threads","1","-i",str(raw),"-map","0:a:0","-vn",
-                 "-t","121","-ac","1","-ar","16000","-c:a","pcm_s16le",str(wav)], work, guard, timeout=45, error="invalid_recording")
+    rc, _, error = run([*sandbox(work),"/usr/bin/ffmpeg","-nostdin","-v","error","-protocol_whitelist","file",
+                        "-format_whitelist","mov,matroska,ogg,wav","-threads","1","-i",str(raw),"-map","0:a:0","-vn",
+                        "-t","121","-ac","1","-ar","16000","-c:a","pcm_s16le",str(wav)],
+                       work, guard, timeout=45, error="sandbox_unavailable")
+    if rc:
+        raise Failure("sandbox_unavailable" if error.lstrip().startswith(b"bwrap:") else "invalid_recording")
     with wave.open(str(wav)) as recording:
         if recording.getnframes() > 120 * recording.getframerate():
             raise Failure("dictation_too_long")
@@ -470,7 +488,7 @@ def execute(root, job, work, guard, progress):
             rows.append({"time":shot["timing"],"shot":shot["scene"],"action":shot["text"],"dialogue":dialogue})
         result={"data":{"storyboard":rows,"geminiPrompt":board.get("geminiPrompt")},"artifacts":[]}
     elif kind in GRAPHICS_JOBS:
-        result = execute_graphics(root, job, work, assets, previous, inference, guard, sandbox, checked_run)
+        result = execute_graphics(root, job, work, assets, previous, inference, guard, lambda directory: sandbox(directory, graphics=True), checked_run)
     elif kind == "reel_transcription":
         transcribe(work, guard, assets)
         result = {"data": {}, "artifacts": [artifact("transcript", "transcript.json")]}
@@ -479,7 +497,7 @@ def execute(root, job, work, guard, progress):
         if pilot and not (any(a["role"] == "voice" for a in assets)
                           and any(a["role"] == "music" and a.get("rights") for a in assets)):
             raise Failure("waiting_material")
-        if not any(a["role"] == "video" for a in assets):
+        if not any(a["role"] in ("video","image") for a in assets):
             raise Failure("waiting_material")
         for prior in reversed(previous):
             if prior["type"] == "reel_transcription":
@@ -495,7 +513,18 @@ def execute(root, job, work, guard, progress):
                 break
         edit_instructions = "Prepare data.edit using exact selected assetIds and timings. The trusted renderer will create the files."
         evidence["montageSources"] = [{k:a[k] for k in ("id","name","role","mime","metadata","rights") if k in a} for a in assets]
-        edit_instructions += (" Use montageSources for verified roles. clips use video IDs only. Select relevant dialogue "
+        photos=[a for a in assets if a["role"]=="image"]
+        previews=[]
+        for photo in photos:
+            preview=work/"output"/("still-"+photo["id"]+".jpg")
+            video_cover(work,work/"inputs"/photo["id"],preview,guard,still=True)
+            previews.append(preview)
+        if photos:
+            evidence["photoPreviewIds"]=[a["id"] for a in photos]
+        edit_instructions += (" Use montageSources for verified roles. clips may use video or image asset IDs. "
+                              "Attached photos correspond to photoPreviewIds in order. Choose only those that support "
+                              "the approved storyline. For a still use start=0 and end=its desired on-screen duration in seconds. "
+                              "Do not invent motion or dialogue inside a photograph. Select relevant dialogue "
                               "from the timecoded transcripts and available voice tracks. Only authorized music may occupy music.")
         if job["context"].get("design"):
             edit_instructions += (" For on-screen text, use hook:{text,start,end} for the opening title and "
@@ -513,7 +542,7 @@ def execute(root, job, work, guard, progress):
             edit_instructions += " Revise this exact revisionBase.edit according to card.notes. Keep unaffected cuts, sound, captions and timings."
             if base.get("flattened"):
                 edit_instructions += " The master already includes the original soundtrack and graphics. Use its provided assetId as source."
-        result = inference(edit_instructions)
+        result = inference(edit_instructions,previews)
         if pilot:
             edit = result["data"]["edit"]
             if not (edit.get("voice") and edit.get("music") and edit.get("hook")
@@ -598,7 +627,11 @@ def execute(root, job, work, guard, progress):
         images = []
         for i, a in enumerate(references[:6]):
             mime = str(a.get("mime", a.get("mimeType", "")))
-            if mime.startswith("video/"):
+            if mime.startswith("image/"):
+                preview=work/"output"/f"reference-{i}.jpg"
+                video_cover(work,work/"inputs"/a["id"],preview,guard,still=True)
+                images.append(preview)
+            elif mime.startswith("video/"):
                 for n, seconds in enumerate((0, 2, 5, 9)):
                     jpg = work / "output" / f"reference-{i}-{n}.jpg"
                     checked_run([*sandbox(work), "/usr/bin/ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe",
@@ -606,7 +639,8 @@ def execute(root, job, work, guard, progress):
                                  "-vf", "scale=384:-2", str(jpg)], work, guard)
                     if jpg.is_file():
                         images.append(jpg)
-        evidence["transcripts"] = transcribe(work, guard, references)
+        has_photo=any(a.get("mime","").startswith("image/") for a in references[:6])
+        evidence["transcripts"] = transcribe(work, guard, references, require_speech=not has_photo)
         result = inference("Use these actual reference observations. Engagement metrics are supplied by the server.", images)
         result["data"].pop("verifiedStats", None)
         if verified_stats:

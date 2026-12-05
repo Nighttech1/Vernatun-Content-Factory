@@ -41,9 +41,9 @@ function JobState({job}: {job: Job}) {
   </div>;
 }
 
-type Props = {id: string; format: Format; csrf: string; onExpired: () => void};
-export function ProductionCard({id, format, csrf, onExpired}: Props) {
-  const [card, setCard] = useState<Card | null>(null);
+type Props = {id: string; initialCard?: Card | null; format: Format; csrf: string; onExpired: () => void};
+export function ProductionCard({id, initialCard, format, csrf, onExpired}: Props) {
+  const [card, setCard] = useState<Card | null>(initialCard ?? null);
   const [cardTab, setCardTab] = useState("brief");
   const [notes, setNotes] = useState("");
   const [rename, setRename] = useState<string | null>(null);
@@ -88,13 +88,14 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
       await refresh(controller.signal);
       if (!controller.signal.aborted && generation === active) timer = setTimeout(poll, 6000);
     }
-    void poll();
+    if (initialCard) timer = setTimeout(poll,6000);
+    else void poll();
     document.addEventListener("visibilitychange", poll);
     return () => {
       alive.current = false; controller.abort(); clearTimeout(timer);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [refresh]);
+  }, [refresh,initialCard]);
 
   async function write(path: string, payload: object, method: "POST" | "PATCH" = "POST") {
     if (lock.current) return false;
@@ -127,7 +128,7 @@ export function ProductionCard({id, format, csrf, onExpired}: Props) {
   }
 
   const retryRead = <button type="button" onClick={() => refresh()}>Повторить загрузку</button>;
-  if (!card) return <div role="status">{readError ? <>{readError} {retryRead}</> : "Открываем карточку…"}</div>;
+  if (!card) return <div role="status">{readError ? <>{readError} {retryRead}</> : usesReelEditor(format.id) ? <div className={styles.editorLoading} aria-busy="true" aria-label="Загрузка монтажной"/> : "Открываем карточку…"}</div>;
   preloadDesignSamples(card.design);
   const jobs = [...card.jobs].sort((a,b) => b.createdAt.localeCompare(a.createdAt));
   const stages = new Map(format.stages.map(stage => [stage.id, stage]));

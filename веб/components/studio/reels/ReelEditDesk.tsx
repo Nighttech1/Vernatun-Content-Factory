@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { Film, Paperclip } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { AssetUpload } from "../production/AssetUpload";
-import { driveUrl, errorText, privateMediaUrl, productionRequest, type Card, type Job } from "../production/client";
+import { driveUrl, privateMediaUrl, type Card, type Job } from "../production/client";
 import { ShootPlanEditor } from "./ShootPlanEditor";
 import { ReferenceChat } from "./ReferenceChat";
 import { embedUrl } from "./embed";
@@ -12,7 +12,6 @@ import { SourceMonitor, type MonitorSource } from "./SourceMonitor";
 import styles from "./edit-desk.module.css";
 
 type Props = {designPanel:ReactNode; card: Card; csrf: string; onExpired: () => void; refresh: () => Promise<void>; onBuild: (notes: string, baseJobId?:string) => Promise<boolean>; building:boolean; hasMaster:boolean; scriptApprovals:ReactNode; resultActions:(master:Job) => ReactNode};
-type PrototypeChoice = {id: string; title: string; url: string};
 type WorkingFile = {file: File; url: string; assetId?: string};
 const outputLabels: Record<string,string> = {
   reel_rough_cut:"Черновой монтаж", reel_motion:"Версия с анимацией", reel_render:"Мастер", reel_revision:"Обновлённый мастер",
@@ -29,9 +28,6 @@ const isPhone = () => window.matchMedia(phoneQuery).matches;
 const serverIsPhone = () => false;
 
 export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBuild, building, hasMaster, scriptApprovals, resultActions}: Props) {
-  const [references, setReferences] = useState<PrototypeChoice[]>([]);
-  const [listError, setListError] = useState("");
-  const [attempt, setAttempt] = useState(0);
   const search = useSearchParams();
   const openedForAnalysis = search.get("monitor") === "source";
   const [sourceKey, setSourceKey] = useState("");
@@ -51,28 +47,11 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
   const [chatOpen, setChatOpen] = useState(!openedForAnalysis && search.get("monitor") !== "script");
   const showChatOnly = phone && chatOpen;
 
-  useEffect(() => {
-    const update = () => setAttempt(n => n + 1);
-    const visible = () => { if (!document.hidden) update(); };
-    window.addEventListener("studio-reel-prototypes-changed", update);
-    document.addEventListener("visibilitychange", visible);
-    return () => {
-      window.removeEventListener("studio-reel-prototypes-changed", update);
-      document.removeEventListener("visibilitychange", visible);
-    };
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    productionRequest<{items: PrototypeChoice[]}>("/prototypes", {signal:controller.signal})
-      .then(data => { if (!controller.signal.aborted) { setReferences(data.items); setListError(""); } })
-      .catch(error => { if (!controller.signal.aborted) setListError(errorText(error)); });
-    return () => controller.abort();
-  }, [attempt]);
   const objectUrl = local?.url;
   useEffect(() => () => { if (objectUrl) URL.revokeObjectURL(objectUrl); }, [objectUrl]);
 
   function preview(file: File | null) {
-    const media = file && (/^(audio|video)\//.test(file.type) || /\.(mov|mp4|m4v|mkv|webm|wav|mp3|m4a|aac|flac|ogg|opus)$/i.test(file.name));
+    const media = file && (/^(audio|video|image)\//.test(file.type) || /\.(mov|mp4|m4v|mkv|webm|wav|mp3|m4a|aac|flac|ogg|opus|png|jpe?g|webp)$/i.test(file.name));
     setLocal(media ? {file, url:URL.createObjectURL(file)} : null);
     if (media) {
       setDocumentTab(null);
@@ -82,12 +61,13 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
     }
   }
   const own: MonitorSource[] = card.assets.flatMap(asset => {
-    if (!/^(audio|video)\//.test(asset.mime) || (local?.assetId === asset.id)) return [];
+    if (!/^(audio|video|image)\//.test(asset.mime) || (local?.assetId === asset.id)) return [];
     const original = driveUrl(asset.driveVideo?.driveUrl);
-    const native = privateMediaUrl(asset.url);
-    return [{key:asset.id, title:asset.name, audio:asset.mime.startsWith("audio/"), assetId:asset.id, native, original, embed:original ? embedUrl(original) || undefined : undefined}];
+    const image = asset.mime.startsWith("image/");
+    const native = privateMediaUrl(image ? asset.coverUrl || asset.url : asset.url);
+    return [{key:asset.id, title:asset.name, image, audio:asset.mime.startsWith("audio/"), assetId:asset.id, native, original, embed:original ? embedUrl(original) || undefined : undefined}];
   });
-  if (local) own.unshift({key:"local", title:local.file.name, audio:local.file.type.startsWith("audio/") || /\.(wav|mp3|m4a|aac|flac|ogg|opus)$/i.test(local.file.name), native:local.url, assetId:local.assetId});
+  if (local) own.unshift({key:"local", title:local.file.name, image:local.file.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(local.file.name), audio:local.file.type.startsWith("audio/") || /\.(wav|mp3|m4a|aac|flac|ogg|opus)$/i.test(local.file.name), native:local.url, assetId:local.assetId});
   const results: MonitorSource[] = [...card.jobs].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).flatMap(job => {
     if (job.status !== "succeeded" || !outputLabels[job.type]) return [];
     const native = privateMediaUrl(job.playbackUrl);
@@ -118,14 +98,12 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
     previousInsert.current = newestInsert;
   }, [newestInsert]);
 
-  const library = card.prototype
-    ? [card.prototype, ...references.filter(r => r.id !== card.prototype?.id)]
-    : references;
-  const refs: MonitorSource[] = library.map(r => ({
-    key:"ref-"+r.id, title:r.title, referenceId:r.id, original:r.url, embed:embedUrl(r.url) || undefined,
-  }));
-  const originating = refs.find(r => r.referenceId === card.prototype?.id || card.id === "prototype-" + r.referenceId);
-  const source = [...own, ...refs].find(s => s.key === sourceKey) || originating || own[0];
+  const ref = card.prototype;
+  const originating: MonitorSource | undefined = ref ? {
+    key:"ref-"+ref.id, title:ref.title, referenceId:ref.id, original:ref.url, embed:embedUrl(ref.url) || undefined,
+  } : undefined;
+  const materials = originating ? [originating,...own] : own;
+  const source = materials.find(item => item.key === sourceKey) || materials[0];
   const result = results.find(s => s.key === resultKey) || results[0];
   const selectedMaster = card.jobs.find(j => j.id === result?.jobId && ["reel_render","reel_revision"].includes(j.type));
   const mode = preferred || (result ? "result" : "source");
@@ -146,15 +124,9 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
   const selectedInsert = mode === "source" ? inserts.find(asset => asset.id === selected?.assetId)?.insertMaterial : undefined;
   const scriptStage = card.jobs.findLast(job => ["reel_storyboard", "reel_script"].includes(job.type) && job.status === "succeeded");
   const nativeUrl = selected?.native;
-  const position = () => nativeUrl ? positions.current.get(nativeUrl) || 0 : undefined;
+  const position = () => nativeUrl && !selected?.image ? positions.current.get(nativeUrl) || 0 : undefined;
 
-  const materialPicker = mode === "source" ? (own.length > 0 || refs.length > 0) && <label className={styles.picker}>Исходник в мониторе
-    <select aria-label="Исходник в мониторе" value={source?.key || ""} onChange={e => chooseMaterial(e.currentTarget.value)}>
-      {!source && <option value="">Выберите исходник</option>}
-      {!!own.length && <optgroup label="Файлы карточки">{own.map(s => <option key={s.key} value={s.key}>{s.title}</option>)}</optgroup>}
-      {!!refs.length && <optgroup label="Рилсы-прототипы">{refs.map(s => <option key={s.key} value={s.key}>{s.title}</option>)}</optgroup>}
-    </select>
-  </label> : results.length > 1 && <label className={styles.picker}>Версия монтажа
+  const versionPicker = mode === "result" && results.length > 1 && <label className={styles.picker}>Версия монтажа
     <select value={result?.key || ""} onChange={e => chooseMaterial(e.currentTarget.value)}>
       {results.map(s => <option key={s.key} value={s.key}>{s.title}</option>)}
     </select>
@@ -162,7 +134,10 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
   const attachments = <details className={styles.attach}>
     <summary data-testid="reel-edit-uploads"><Paperclip size={16}/> Добавить исходники</summary>
     <div className={styles.sources}>
-      {listError && <p role="alert">{listError} <button type="button" onClick={() => setAttempt(n => n+1)}>Обновить референсы</button></p>}
+      {materials.length > 1 && <div className={styles.switches} role="group" aria-label="Материалы этой карточки">
+        {materials.map(item => <button type="button" key={item.key} aria-pressed={source?.key === item.key}
+          onClick={() => chooseMaterial(item.key)}>{item.title}</button>)}
+      </div>}
       <div className={styles.switches} aria-label="Тип файла">
         <button type="button" aria-pressed={uploadRole === "footage"} onClick={() => setUploadRole("footage")}>Наша съёмка</button>
         <button type="button" aria-pressed={uploadRole === "reference"} onClick={() => setUploadRole("reference")}>Референс</button>
@@ -206,9 +181,9 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
             <Film size={15} aria-hidden/>{asset.name}
           </button>)}</div>
         </section>}
-        {materialPicker}
+        {versionPicker}
         {!documentTab && !showChatOnly && <SourceMonitor key={mode + "-" + (selected?.native || selected?.embed || selected?.key || "empty")}
-          source={selected} emptyLabel={mode === "result" ? "Готовой версии пока нет" : "Добавьте исходник или выберите референс в материалах"}
+          source={selected} emptyLabel={mode === "result" ? "Готовой версии пока нет" : "Добавьте исходник"}
           initialTime={position() || 0}
           onTime={t => { if (nativeUrl) positions.current.set(nativeUrl, Math.round(t * 100) / 100); }}/>}
         {selected && <small className={styles.currentVersion}>{selected.title}</small>}

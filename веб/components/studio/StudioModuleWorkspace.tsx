@@ -10,7 +10,7 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import { DraftEmptyBlock } from "@/components/studio/workspace/DraftEmptyBlock";
@@ -83,7 +83,7 @@ const GenerationDrawer = dynamic(
 const VerticalPostCarousel = dynamic(() => import("./workspace/VerticalPostCarousel").then(m => m.VerticalPostCarousel));
 const ProductionPanel = dynamic(() => import("./production/ProductionPanel").then(m => m.ProductionPanel));
 const PrototypeLibrary = dynamic(() => import("./reels/PrototypeLibrary").then(m => m.PrototypeLibrary));
-import type { CardSummary, Format } from "./production/client";
+import { ensureReelDraft, errorText, ProductionError, type CardSummary, type Format } from "./production/client";
 
 export type StudioModuleWorkspaceProps = {
   format?: Format;
@@ -100,22 +100,40 @@ function newDraftId(): string {
   return `draft-${Date.now().toString(36)}`;
 }
 
-function CreateReelButton({moduleId}: {moduleId: string}) {
-  const intent = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    // A gallery restored by the browser's Back cache is a new creation opportunity.
-    const reset = (event: PageTransitionEvent) => { if (event.persisted && intent.current) intent.current.value = ""; };
-    window.addEventListener("pageshow", reset);
-    return () => window.removeEventListener("pageshow", reset);
-  }, []);
-  return <form method="get" action={`/studio/${moduleId}`} onSubmit={() => {
-    if (intent.current && !intent.current.value) intent.current.value = crypto.randomUUID();
-  }}>
+function CreateReelButton({moduleId,csrf}: {moduleId: string; csrf?:string | null}) {
+  const router = useRouter();
+  const lock = useRef(false);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  async function create() {
+    if (lock.current) return;
+    const url = new URL(window.location.href);
+    let id = url.searchParams.get("edit") === "new" ? url.searchParams.get("draft") : null;
+    if (!id) {
+      id = crypto.randomUUID();
+      url.search = new URLSearchParams({edit:"new",draft:id}).toString();
+      if (!csrf) {router.push(url.pathname+url.search);return;}
+      // The in-progress URL resumes the same ID on reload or after a lost response.
+      window.history.pushState(null,"",url);
+    }
+    if (!csrf) {router.refresh();return;}
+    lock.current = true;
+    setBusy(true);setError("");
+    try {
+      await ensureReelDraft(id,moduleId,csrf);
+      if (window.location.href === url.href) router.replace(url.pathname+"?edit="+id,{scroll:false});
+    } catch (failure) {
+      if (window.location.href !== url.href) return;
+      if (failure instanceof ProductionError && failure.status === 401) router.refresh();
+      else setError(errorText(failure));
+    } finally {lock.current=false;setBusy(false);}
+  }
+  return <form method="get" action={`/studio/${moduleId}`} onSubmit={event => {event.preventDefault();void create();}}>
     <input type="hidden" name="edit" value="new"/>
-    <input type="hidden" name="draft" ref={intent} defaultValue=""/>
-    <button type="submit" data-testid="workspace-create-btn" className={gallery.createLink}>
-      <Plus aria-hidden size={17}/>{moduleId === "youtube-shorts" ? "Создать Shorts" : "Создать рилс"}
+    <button type="submit" disabled={busy} aria-busy={busy} data-testid={error ? "reel-create-retry" : "workspace-create-btn"} className={gallery.createLink}>
+      <Plus aria-hidden size={17}/>{error ? "Повторить создание" : moduleId === "youtube-shorts" ? "Создать Shorts" : "Создать рилс"}
     </button>
+    {error && <small role="alert">{error}</small>}
   </form>;
 }
 
@@ -124,14 +142,12 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
   const router = useRouter();
   const [ownerCsrf, setOwnerCsrf] = useState<string | null>();
   const [reelDrafts, setReelDrafts] = useState<CardSummary[]>([]);
-  const search = useSearchParams();
   const reelEditor = usesReelEditor(moduleId);
   const isShorts = moduleId === "youtube-shorts";
-  const editTarget = reelEditor ? search.get("edit") : null;
   const openCard = (card: CardSummary, monitor?: "source" | "script") => {
     const query = new URLSearchParams({edit:card.id});
     if (monitor) query.set("monitor",monitor);
-    window.location.assign(`/studio/${moduleId}?` + query);
+    router.push(`/studio/${moduleId}?` + query);
   };
   const customModules = useStudioStore((s) => s.customModules);
   const hydrateCustomModules = useStudioStore((s) => s.hydrateCustomModules);
@@ -313,7 +329,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
    * Never calls /scout/run from this surface.
    */
   useEffect(() => {
-    if (editTarget || productionOnly || (moduleId !== "custom-reels" && shouldSkipFeedNetworkFetch(moduleId))) {
+    if (productionOnly || (moduleId !== "custom-reels" && shouldSkipFeedNetworkFetch(moduleId))) {
       setFeedLoading(false);
       setFeedRefreshing(false);
       return;
@@ -322,11 +338,11 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     return () => {
       feedAbortRef.current?.abort();
     };
-  }, [editTarget, fetchFeed, moduleId, productionOnly]);
+  }, [fetchFeed, moduleId, productionOnly]);
 
   /** S52 — after Scout «Разведать», refresh competitors from new snapshot. */
   useEffect(() => {
-    if (productionOnly || editTarget) return;
+    if (productionOnly) return;
     function onScoutSnap(ev: Event) {
       const detail = (ev as CustomEvent<{ moduleId?: string }>).detail;
       if (detail?.moduleId && detail.moduleId !== moduleId) return;
@@ -336,7 +352,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     return () => {
       window.removeEventListener(SCOUT_SNAPSHOT_UPDATED_EVENT, onScoutSnap);
     };
-  }, [editTarget, fetchFeed, moduleId, productionOnly]);
+  }, [fetchFeed, moduleId, productionOnly]);
 
   /**
    * C-49: topic via Competitors search (replaces ModuleIdeaBar).
@@ -463,14 +479,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     />
   );
 
-  const productionPanel = format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} onCards={reelEditor ? setReelDrafts : undefined} editTarget={editTarget}/>;
-
-  if (reelEditor && editTarget) return (
-    <div data-testid="studio-module-page" data-module-id={moduleId} className={gallery.editorPage}>
-      <Link href={`/studio/${moduleId}`} className={gallery.deskLink}>{isShorts ? "← К Shorts" : "← К рилсам"}</Link>
-      {productionPanel || <p role="alert">Не удалось загрузить каталог производства.</p>}
-    </div>
-  );
+  const productionPanel = format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} onCards={reelEditor ? setReelDrafts : undefined}/>;
 
   return (
     <>
@@ -488,7 +497,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
             <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] md:text-4xl">
               {mod?.label ?? moduleId}
             </h1>
-            {mod && reelEditor && format && <CreateReelButton moduleId={moduleId}/>}
+            {mod && reelEditor && format && <CreateReelButton moduleId={moduleId} csrf={ownerCsrf}/>}
             {mod ? (
               <div
                 data-testid="module-top-nav"

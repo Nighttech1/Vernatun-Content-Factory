@@ -18,7 +18,7 @@ from text_overlays import overlay_filter, verified_design
 
 SHARED = Path(__file__).resolve().parents[1]
 ASR = SHARED / "skills/reel-dialogue-transcription/transcribe_cpp.py"
-FORMATS = "mov,matroska,avi,wav,mp3,flac,aac,ogg"
+FORMATS = "mov,matroska,avi,wav,mp3,flac,aac,ogg,jpeg_pipe,png_pipe,webp_pipe"
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 
 
@@ -197,17 +197,23 @@ def render(job, out, tmp):
     duration = 0
     for index, clip in enumerate(edit["clips"]):
         asset = assets[clip["assetId"]]
-        if asset["role"] != "video":
+        if asset["role"] not in ("video","image"):
             raise ValueError("Expected footage")
         meta = probe(asset["file"])
         vstream = next(s for s in meta["streams"] if s["codec_type"] == "video")
-        end = num(clip["end"], 0, float(meta["format"]["duration"]) + .002)
+        still=asset["role"]=="image"
+        if still and (meta["format"]["format_name"] not in ("jpeg_pipe","png_pipe","webp_pipe")
+                      or not 0<vstream.get("width",0)*vstream.get("height",0)<=50_000_000 or clip["start"]!=0):
+            raise ValueError("Expected a bounded still image starting at zero")
+        end = num(clip["end"], 0, 600 if still else float(meta["format"]["duration"]) + .002)
         start = num(clip["start"], 0, end)
         seconds = end - start
         if seconds < 1 / fps or duration + seconds > 600:
             raise ValueError("Invalid edit duration")
         zoom = num(clip.get("zoom", 1), 1, 1.8)
         video = crop_filter(vstream, width, height, fps, zoom, seconds)
+        if still:
+            video=f"trim=end_frame=1,tpad=stop_mode=clone:stop_duration={seconds},"+video
         cmd = source(asset["file"], start)
         audio = "0:a:0"
         if any(s["codec_type"] == "audio" for s in meta["streams"]):

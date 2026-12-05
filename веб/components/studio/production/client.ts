@@ -23,6 +23,17 @@ export async function productionRequest<T>(path: string, init: RequestInit = {},
   return data as T;
 }
 
+export async function ensureReelDraft(id: string, format: string, csrf: string, signal?: AbortSignal) {
+  try {
+    await productionRequest("/cards", {method:"POST", signal,
+      body:JSON.stringify({id,format,title:format === "youtube-shorts" ? "Новый Shorts" : "Новый рилс"})},csrf);
+  } catch (failure) {
+    if (!(failure instanceof ProductionError && failure.status === 409)) throw failure;
+    const existing = await productionRequest<CardSummary & {format:string}>("/cards/"+id,{signal});
+    if (existing.format !== format) throw failure;
+  }
+}
+
 type ProductionSession = {
   configured: boolean;
   authenticated: boolean;

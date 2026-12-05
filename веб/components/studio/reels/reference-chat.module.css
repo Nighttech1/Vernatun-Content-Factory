@@ -30,3 +30,5 @@
 .montage .actions {flex-wrap:wrap;gap:4px;}
 .montage .actions button {padding-inline:8px;}
 .chat.montage .history :is(.user,.reply,.reply p),.chat.montage form textarea {color:#fff;}
+
+.montage .actions audio {max-width:100%;min-width:0;}

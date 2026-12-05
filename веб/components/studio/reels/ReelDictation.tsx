@@ -5,7 +5,7 @@ import { Mic, Square } from "lucide-react";
 import { errorText, productionRequest } from "../production/client";
 import { getSpeechRecognitionCtor, type SpeechRecognitionLike } from "../workspace/speech-recognition";
 
-type Result = {id: string; status: string; text?: string; error?: string; errorCode?: string};
+type Result = {status: string; text?: string; error?: string; errorCode?: string};
 type Recording = {id: string; blob: Blob};
 type Props = {
   cardId: string; csrf: string; disabled: boolean; onBusy: (busy: boolean) => void;
@@ -14,217 +14,238 @@ type Props = {
 const maxSize = 3 * 1024 * 1024;
 const formats = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus", "audio/webm"];
 
+function wavSnapshot(blocks: Float32Array[], sampleRate: number, length: number) {
+  const rate = 16000;
+  const count = Math.floor(length * rate / sampleRate);
+  const buffer = new ArrayBuffer(44 + count * 2);
+  const view = new DataView(buffer);
+  const tag = (offset: number, value: string) => Array.from(value).forEach((c,i) => view.setUint8(offset + i,c.charCodeAt(0)));
+  tag(0,"RIFF"); view.setUint32(4,buffer.byteLength - 8,true); tag(8,"WAVE"); tag(12,"fmt ");
+  view.setUint32(16,16,true); view.setUint16(20,1,true); view.setUint16(22,1,true);
+  view.setUint32(24,rate,true); view.setUint32(28,rate * 2,true); view.setUint16(32,2,true);
+  view.setUint16(34,16,true); tag(36,"data"); view.setUint32(40,count * 2,true);
+  // Blocks from the worklet have the same length. Average the samples within each output interval.
+  const blockSize = blocks[0].length;
+  for (let i = 0; i < count; i++) {
+    const first = Math.floor(i * sampleRate / rate);
+    const end = Math.max(first + 1,Math.floor((i+1) * sampleRate / rate));
+    let sum = 0;
+    for (let j=first; j<end; j++) sum += blocks[Math.floor(j / blockSize)][j % blockSize];
+    const value = Math.max(-1,Math.min(1,sum / (end-first)));
+    view.setInt16(44+i*2,Math.round(value*(value < 0 ? 32768 : 32767)),true);
+  }
+  return new Blob([buffer],{type:"audio/wav"});
+}
+
 export function ReelDictation({cardId, csrf, onTranscript, onPartial, disabled, onBusy}: Props) {
-  const [state, setState] = useState<"idle"|"starting"|"recording"|"processing">("idle");
-  const [notice, setNotice] = useState("");
-  const [retryable, setRetryable] = useState(false);
+  const [state,setState] = useState<"idle"|"starting"|"recording"|"processing">("idle");
+  const [notice,setNotice] = useState("");
+  const [playback,setPlayback] = useState("");
+  const [retryable,setRetryable] = useState(false);
+  const [browserService,setBrowserService] = useState(false);
   const session = useRef<AbortController | null>(null);
   const stop = useRef<(() => void) | null>(null);
-  const queue = useRef<Recording[]>([]);
+  const pending = useRef<Recording | null>(null);
   useEffect(() => () => { session.current?.abort(); }, []);
+  useEffect(() => () => { if (playback) URL.revokeObjectURL(playback); }, [playback]);
+  useEffect(() => { try { setBrowserService(localStorage.getItem("studio.reel.browserSpeech") === "1"); } catch {} }, []);
 
-  async function readPhrase(recording: Recording, signal: AbortSignal) {
+  async function read(recording: Recording, signal: AbortSignal) {
     const endpoint = "/cards/" + encodeURIComponent(cardId) + "/dictation/" + recording.id;
-    let result = await productionRequest<Result>(endpoint, {
-      method: "POST", headers: {"Content-Type": recording.blob.type.split(";")[0]}, body: recording.blob, signal,
-    }, csrf);
-    let pollDelay = 750;
-    while (["running", "queued", "retrying"].includes(result.status)) {
-      await new Promise(resolve => setTimeout(resolve, pollDelay));
-      pollDelay = Math.min(pollDelay * 1.25, 3000);
+    let result = await productionRequest<Result>(endpoint,{method:"POST",signal,headers:{"Content-Type":recording.blob.type.split(";")[0]},body:recording.blob},csrf);
+    let delay = 600;
+    while (["queued","running","retrying"].includes(result.status)) {
+      await new Promise(resolve => setTimeout(resolve,delay));
       signal.throwIfAborted();
-      result = await productionRequest<Result>(endpoint, {signal});
+      result = await productionRequest<Result>(endpoint,{signal});
+      delay = Math.min(delay * 1.3,1800);
     }
     if (result.errorCode === "no_dictation_speech") return "";
     if (!result.text?.trim()) {
-      // A terminal job cannot be rerun under its old ID. Network retries retain their ID.
       recording.id = crypto.randomUUID();
-      throw new Error(result.error || "Речь не распознана.");
+      throw new Error(result.error || "Студия не получила расшифровку.");
     }
     return result.text.trim();
   }
 
-  async function start(retryOnly = false) {
+  function settle(controller: AbortController, text: string, message: string) {
+    if (controller.signal.aborted || session.current !== controller) return;
+    if (text) onTranscript(text);
+    else onPartial("");
+    session.current = null; stop.current = null;
+    setState("idle"); onBusy(false); setRetryable(Boolean(pending.current)); setNotice(message);
+  }
+
+  async function transcribeFinal(controller: AbortController) {
+    const recording = pending.current;
+    if (!recording) return;
+    try {
+      const text = await read(recording,controller.signal);
+      if (controller.signal.aborted) return;
+      if (text) pending.current = null;
+      else recording.id = crypto.randomUUID();
+      settle(controller,text,text ? "Расшифровка добавлена в сообщение" : "В записи не удалось разобрать речь. Можно прослушать её и повторить.");
+    } catch (e) {
+      settle(controller,"",errorText(e));
+    }
+  }
+
+  async function start(retry = false) {
     if (session.current) return;
     const controller = new AbortController();
     const {signal} = controller;
     session.current = controller;
-    onBusy(true); setRetryable(false); setState(retryOnly ? "processing" : "starting");
-    setNotice(retryOnly ? "Распознаём оставшуюся запись…" : "");
-    let stopped = retryOnly;
-    let draining = false;
-    let accepted = false;
-    let failed = "";
-    let provisional = "";
-    let capturing = false;
-    function finish() {
-      if (!stopped || capturing || draining || signal.aborted || session.current !== controller) return;
-      if (provisional && !queue.current.length) { onTranscript(provisional); accepted = true; }
-      else onPartial("");
-      session.current = null; stop.current = null;
-      setState("idle"); onBusy(false); setRetryable(Boolean(queue.current.length));
-      setNotice(failed || (accepted ? "Расшифровка добавлена в сообщение" : "Речь не обнаружена. Проверьте выбранный микрофон."));
+    setRetryable(false); onBusy(true); onPartial("");
+    if (retry && pending.current) {
+      setState("processing"); setNotice("Распознаём сохранённую запись…");
+      await transcribeFinal(controller);
+      return;
     }
-    async function drain() {
-      if (draining || signal.aborted || failed) return;
-      draining = true;
-      try {
-        while (queue.current.length) {
-          const phrase = await readPhrase(queue.current[0], signal);
-          signal.throwIfAborted();
-          queue.current.shift();
-          if (phrase) {
-            provisional = ""; accepted = true; onTranscript(phrase);
-          }
-        }
-      } catch (e) {
-        if (!signal.aborted) { failed = errorText(e); stop.current?.(); }
-      } finally { draining = false; finish(); }
-    }
-    if (retryOnly) { void drain(); return; }
-    queue.current = [];
+    setState("starting"); setNotice("Включаем микрофон…");
     let stream: MediaStream | undefined;
-    let capture: MediaRecorder | undefined;
-    let recognition: SpeechRecognitionLike | undefined;
-    let locallyRecognizing = false;
-    let finalLocalText = false;
-    let localStopped: Promise<boolean> | undefined;
-    let finishLocal: ((complete: boolean) => void) | undefined;
-    let boundary: ReturnType<typeof setTimeout> | undefined;
-    let deadline: ReturnType<typeof setTimeout> | undefined;
+    let recorder: MediaRecorder | undefined;
     let audio: AudioContext | undefined;
+    let recognition: SpeechRecognitionLike | undefined;
+    let sourceNode: MediaStreamAudioSourceNode | undefined;
+    let pcmNode: AudioWorkletNode | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let ended = false;
+    let localActive = false;
+    let nativeText = "";
+    let nativeFinal = false;
+    let waitNative: ((ok: boolean) => void) | undefined;
+    let nativeStop: Promise<boolean> | undefined;
+    let interim: Promise<void> | undefined;
+    let previousSnapshot = 0;
+    let interimDisabled = false;
+    let spoken = false;
+    let length = 0;
+    const samples: Float32Array[] = [];
+    const chunks: Blob[] = [];
+    const created = () => crypto.randomUUID();
+    let started = 0;
     function release() {
-      clearTimeout(boundary); clearTimeout(deadline);
+      clearInterval(timer);
       if (recognition) {
-        recognition.onend = null; recognition.onresult = null; recognition.onerror = null;
-        try { recognition.abort(); } catch { /* It may already have stopped. */ }
+        recognition.onend = null; recognition.onerror = null; recognition.onresult = null;
+        try { recognition.abort(); } catch {}
       }
+      pcmNode?.disconnect(); sourceNode?.disconnect();
+      if (audio && audio.state !== "closed") void audio.close().catch(() => {});
       stream?.getTracks().forEach(track => track.stop());
-      if (audio) void audio.close().catch(() => {});
     }
-    signal.addEventListener("abort", () => {
-      stopped = true;
-      if (capture?.state === "recording") capture.stop();
+    function end() {
+      if (ended) return;
+      ended = true; clearInterval(timer);
+      setState("processing"); setNotice("Завершаем диктовку…");
+      if (localActive && recognition) {
+        nativeStop = new Promise(resolve => {
+          const timeout = setTimeout(() => resolve(false),1000);
+          waitNative = complete => { clearTimeout(timeout); resolve(complete); };
+        });
+        try { recognition.stop(); } catch { waitNative?.(false); }
+      }
+      if (recorder?.state === "recording") recorder.stop();
+    }
+    signal.addEventListener("abort",() => {
+      ended = true;
+      if (recorder?.state === "recording") recorder.stop();
       release();
-    }, {once:true});
+    },{once:true});
+
     try {
-      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") throw new Error("Откройте Студию в браузере с доступом к микрофону.");
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined")
+        throw new Error("Откройте Студию в браузере с доступом к микрофону.");
+      stream = await navigator.mediaDevices.getUserMedia({audio:true});
+      if (signal.aborted) { release(); return; }
       const type = formats.find(format => MediaRecorder.isTypeSupported(format));
-      if (!type) throw new Error("Браузер не поддерживает формат записи микрофона.");
-      stream = await navigator.mediaDevices.getUserMedia({audio: true});
-      if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
-      capture = new MediaRecorder(stream, {mimeType:type, audioBitsPerSecond:64000});
-      let analyser: AnalyserNode | undefined;
+      recorder = new MediaRecorder(stream,{...(type ? {mimeType:type} : {}),audioBitsPerSecond:64000});
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      recorder.onerror = () => end();
+      recorder.onstop = async () => {
+        if (signal.aborted) return;
+        ended = true; clearInterval(timer);
+        const blob = new Blob(chunks,{type:recorder?.mimeType || type || "audio/webm"});
+        if (blob.size) setPlayback(URL.createObjectURL(blob));
+        const localComplete = nativeStop && await nativeStop && nativeFinal && nativeText;
+        release();
+        if (signal.aborted) return;
+        if (localComplete) {
+          pending.current = null; settle(controller,nativeText,"Расшифровка добавлена в сообщение"); return;
+        }
+        if (!blob.size || blob.size > maxSize) {
+          settle(controller,"",blob.size ? "Запись слишком велика. Запишите более короткое сообщение." : "Микрофон не передал звук."); return;
+        }
+        pending.current = {id:created(),blob};
+        setState("processing"); setNotice("Распознаём полную запись…");
+        // Keep the whole recording until a final result arrives. A preview never appends text to the draft.
+        await interim;
+        if (!signal.aborted) await transcribeFinal(controller);
+      };
+      stop.current = end;
+      pending.current = null; setPlayback("");
+      started = performance.now();
+      recorder.start(250);
+      setState("recording"); setNotice("Слушаю. Студия покажет текст первой фразы во время записи.");
+
       try {
         audio = new AudioContext();
-        analyser = audio.createAnalyser();
-        audio.createMediaStreamSource(stream).connect(analyser);
-        void audio.resume().catch(() => {});
-      } catch { /* MediaRecorder also works on browsers without a level meter. */ }
-      const level = new Uint8Array(analyser?.fftSize || 0);
-      let chunks: Blob[] = [];
-      let bytes = 0;
-      let startedAt = 0;
-      let quietSince = 0;
-      let digitalSilenceSamples = 0;
-      let audible = false;
-      function checkBoundary() {
-        if (stopped || signal.aborted || capture?.state !== "recording") return;
-        const now = performance.now();
-        if (analyser && audio?.state === "running") {
-          analyser.getByteTimeDomainData(level);
-          if (level.some(value => value < 127 || value > 129)) audible = true;
-          else digitalSilenceSamples++;
-          const quiet = level.every(value => Math.abs(value - 128) < 6);
-          quietSince = quiet ? quietSince || now : 0;
-        }
-        const elapsed = now - startedAt;
-        if (locallyRecognizing && !provisional && elapsed >= 4000) {
-          locallyRecognizing = false;
-          recognition?.abort();
-          setNotice("Диктовка через Студию. Говорите с паузами между фразами.");
-        }
-        // Feed the single worker one phrase at a time. While it is busy keep recording into the next phrase.
-        if (!locallyRecognizing && !draining && !queue.current.length && elapsed >= 2000 && ((quietSince && now - quietSince >= 300) || elapsed >= 8000)) {
-          capture.stop();
-        } else boundary = setTimeout(checkBoundary, 150);
-      }
-      function beginPhrase() {
-        chunks = []; bytes = 0; quietSince = 0; digitalSilenceSamples = 0; audible = false;
-        startedAt = performance.now();
-        capture!.start(400);
-        boundary = setTimeout(checkBoundary, 300);
-      }
-      function end() {
-        if (stopped) return;
-        stopped = true;
-        clearTimeout(boundary); clearTimeout(deadline);
-        setState("processing"); setNotice("Завершаем диктовку…");
-        if (locallyRecognizing && recognition) {
-          localStopped = new Promise(resolve => {
-            const timeout = setTimeout(() => resolve(false), 800);
-            finishLocal = ok => { clearTimeout(timeout); resolve(ok); };
-          });
-          try { recognition.stop(); } catch { finishLocal?.(false); }
-        }
-        if (capture?.state === "recording") capture.stop();
-      }
-      stop.current = end;
-      capture.ondataavailable = event => {
-        if (event.data.size) { chunks.push(event.data); bytes += event.data.size; }
-        if (bytes >= maxSize) end();
-      };
-      capture.onerror = () => { failed = "Микрофон прервал запись."; end(); };
-      capture.onstop = async () => {
-        if (signal.aborted) return;
-        clearTimeout(boundary);
-        const localComplete = localStopped && await localStopped && finalLocalText && provisional && !failed;
-        if (signal.aborted) return;
-        if (localComplete) { accepted = true; }
-        else if (bytes > 0 && bytes <= maxSize && (audible || digitalSilenceSamples < 10)) {
-          queue.current.push({id:crypto.randomUUID(), blob:new Blob(chunks, {type:capture!.mimeType})});
-        } else if (bytes > maxSize) { failed = "Запись превысила ограничение размера."; stopped = true; }
-        if (!stopped) beginPhrase();
-        else { capturing = false; release(); }
-        void drain(); finish();
-      };
-      // Only request on-device recognition. On other browsers phrases go to the Studio's own worker.
+        const context = audio;
+        void context.resume().catch(() => {});
+        sourceNode = context.createMediaStreamSource(stream);
+        await context.audioWorklet.addModule("/audio/reel-dictation-pcm.js");
+        if (ended || signal.aborted) return;
+        pcmNode = new AudioWorkletNode(context,"reel-dictation-pcm",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+        pcmNode.port.onmessage = event => {
+          if (ended || signal.aborted) return;
+          const block: Float32Array = event.data;
+          if (!spoken) spoken = block.some(value => Math.abs(value) > 0.005);
+          samples.push(block); length += block.length;
+        };
+        sourceNode.connect(pcmNode); pcmNode.connect(context.destination);
+      } catch { /* Encoded MediaRecorder slices still carry a WebM/MP4 prefix on supported browsers. */ }
+      if (ended || signal.aborted) return;
       const Speech = getSpeechRecognitionCtor();
       if (Speech) {
         try {
           recognition = new Speech();
-          if ("processLocally" in recognition) {
-            recognition.processLocally = true; recognition.lang = "ru-RU";
-            recognition.continuous = true; recognition.interimResults = true;
+          if (browserService || "processLocally" in recognition) {
+            if ("processLocally" in recognition) recognition.processLocally = !browserService;
+            recognition.lang = "ru-RU"; recognition.continuous = true; recognition.interimResults = true;
             recognition.onresult = event => {
-              if (signal.aborted || !locallyRecognizing) return;
-              provisional = Array.from(event.results, result => result[0]?.transcript.trim()).filter(Boolean).join(" ");
-              finalLocalText = Array.from(event.results).every(result => result.isFinal);
-              onPartial(provisional);
+              if (signal.aborted || !localActive) return;
+              nativeText = Array.from(event.results,r => r[0]?.transcript.trim()).filter(Boolean).join(" ");
+              nativeFinal = !!nativeText && Array.from(event.results).every(r => r.isFinal);
+              if (nativeText) onPartial(nativeText);
             };
-            const localEnded = (ok: boolean) => {
-              finishLocal?.(ok && locallyRecognizing);
-              locallyRecognizing = false;
-              if (!stopped && !signal.aborted) setNotice("Диктовка через Студию. Говорите с паузами между фразами.");
-            };
-            recognition.onerror = () => localEnded(false);
-            recognition.onend = () => localEnded(true);
-            locallyRecognizing = true; recognition.start();
+            recognition.onend = () => { waitNative?.(localActive); localActive = false; };
+            recognition.onerror = () => { waitNative?.(false); localActive = false; };
+            localActive = true; recognition.start();
           }
-        } catch { locallyRecognizing = false; }
+        } catch { localActive = false; }
       }
-      capturing = true; beginPhrase(); setState("recording");
-      setNotice(locallyRecognizing ? "Слушаю. Слова появляются в поле сообщения." : "Диктовка через Студию. Говорите с паузами между фразами.");
-      deadline = setTimeout(end, 90000);
+      timer = setInterval(() => {
+        if (ended || signal.aborted) return;
+        const elapsed = performance.now() - started;
+        if (elapsed >= 90000) { end(); return; }
+        if (interim || interimDisabled || (localActive && nativeText) || elapsed < 2750 || elapsed - previousSnapshot < 2750) return;
+        let blob: Blob;
+        if (samples.length && audio) {
+          if (!spoken || length < audio.sampleRate * 2) return;
+          blob = wavSnapshot(samples,audio.sampleRate,length);
+        } else blob = new Blob(chunks,{type:recorder?.mimeType || type || "audio/webm"});
+        if (!blob.size || blob.size > maxSize) return;
+        previousSnapshot = elapsed;
+        interim = read({id:created(),blob},signal).then(text => {
+          if (!signal.aborted && text && !(localActive && nativeText)) onPartial(text);
+        }).catch(() => { interimDisabled = true; }).finally(() => { interim = undefined; });
+      },250);
     } catch (e) {
       release();
-      if (!signal.aborted) {
-        failed = e instanceof DOMException && e.name === "NotAllowedError"
-          ? "Разрешите доступ к микрофону в настройках браузера." : errorText(e);
-        stopped = true; capturing = false; finish();
-      }
+      settle(controller,"",e instanceof DOMException && e.name === "NotAllowedError" ? "Разрешите доступ к микрофону в настройках браузера." : errorText(e));
     }
   }
+
   return <>
     <button type="button" data-testid="reel-dictation" aria-label={state === "recording" ? "Остановить диктовку" : "Продиктовать сообщение"}
       disabled={(disabled && state === "idle") || state === "processing" || state === "starting"}
@@ -232,6 +253,13 @@ export function ReelDictation({cardId, csrf, onTranscript, onPartial, disabled, 
       {state === "recording" ? <><Square size={16}/> Стоп</> : <Mic size={18}/>}
     </button>
     {notice && <small role="status">{notice}</small>}
+    {playback && <audio controls preload="metadata" src={playback} aria-label="Прослушать свою запись"/>}
     {state === "idle" && retryable && <button type="button" disabled={disabled} onClick={() => void start(true)}>Повторить распознавание</button>}
+    {state === "idle" && <details><summary>Распознавание речи</summary><label>
+      <input type="checkbox" checked={browserService} onChange={e => {
+        setBrowserService(e.target.checked);
+        try { localStorage.setItem("studio.reel.browserSpeech",e.target.checked ? "1" : "0"); } catch {}
+      }}/> Использовать сервис браузера для живого текста. Браузер может передавать ему запись.
+    </label></details>}
   </>;
 }

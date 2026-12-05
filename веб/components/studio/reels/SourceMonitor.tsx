@@ -7,7 +7,7 @@ import styles from "./edit-desk.module.css";
 
 export type MonitorSource = {
   key: string; title: string; native?: string; embed?: string; original?: string;
-  assetId?: string; referenceId?: string; jobId?: string; audio?: boolean;
+  assetId?: string; referenceId?: string; jobId?: string; audio?: boolean; image?: boolean;
 };
 
 export function SourceMonitor({source, emptyLabel, initialTime, onTime}: {
@@ -38,7 +38,8 @@ export function SourceMonitor({source, emptyLabel, initialTime, onTime}: {
   }
   return <div className={styles.monitor} data-testid="reel-source-monitor">
     <div className={styles.monitorScreen}>
-      {isNative && source?.audio ? <audio controls preload="metadata" src={source.native} aria-label={source.title}
+      {isNative && source?.image ? <img src={source.native} alt={source.title}
+        onError={() => { if (source.embed) setUseProvider(true); else setMessage("Не удалось показать изображение."); }}/> : isNative && source?.audio ? <audio controls preload="metadata" src={source.native} aria-label={source.title}
         onLoadedMetadata={e => { const el = e.currentTarget; if (Number.isFinite(el.duration)) el.currentTime = Math.min(restorePosition.current,el.duration); }}
         onTimeUpdate={e => onTime(e.currentTarget.currentTime)}
         onError={() => { if (source.embed) setUseProvider(true); else setMessage("Не удалось воспроизвести аудиофайл."); }}/> : isNative ? <video ref={player} src={source?.native} preload="metadata" playsInline aria-label={source?.title}
@@ -56,7 +57,7 @@ export function SourceMonitor({source, emptyLabel, initialTime, onTime}: {
       /> : source?.embed ? <iframe src={source.embed} title={source.title} loading="lazy" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" /> :
         <div className={styles.emptyScreen}><Clapperboard size={34} strokeWidth={1.25}/><span>{emptyLabel}</span></div>}
     </div>
-    {isNative && !source?.audio && <div className={styles.transport}>
+    {isNative && !source?.audio && !source?.image && <div className={styles.transport}>
       <div className={styles.times}><output aria-label="Текущее время">{timecode(position)}</output><span>{timecode(duration)}</span></div>
       <input className={styles.timeline} type="range" min={0} max={duration || 0} step={0.05}
         disabled={!duration} value={Math.min(position,duration)} aria-label="Позиция видео" aria-valuetext={timecode(position)}

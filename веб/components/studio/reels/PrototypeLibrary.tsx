@@ -172,7 +172,6 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
         method: "POST", body: JSON.stringify({}),
       }, csrf);
       if(script) await productionRequest(`/cards/${card.id}/story`,{method:"POST",body:JSON.stringify({action:"generate",requestId:crypto.randomUUID()})},csrf);
-      setSelected(null);
       onCard(card,script ? "script" : "source");
     });
   }

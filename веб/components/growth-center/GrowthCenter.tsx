@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { StudioModuleIcon } from "../studio/StudioModuleIcon";
 import { noProductionModules, useStudioCatalog } from "../studio/useStudioCatalog";
 import type { StudioModule } from "../studio/modules";
@@ -17,7 +18,7 @@ import { analyticsModuleId, currentMonth, displayMonth, displayValue, funnelStag
 import analyticsStyles from "./dynamics.module.css";
 import styles from "./workspace.module.css";
 
-type Props = {productionModules?:StudioModule[]; initialModule?:string; initialMonth?:string; initialReport?:GrowthAnalytics | null};
+type Props = {productionModules?:(StudioModule & {moduleIds?: string[]})[]; initialModule?:string; initialMonth?:string; initialReport?:GrowthAnalytics | null};
 
 export function GrowthCenter({productionModules=noProductionModules, initialModule="all", initialMonth, initialReport=null}:Props) {
   const catalog = useStudioCatalog(productionModules);
@@ -28,28 +29,24 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
   const workspace = useGrowthWorkspace();
   const { view, error } = workspace;
   const [activeStage, setSelectedStage] = useState<WorkspaceStageId>("awareness");
-  const [requestedMonth, setMonth] = useState(initialMonth);
-  const [moduleId, setModuleId] = useState(analyticsModuleId(initialModule));
-  const selectedFormat = formats.find(f => f.id === moduleId);
+  const searchParams = useSearchParams();
+  // Browser history can move between the HTML response and hydration.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
+  const params = hydrated ? searchParams : null;
+  const rawModule = params?.get("module") ?? "";
+  const formatId = productionModules.find(format => format.moduleIds?.includes(rawModule))?.id ?? rawModule;
+  const selectedFormat = formats.find(format => format.id === analyticsModuleId(params ? formatId : initialModule));
+  const moduleId = selectedFormat?.id ?? "all";
+  const rawMonth = params ? params.get("month") : initialMonth;
+  const requestedMonth = rawMonth && isAnalyticsMonth(rawMonth) && rawMonth <= currentMonth() ? rawMonth : undefined;
   const stages = useMemo(() => funnelStages(moduleId), [moduleId]);
   const selected = stages.find(s => s.id === activeStage) ?? stages[0];
   const selectedStage = selected.id;
-  const analytics = useGrowthAnalytics(requestedMonth, moduleId, initialReport);
+  const matchingReport = initialReport && (initialReport.module ?? "all") === moduleId && (!requestedMonth || initialReport.month === requestedMonth) ? initialReport : null;
+  const analytics = useGrowthAnalytics(requestedMonth, moduleId, matchingReport);
   const month = requestedMonth || analytics.data?.month || currentMonth();
-  useEffect(() => {
-    function restore() {
-      const params = new URL(window.location.href).searchParams;
-      const selected = analyticsModuleId(params.get("module"));
-      const value = params.get("month");
-      const today = currentMonth();
-      setModuleId(formats.some(f=>f.id === selected) ? selected : "all");
-      setMonth(value && isAnalyticsMonth(value) && value <= today ? value : undefined);
-    }
-    window.addEventListener("popstate",restore);
-    return () => window.removeEventListener("popstate",restore);
-  },[formats]);
   function choose(id:string, period:string) {
-    setModuleId(id); setMonth(period);
     const url = new URL(window.location.href);
     if (id === "all") url.searchParams.delete("module"); else url.searchParams.set("module",id);
     url.searchParams.set("month",period);
@@ -61,11 +58,16 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
   return <div className={styles.workspace} data-testid="growth-center">
     <header className={analyticsStyles.growthHeading}>
       <h1>Ситуационный центр</h1>
-      <MonthSelector month={month} onChange={period => choose(moduleId,period)} />
-      <div className={analyticsStyles.formatRail} role="group" aria-label="Формат контента">
-        {[{id:"all",label:"Общие",icon:""},...formats].map(format =>
-          <motion.button type="button" key={format.id} data-testid={"growth-format-"+format.id} aria-pressed={moduleId===format.id}
-            onClick={()=>choose(format.id,month)} whileTap={reduce ? undefined : {scale:0.98}}><StudioModuleIcon moduleId={format.id} icon={format.icon} size={16}/>{format.label}</motion.button>)}
+      <div className={analyticsStyles.filters}>
+        <label className={analyticsStyles.moduleField}>
+          <StudioModuleIcon className={analyticsStyles.moduleIcon} moduleId={moduleId} icon={selectedFormat?.icon} size={17} />
+          <select aria-label="Модуль статистики" value={moduleId} onChange={event => choose(event.target.value, month)}
+            style={{paddingInlineStart: "var(--module-inset)"}}>
+            <option value="all">Общие</option>
+            {formats.map(format => <option key={format.id} value={format.id}>{format.label}</option>)}
+          </select>
+        </label>
+        <MonthSelector month={month} onChange={period => choose(moduleId,period)} />
       </div>
     </header>
     {error && <div className={styles.error} role="alert">{error}{!view && <button type="button" className={styles.textButton} onClick={() => { void workspace.refresh().then(workspace.clearError).catch(() => {}); }}>Повторить загрузку</button>}</div>}

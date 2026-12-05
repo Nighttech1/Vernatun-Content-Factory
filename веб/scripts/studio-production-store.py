@@ -193,7 +193,7 @@ def probe_limits():
 
 def probe(file, role):
     # No manifests or network protocols. MOV external data references stay disabled.
-    formats = "png_pipe" if role == "background" else "mov,matroska,webm,avi,wav,mp3,ogg,flac,aac"
+    formats = "png_pipe" if role == "background" else "mov,matroska,webm,avi,wav,mp3,ogg,flac,aac,jpeg_pipe,png_pipe,webp_pipe"
     args = ["ffprobe", "-v", "error", "-max_streams", "64", "-format_whitelist", formats, "-protocol_whitelist", "file",
             "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height,avg_frame_rate", "-of", "json", str(file)]
     try:
@@ -221,6 +221,11 @@ def probe(file, role):
         require("png_pipe" in formats and video.get("codec_name") == "png" and
                 0 < video.get("width",0) * video.get("height",0) <= 50_000_000, "invalid_media", 422)
         return {"width":video["width"],"height":video["height"]}, "image/png"
+    for name,codec,mime in (("jpeg_pipe","mjpeg","image/jpeg"),("png_pipe","png","image/png"),("webp_pipe","webp","image/webp")):
+        if name in formats:
+            require(role in ("footage","reference") and len(streams)==1 and video.get("codec_name")==codec
+                    and 0<video.get("width",0)*video.get("height",0)<=50_000_000,"invalid_media",422)
+            return {"width":video["width"],"height":video["height"],"hasAudio":False},mime
     if video:
         metadata.update(videoCodec=video["codec_name"], width=video["width"], height=video["height"])
         num, _, den = video.get("avg_frame_rate", "0/0").partition("/")
@@ -719,7 +724,7 @@ def folder_views(db, card):
 def sync_video_transfers(db, card_id):
     where, params = (" AND a.card=?", (card_id,)) if card_id else ("", ())
     for row in db.execute("""SELECT a.* FROM assets a LEFT JOIN drive_transfers t ON t.asset=a.id
-            WHERE t.asset IS NULL AND a.digest IS NOT NULL AND json_extract(a.info,'$.mime') LIKE 'video/%'""" + where, params).fetchall():
+            WHERE t.asset IS NULL AND a.digest IS NOT NULL AND (json_extract(a.info,'$.mime') LIKE 'video/%' OR (json_extract(a.info,'$.role') IN ('footage','reference') AND json_extract(a.info,'$.mime') IN ('image/jpeg','image/png','image/webp')))""" + where, params).fetchall():
         enqueue_transfer(db,row)
     pending = db.execute("""SELECT a.* FROM assets a JOIN drive_transfers t ON t.asset=a.id
                              WHERE t.receipt IS NULL""" + where, params).fetchall()
@@ -735,7 +740,7 @@ def sync_video_transfers(db, card_id):
             if valid and info.get("sourceDriveId"):
                 asset = data.get("asset") or {}
                 valid = (isinstance(asset,dict) and asset.get("size") == receipt["bytes"] and asset.get("sha256") == receipt["sha256"]
-                         and isinstance(asset.get("mime"),str) and asset["mime"].startswith(("video/","audio/"))
+                         and isinstance(asset.get("mime"),str) and (asset["mime"].startswith(("video/","audio/")) or asset["mime"] in ("image/jpeg","image/png","image/webp"))
                          and isinstance(asset.get("metadata"),dict) and isinstance(asset.get("name"),str) and bool(asset["name"].strip()))
                 if valid:
                     info.update(name=Path(asset["name"]).name[:200], mime=asset["mime"])
@@ -1275,13 +1280,13 @@ def edit_chat(db, c, p):
                 ref_id = linked["id"]
             else:
                 latest = db.execute("""SELECT id FROM assets WHERE card=? AND digest IS NOT NULL
-                                    AND (json_extract(info,'$.mime') LIKE 'video/%' OR json_extract(info,'$.mime') LIKE 'audio/%') ORDER BY rowid DESC LIMIT 1""", (c["id"],)).fetchone()
+                                    AND (json_extract(info,'$.mime') LIKE 'video/%' OR json_extract(info,'$.mime') LIKE 'audio/%' OR json_extract(info,'$.mime') LIKE 'image/%') ORDER BY rowid DESC LIMIT 1""", (c["id"],)).fetchone()
                 source_id = latest["id"] if latest else None
         if source_id:
             asset = row_by_id(db, "assets", c["id"], source_id)
             require(asset["digest"], "waiting_material", 409)
             source = asset_view(asset)
-            require(source["mime"].startswith(("video/","audio/")), "invalid_media", 422)
+            require(source["mime"].startswith(("video/","audio/")) or source["mime"] in ("image/jpeg","image/png","image/webp"), "invalid_media", 422)
             assets = [{k:v for k,v in source.items() if k != "url"}]
             source_name = source["name"]
         elif ref_id:

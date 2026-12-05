@@ -14,7 +14,7 @@ export const CHUNK = 768 * 1024;
 const slug = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const noStore = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
-const supported = ["video/mp4", "video/quicktime", "video/webm", "video/x-matroska", "video/x-msvideo", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a", "audio/ogg", "audio/webm", "audio/flac", "audio/aac", "image/png", "application/octet-stream"] as const;
+const supported = ["video/mp4", "video/quicktime", "video/webm", "video/x-matroska", "video/x-msvideo", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a", "audio/ogg", "audio/webm", "audio/flac", "audio/aac", "image/png", "image/jpeg", "image/webp", "application/octet-stream"] as const;
 const fileLabel = z.string().trim().min(1).max(200).regex(/^[^/\\\x00-\x1f\x7f]+$/);
 const note = z.string().max(12000);
 const links = z.array(z.object({ url: z.string().max(2000).refine(value => {
@@ -110,7 +110,7 @@ const messages: Record<string, string> = {
   chat_busy: "Дождитесь ответа на предыдущее сообщение.",
   chat_limit: "Эта беседа достигла лимита сохранённых сообщений.",
   invalid_parameters: "Проверьте поля карточки или файла.", limit_reached: "Недостаточно свободного места или достигнут лимит Студии.",
-  offset_conflict: "Позиция загрузки изменилась. Продолжите с подтверждённого байта.", invalid_media: "Файл не распознан как поддерживаемое видео или аудио.",
+  offset_conflict: "Позиция загрузки изменилась. Продолжите с подтверждённого байта.", invalid_media: "Файл не распознан как поддерживаемое видео, аудио или изображение.",
   probe_unavailable: "ffprobe на сервере недоступен.", job_not_ready: "Сначала завершите предыдущий этап и согласование.",
   music_rights_required: "Укажите разрешение на использование музыки.",
   invalid_drive_source: "Вставьте ссылку Google Диска на аудио, видео или папку с исходниками.",
@@ -126,6 +126,12 @@ export async function handleStudio(request: Request, parts: string[]) {
     if (request.method === "GET" || request.method === "HEAD") {
       const auth = await getWorkspaceAuth(authRequest(request), studioEnv(), sessionStore);
       if (!auth.authenticated) fail(auth.configured ? "authentication_required" : "workspace_auth_not_configured", auth.configured ? 401 : 503);
+      if (parts[0] === "reel-editor" && parts.length === 2 && slug.test(parts[1])) {
+        return json({card:await store("card", {cardId:parts[1]}), session:{
+          configured:auth.configured, authenticated:auth.authenticated, csrfToken:auth.csrfToken,
+          publicDevelopment:studioEnv().VERNATUN_PUBLIC_DEVELOPMENT === "1",
+        }});
+      }
     } else { await requireWorkspaceMutation(authRequest(request), studioEnv(), sessionStore); }
     return await dispatch(request, parts);
   } catch (error) {
