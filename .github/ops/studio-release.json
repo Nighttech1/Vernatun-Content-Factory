@@ -1,7 +1,6 @@
 {
-  "source": "69ca36e90f6305aa602db03e63263e3e22d5c7eb",
+  "source": "42356aeb78e258726c2a6229c9fdaefb868d402d",
   "previous": "05f8beffa4a76b3b2ac49ab28f8814f446d0a9e5",
   "attempt": 1,
-  "reuseInstalledAsr": true,
-  "buildOnly": true
+  "reuseInstalledAsr": true
 }
