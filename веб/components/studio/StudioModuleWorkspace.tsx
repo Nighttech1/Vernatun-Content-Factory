@@ -83,7 +83,7 @@ const GenerationDrawer = dynamic(
 const VerticalPostCarousel = dynamic(() => import("./workspace/VerticalPostCarousel").then(m => m.VerticalPostCarousel));
 const ProductionPanel = dynamic(() => import("./production/ProductionPanel").then(m => m.ProductionPanel));
 const PrototypeLibrary = dynamic(() => import("./reels/PrototypeLibrary").then(m => m.PrototypeLibrary));
-import { ensureReelDraft, errorText, ProductionError, type CardSummary, type Format } from "./production/client";
+import type { CardSummary, Format } from "./production/client";
 
 export type StudioModuleWorkspaceProps = {
   format?: Format;
@@ -100,40 +100,18 @@ function newDraftId(): string {
   return `draft-${Date.now().toString(36)}`;
 }
 
-function CreateReelButton({moduleId,csrf}: {moduleId: string; csrf?:string | null}) {
+function CreateReelButton({moduleId}: {moduleId: string}) {
   const router = useRouter();
-  const lock = useRef(false);
-  const [busy,setBusy] = useState(false);
-  const [error,setError] = useState("");
-  async function create() {
-    if (lock.current) return;
-    const url = new URL(window.location.href);
-    let id = url.searchParams.get("edit") === "new" ? url.searchParams.get("draft") : null;
-    if (!id) {
-      id = crypto.randomUUID();
-      url.search = new URLSearchParams({edit:"new",draft:id}).toString();
-      if (!csrf) {router.push(url.pathname+url.search);return;}
-      // The in-progress URL resumes the same ID on reload or after a lost response.
-      window.history.pushState(null,"",url);
-    }
-    if (!csrf) {router.refresh();return;}
-    lock.current = true;
-    setBusy(true);setError("");
-    try {
-      await ensureReelDraft(id,moduleId,csrf);
-      if (window.location.href === url.href) router.replace(url.pathname+"?edit="+id,{scroll:false});
-    } catch (failure) {
-      if (window.location.href !== url.href) return;
-      if (failure instanceof ProductionError && failure.status === 401) router.refresh();
-      else setError(errorText(failure));
-    } finally {lock.current=false;setBusy(false);}
-  }
-  return <form method="get" action={`/studio/${moduleId}`} onSubmit={event => {event.preventDefault();void create();}}>
+  const intent = useRef("");
+  return <form method="get" action={`/studio/${moduleId}`} onSubmit={event => {
+    event.preventDefault();
+    intent.current ||= crypto.randomUUID();
+    router.push(`/studio/${moduleId}?edit=new&draft=${intent.current}`);
+  }}>
     <input type="hidden" name="edit" value="new"/>
-    <button type="submit" disabled={busy} aria-busy={busy} data-testid={error ? "reel-create-retry" : "workspace-create-btn"} className={gallery.createLink}>
-      <Plus aria-hidden size={17}/>{error ? "Повторить создание" : moduleId === "youtube-shorts" ? "Создать Shorts" : "Создать рилс"}
+    <button type="submit" data-testid="workspace-create-btn" className={gallery.createLink}>
+      <Plus aria-hidden size={17}/>{moduleId === "youtube-shorts" ? "Создать Shorts" : "Создать рилс"}
     </button>
-    {error && <small role="alert">{error}</small>}
   </form>;
 }
 
@@ -497,7 +475,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
             <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] md:text-4xl">
               {mod?.label ?? moduleId}
             </h1>
-            {mod && reelEditor && format && <CreateReelButton moduleId={moduleId} csrf={ownerCsrf}/>}
+            {mod && reelEditor && format && <CreateReelButton moduleId={moduleId}/>}
             {mod ? (
               <div
                 data-testid="module-top-nav"

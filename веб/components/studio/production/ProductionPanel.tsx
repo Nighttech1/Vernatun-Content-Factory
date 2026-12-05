@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Clapperboard, LockKeyhole } from "lucide-react";
 import { usesReelEditor } from "../modules";
 import {ProductionCard} from "./ProductionCard";
-import {useRouter} from "next/navigation";
 import { ensureReelDraft, openProductionSession, productionRequest, errorText, ProductionError, type Card, type CardSummary, type Format } from "./client";
 import styles from "./production.module.css";
 
@@ -12,7 +11,7 @@ import styles from "./production.module.css";
 type Session = {configured: boolean; authenticated: boolean; publicDevelopment?: boolean; csrfToken?: string | null};
 const emptySession: Session = {configured: true, authenticated: false};
 
-export function ProductionPanel({format, onOwnerAccess, editTarget, onCards}: {format: Format; onOwnerAccess?: (csrf: string | null | undefined) => void; editTarget?: string | null; onCards?: (cards: CardSummary[]) => void}) {
+export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onCards}: {format: Format; onOwnerAccess?: (csrf: string | null | undefined) => void; editTarget?: string | null; draftId?:string; onCards?: (cards: CardSummary[]) => void}) {
   const reel = usesReelEditor(format.id);
   const editorId = reel && editTarget && editTarget !== "new" ? editTarget : null;
   const opening = useRef<{id:string; result:Promise<{card:Card; session:Session}>} | null>(null);
@@ -98,16 +97,16 @@ export function ProductionPanel({format, onOwnerAccess, editTarget, onCards}: {f
       <LockKeyhole size={18} aria-hidden="true" /><label>Пароль владельца<input autoComplete="current-password" type="password" id="production-create-entry" value={secret} data-testid="production-secret" onChange={e => setSecret(e.target.value)} required /></label>
       <button className={styles.primary} type="submit" data-testid="production-signin" disabled={busy || !secret}>{busy ? "Входим…" : "Войти в производство"}</button>
     </form>}
-    {session?.authenticated && session.csrfToken && (reel && editTarget === "new"
-      ? <NewReelDraft moduleId={format.id} csrf={session.csrfToken} onExpired={expired}/>
+    {session?.authenticated && session.csrfToken && (reel && editTarget === "new" && draftId
+      ? <NewReelDraft format={format} id={draftId} csrf={session.csrfToken} onExpired={expired}/>
       : editorId ? <ProductionCard key={editorId} id={editorId} initialCard={initialCard} format={format} csrf={session.csrfToken} onExpired={expired}/>
       : <CardLibrary key={format.id} format={format} csrf={session.csrfToken} onExpired={expired} onCards={onCards}/>)}
 
   </section>;
 }
 
-function NewReelDraft({moduleId, csrf, onExpired}: {moduleId: string; csrf: string; onExpired: () => void}) {
-  const router = useRouter();
+function NewReelDraft({format, id, csrf, onExpired}: {format:Format; id:string; csrf:string; onExpired:() => void}) {
+  const [created,setCreated] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -116,17 +115,11 @@ function NewReelDraft({moduleId, csrf, onExpired}: {moduleId: string; csrf: stri
       const signal = controller.signal;
       try {
         setError("");
-        const url = new URL(window.location.href);
-        let id = url.searchParams.get("draft");
-        // Record the creation id in this navigation before any network write. A reload,
-        // interrupted response or React remount must always resume the same operation.
-        if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
-          id = crypto.randomUUID();
-          url.searchParams.set("draft", id);
-          window.history.replaceState(window.history.state, "", url);
-        }
-        await ensureReelDraft(id,moduleId,csrf,signal);
-        if (!signal.aborted) router.replace("/studio/" + encodeURIComponent(moduleId) + "?edit=" + id,{scroll:false});
+        await ensureReelDraft(id,format.id,csrf,signal);
+        if (signal.aborted) return;
+        // The protected editor mounts here. No second Next navigation can race the committed POST.
+        window.history.replaceState(null,"",`/studio/${encodeURIComponent(format.id)}?edit=${id}`);
+        setCreated(true);
       } catch (err) {
         if (signal.aborted) return;
         if (err instanceof ProductionError && err.status === 401) onExpired();
@@ -138,7 +131,8 @@ function NewReelDraft({moduleId, csrf, onExpired}: {moduleId: string; csrf: stri
       document.addEventListener("prerenderingchange", start, {once:true});
     } else start();
     return () => { controller.abort(); document.removeEventListener("prerenderingchange", start); };
-  }, [moduleId, csrf, onExpired, attempt, router]);
+  }, [format.id,id,csrf,onExpired,attempt]);
+  if (created) return <ProductionCard id={id} format={format} csrf={csrf} onExpired={onExpired}/>;
   return error
     ? <div role="alert">{error} <button type="button" data-testid="reel-create-retry" onClick={() => setAttempt(n => n+1)}>Повторить создание</button></div>
     : <div aria-label="Создание черновика" aria-busy="true" className={styles.editorLoading}/>;

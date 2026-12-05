@@ -133,8 +133,9 @@ export function ReelDictation({cardId, csrf, onTranscript, onPartial, disabled, 
     let waitNative: ((ok: boolean) => void) | undefined;
     let nativeStop: Promise<boolean> | undefined;
     let interim: Promise<void> | undefined;
-    let lastPreview: {id:string; speechAt:number; acknowledged:Promise<void>; text?:string} | undefined;
+    let lastPreview: {id:string; speechAt:number; coversSpeech:boolean; acknowledged:Promise<void>; text?:string} | undefined;
     let lastSpeechAt = 0;
+    let pcmStartDelay = 0;
     let previousSnapshot = 0;
     let interimDisabled = false;
     let spoken = false;
@@ -199,7 +200,7 @@ export function ReelDictation({cardId, csrf, onTranscript, onPartial, disabled, 
         setState("processing"); setNotice("Распознаём полную запись…");
         const preview = lastPreview;
         // A complete WAV snapshot already contains all voiced samples if only silence followed.
-        if (preview && audio && preview.speechAt > 0 && preview.speechAt === lastSpeechAt && length-lastSpeechAt >= audio.sampleRate*0.45) {
+        if (preview && audio && preview.coversSpeech && preview.speechAt === lastSpeechAt && length-lastSpeechAt >= audio.sampleRate*0.45) {
           await interim;
           if (signal.aborted) return;
           if (preview.text) {
@@ -229,6 +230,7 @@ export function ReelDictation({cardId, csrf, onTranscript, onPartial, disabled, 
         pcmNode.port.onmessage = event => {
           if (ended || signal.aborted) return;
           const block: Float32Array = event.data;
+          if (!samples.length) pcmStartDelay = performance.now()-started - block.length/context.sampleRate*1000;
           samples.push(block); length += block.length;
           if (block.some(value => Math.abs(value) > 0.002)) { spoken = true; lastSpeechAt = length; }
         };
@@ -269,15 +271,23 @@ export function ReelDictation({cardId, csrf, onTranscript, onPartial, disabled, 
         const elapsed = performance.now() - started;
         if (interim || interimDisabled || (localActive && nativeText) || elapsed < 2750 || elapsed - previousSnapshot < 2750) return;
         let blob: Blob;
+        let coversSpeech = false;
         if (samples.length && audio) {
-          if (!spoken || length < audio.sampleRate * 2 || lastPreview?.speechAt === lastSpeechAt) return;
-          blob = wavSnapshot(samples,audio.sampleRate,length);
+          if ((!spoken && pcmStartDelay <= 150) || length < audio.sampleRate * 2 || lastPreview?.speechAt === lastSpeechAt) return;
+          if (pcmStartDelay <= 150) {
+            blob = wavSnapshot(samples,audio.sampleRate,length);
+            coversSpeech = true;
+          } else {
+            // MediaRecorder started before the worklet loaded. Preserve words spoken during that gap.
+            blob = new Blob(chunks,{type:recorder?.mimeType || type || "audio/webm"});
+            coversSpeech = length-lastSpeechAt >= audio.sampleRate*0.6;
+          }
         } else blob = new Blob(chunks,{type:recorder?.mimeType || type || "audio/webm"});
         if (!blob.size || blob.size > maxSize) return;
         previousSnapshot = elapsed;
         let acknowledge = () => {};
         const acknowledged = new Promise<void>(resolve => { acknowledge = resolve; });
-        const preview: NonNullable<typeof lastPreview> = {id:created(),speechAt:samples.length ? lastSpeechAt : 0,acknowledged};
+        const preview: NonNullable<typeof lastPreview> = {id:created(),speechAt:lastSpeechAt,coversSpeech,acknowledged};
         lastPreview = preview;
         interim = read({id:preview.id,blob,preview:true},signal,acknowledge).then(text => {
           preview.text = text;
