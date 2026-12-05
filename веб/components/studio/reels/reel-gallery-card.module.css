@@ -24,3 +24,5 @@
 .remove {position:absolute;top:6px;right:6px;z-index:2;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#111e;border:1px solid #ffffff50;color:white;}
 .remove:hover,.remove:focus-visible {background:#602421;color:white;}
 .card:has(.remove) .top {padding-right:48px;}
+
+.original {position:absolute;z-index:2;top:48px;left:4px;max-width:calc(100% - 8px);padding:5px 7px;border-radius:6px;color:white;background:#171717ec;font-size:clamp(11px,5cqw,14px);text-decoration:underline;}

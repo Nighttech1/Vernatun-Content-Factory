@@ -150,7 +150,7 @@ def html_evidence(document):
                     if link and "instagram.com/" in link:
                         self.parts.append(link)
                         parsed=urlsplit(public_url(link) or "")
-                        match=re.fullmatch(r"/(?:[\w.-]{1,30}/)?reels?/([\w-]{3,64})(?:/embed(?:/captioned)?)?/?", parsed.path,re.ASCII)
+                        match=re.fullmatch(r"/(?:[\w.-]{1,30}/)?(?:reels?|p)/([\w-]{3,64})(?:/embed(?:/captioned)?)?/?", parsed.path,re.ASCII)
                         if host_is(parsed.hostname or "", "instagram.com") and match:
                             self.reel_codes.add(match[1])
             if tag=="time" and attr.get("datetime"):
@@ -215,7 +215,7 @@ def public_page(url, timeout):
 
 
 def instagram_codes(document):
-    return set(re.findall(r'https?://(?:[\w.-]+\.)?instagram\.com/(?:[\w.-]{1,30}/)?reels?/([\w-]+)', document))
+    return set(re.findall(r'https?://(?:[\w.-]+\.)?instagram\.com/(?:[\w.-]{1,30}/)?(?:reels?|p)/([\w-]+)', document))
 
 
 def verify_sources(candidates, trace, guard):
@@ -241,6 +241,13 @@ def verify_sources(candidates, trace, guard):
                         if c.get("original_url") is None and e.get("fact")=="armenian_context" and source_type(u)=="open_web":
                             unresolved.setdefault(u,[]).append((index,quote))
                         expected_codes.setdefault(u,set()).update(instagram_codes(str(c.get("original_url",""))))
+    # A result may contain several genuine embeds. Their IDs are discovery leads only;
+    # each post still has to substantiate itself on Instagram.
+    publisher_urls=[u for u in trace["urls"] if source_type(u)=="open_web" and len(urlsplit(u).path)>3
+                    and not urlsplit(u).path.lower().endswith((".pdf",".jpg",".png",".xml"))]
+    for u in sorted(publisher_urls,key=lambda u: not (urlsplit(u).hostname.endswith(".am") or "armeni" in u.lower()))[:18]:
+        wanted.setdefault(u,[])
+    observed_codes=set()
     texts={u:" ".join(trace.get("snippets",{}).get(u,[])) for u in wanted}
     resolved={}
     opened=set()
@@ -248,7 +255,7 @@ def verify_sources(candidates, trace, guard):
     for u,quotes in list(wanted.items())[:40]:
         guard()
         snippet = clean_text(texts[u])
-        linked = source_type(u) != "open_web" or instagram_codes(texts[u]) == expected_codes[u]
+        linked = source_type(u) != "open_web" or bool(quotes and instagram_codes(texts[u]) == expected_codes.get(u,set()))
         if u not in unresolved and linked and all(clean_text(q) in snippet for q in quotes):
             continue
         remaining=deadline-time.monotonic()
@@ -259,6 +266,7 @@ def verify_sources(candidates, trace, guard):
         except (OSError,HTTPException,ValueError):
             page,codes="",set()
         if page:
+            observed_codes.update(codes)
             texts[u]+=" "+page
             opened.add(u)
             if len(codes)==1 and u in unresolved:
@@ -270,5 +278,6 @@ def verify_sources(candidates, trace, guard):
     for index,codes in resolved.items():
         if len(codes)==1:
             candidates[index]["original_url"]="https://www.instagram.com/reel/"+next(iter(codes))+"/"
+    trace["publisher_reels"]=["https://www.instagram.com/reel/"+code+"/" for code in sorted(observed_codes)]
     trace["page_text"]=texts
     trace["opened"]=sorted(opened)

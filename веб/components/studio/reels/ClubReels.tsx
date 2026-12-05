@@ -119,14 +119,15 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
       {visible.map(({post,card,tags:cardTags}) => {
         if (card) return <ReelGalleryCard draft key={card.id} onRemove={csrf && !shorts ? () => remove("draft",card.id) : undefined} title={card.title} description={card.brief} tags={cardTags} cover={card.coverUrl} href={"?edit=" + encodeURIComponent(card.id)}/>;
         if (!post) return null;
-        // Instagram sometimes returns /p/ permalinks for media marked REELS.
-        const embed = post.permalink && embedUrl(post.permalink.replace(/\/p\/([\w-]+)\/?$/, "/reel/$1/"));
-        const player = playing !== post.id ? undefined :
+        const embed = post.permalink && embedUrl(post.permalink);
+        const instagramUrl = embed?.startsWith("https://www.instagram.com/") ? embed.replace(/embed\/$/,"") : undefined;
+        const active = playing === post.id;
+        const player = !active ? undefined :
           post.mediaUrl && failedVideo !== post.id ? <video controls playsInline autoPlay preload="metadata" src={post.mediaUrl} poster={post.thumbUrl}
             aria-label={post.title} onError={() => setFailedVideo(post.id)}/> :
-          embed ? <iframe title={post.title} src={embed} allowFullScreen/> : <p role="status">Видео временно недоступно.</p>;
+          instagramUrl ? undefined : embed ? <iframe title={post.title} src={embed} allowFullScreen/> : <p role="status">Видео временно недоступно.</p>;
         return <ReelGalleryCard key={post.id} onRemove={csrf && !shorts ? () => remove("published",post.id) : undefined} tags={cardTags} title={post.title} description={post.description} cover={post.thumbUrl}
-          onOpen={() => setPlaying(post.id)} player={player} counts={post.reelMetrics || {}}/>;
+          onOpen={() => setPlaying(post.id)} player={player} originalUrl={active ? instagramUrl : undefined} counts={post.reelMetrics || {}}/>;
       })}
       {!visible.length && <p role="status" className={styles.empty}>{(query.trim() || activeTag) && items.length ? "По этому фильтру рилсов нет." : published ? loading ? "Загружаем рилсы…" : shorts ? "В ленте пока нет опубликованных Shorts." : "В ленте пока нет опубликованных рилсов." : "Черновиков пока нет."}</p>}
     </div>

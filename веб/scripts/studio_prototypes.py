@@ -325,6 +325,10 @@ def ingest(db, suggestions, cutoff, now):
             if not previous or checked >= previous["checked_at"]:
                 if previous:
                     previous_payload = json.loads(previous["payload"])
+                    if intel.get("verification_status")=="original_opened" and previous_payload.get("original_excerpt"):
+                        # Only replace an automatic source headline. Retain the owner's manual title.
+                        db.execute("UPDATE reel_prototypes SET title=? WHERE id=? AND source='scout' AND title=?",
+                                   (title.strip()[:240], ref_id, str(previous_payload["original_excerpt"])[:150]))
                     old_adaptation = previous_payload.get("adaptation_title")
                     if intel.get("armenian_context_excerpt") and isinstance(old_adaptation, str):
                         # Repair the old automatic title only if the owner has not renamed the reference.

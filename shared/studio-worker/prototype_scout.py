@@ -131,7 +131,7 @@ def edition(result, trace, settings, tags, ts, state, previous, excluded):
     if primary:
         primary[0]["intelligence"]["is_daily_favorite"]=True
     shortfall=len(primary)<settings["target_count"]
-    reason=(str(result.get("shortfall_reason") or "")[:650] or "Доступных новых Instagram Reels меньше заданного количества.") if shortfall else None
+    reason=(f"Instagram подтвердил {len(primary)} новых роликов из {settings['target_count']}.") if shortfall else None
     status=("partial" if primary else "empty") if shortfall else "ready"
     checked=source_checks(result,trace,settings)
     complete_failure = not seen and any(row["status"]=="unavailable" for row in checked) and not any(
@@ -255,7 +255,12 @@ def run_scout(folder, scratch, guard, *, now=None, find=search, logged_in=None):
         if logged_in is False:
             raise Failure("auth_required")
         with tempfile.TemporaryDirectory(dir=scratch,prefix="attempt-intelligence-") as tmp:
-            result,trace=find(Path(tmp),guard,ts,settings,tags,[":".join(k) for r in previous if (k:=key(r))]+excluded)
+            known=[":".join(k) for r in previous if (k:=key(r))]+excluded
+            # Recheck older editions in place so existing cards gain an author, caption, cover and metrics.
+            stale=sorted((r for r in previous if key(r) and key(r)[0]=="instagram" and (r.get("intelligence") or {}).get("virality_status")=="ranked"),
+                         key=lambda r: (r["intelligence"].get("verification_status")=="original_opened",r["intelligence"].get("last_checked_at","")))
+            refresh=[r for r in stale[:10] if key(r)[1] not in excluded and ":".join(key(r)) not in excluded]
+            result,trace=find(Path(tmp),guard,ts,settings,tags,known,**({"refresh":refresh} if refresh else {}))
         if not trace.get("queries"):
             raise Failure("live_search_unavailable")
         finish=ts if now is not None else time.time()

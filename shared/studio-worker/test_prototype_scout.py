@@ -39,7 +39,8 @@ def trace(rows):
             for row in c.get(field,[]):
                 url=row["source_url"]
                 pages[url]=pages.get(url,"")+" "+clean_text(row.get("excerpt") or row.get("evidence_excerpt"))
-    return {"queries":["test fixture search"],"urls":list(pages),"opened":list(pages),"page_text":pages}
+    originals={c["original_url"].rstrip("/").split("/")[-1]:{"caption":"Saying goodbye to my Armenian family takes another hour."} for c in rows}
+    return {"queries":["test fixture search"],"urls":list(pages),"opened":list(pages),"page_text":pages,"instagram_originals":originals}
 
 
 class Evidence(unittest.TestCase):
@@ -87,6 +88,7 @@ class Evidence(unittest.TestCase):
         with patch("intelligence_web.public_page",return_value=(c["original_url"],set())) as fetch:
             verify_sources([c],tr,lambda:None)
         fetch.assert_called_once()
+        tr["instagram_originals"]=trace([c])["instagram_originals"]
         self.assertEqual(self.check(c,tr)["original_url"],c["original_url"])
         with patch("intelligence_web.public_page",side_effect=TimeoutError):
             verify_sources([c],tr,lambda:None)
@@ -115,6 +117,7 @@ class Evidence(unittest.TestCase):
                     verify_sources([c],tr,lambda:None)
                 fetch.assert_called_once()
                 if accepted:
+                    tr["instagram_originals"]=trace([c])["instagram_originals"]
                     self.assertEqual(self.check(c,tr)["original_url"],link)
                 else:
                     self.assertIsNone(c["original_url"])
@@ -131,10 +134,25 @@ class Evidence(unittest.TestCase):
             self.assertFalse(options.get("public_search"))
             self.assertIn("Armenian family",prompt)
             return {"candidates":[]}
-        with patch("intelligence_search.model_json",side_effect=model) as call:
+        with patch("intelligence_search.model_json",side_effect=model) as call, patch("instagram_original.read_original",return_value=None):
             result,tr=search(Path("."),lambda:None,TS,settings,[],[])
         self.assertEqual(call.call_count,2)
         self.assertEqual((result["candidates"],tr["queries"]),([],["query 1"]))
+
+    def test_instagram_shell_is_not_a_public_reel(self):
+        from instagram_original import original_metadata
+        code="DViXxJUidaq"
+        html='<meta property="og:url" content="https://www.instagram.com/inter/reel/'+code+'/">' \
+             '<meta property="al:ios:url" content="instagram://media?id=3846741564060194474">' \
+             '<meta property="og:description" content="55K likes, 2,324 comments - inter on March 6, 2026: &quot;Armenian song&quot;.">'
+        result=original_metadata(code,html)
+        self.assertEqual((result["author"],result["published"],result["caption"]),("inter","2026-03-06","Armenian song"))
+        self.assertEqual([(m["metric"],m["value"]) for m in result["counts"]],[("likes",55000),("comments",2324)])
+        for body in ("<html>Log in</html>",html.replace(code,code.lower()),html.replace("4474","4473")):
+            self.assertIsNone(original_metadata(code,body))
+        c=candidate()
+        tr=trace([c]); tr["instagram_originals"]={}
+        with self.assertRaisesRegex(Rejected,"Instagram"): self.check(c,tr)
 
     def test_broad_format_and_optional_publication_date(self):
         c=candidate()
@@ -200,7 +218,7 @@ class Runs(unittest.TestCase):
         return ident
 
     def tick(self, rows=(), *, ts=TS, error=None):
-        def find(*_):
+        def find(*_, **kwargs):
             self.calls+=1
             if error: raise Failure(error)
             return {"candidates":rows,"source_checks":[],"shortfall_reason":None},trace(rows)

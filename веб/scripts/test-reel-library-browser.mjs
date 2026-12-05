@@ -60,7 +60,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     const checked=new Date().toISOString(), url="https://www.instagram.com/reel/QAVideoTest/", title="QA · новый Instagram Reel из разведки";
     const fresh={title,url,author:"fixture",tags:["Юмор"],discoveredAt:checked,metricSource:"live_web",
       intelligence:{armenian_context_excerpt:"Шутка про армянское застолье",platform:"instagram", platform_video_id:"QAVideoTest",original_url:url,author:"fixture",last_checked_at:checked,
-        virality_status:"ranked",video_analysis_method:"third_party_description",source_urls:[url],evidence:[{source_url:url,fact:"armenian_context",excerpt:"Шутка про армянское застолье"},{source_url:url,fact:"original_joke_mechanism",excerpt:"Гость берёт ещё одну долму после третьего прощания"}],
+        virality_status:"ranked",video_analysis_method:"third_party_description",source_urls:[url,"https://publisher.example/reel-review"],evidence:[{source_url:"https://publisher.example/reel-review",fact:"armenian_context",excerpt:"Издатель описал шутку из этого рилса"},{source_url:url,fact:"armenian_context",excerpt:"Шутка про армянское застолье"},{source_url:url,fact:"original_joke_mechanism",excerpt:"Гость берёт ещё одну долму после третьего прощания"}],
         metrics_source_url:url,views:234567,likes:null,metrics_measured_at:null,is_daily_favorite:true}};
     const result={...receipt,runId:receipt.requestId,status:"partial",reason:"Подтверждён один оригинал",deliveredCount:1,targetCount:5,lastAttemptAt:checked,lastSuccessAt:checked};
     await writeFile(path.join(scout,"reel-prototypes.json"),JSON.stringify([fresh,...sample,...rejected]));
@@ -71,6 +71,11 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     assert.equal(await library.locator("article button").first().getAttribute("aria-label"),title);
     await library.getByRole("button",{name:title,exact:true}).click();
     const proof=page.getByRole("dialog",{name:title});
+    const publication = proof.getByRole("link",{name:"Источник · publisher.example"});
+    await publication.waitFor();
+    assert.equal(await publication.getAttribute("href"),"https://publisher.example/reel-review");
+    await proof.getByText("Издатель описал шутку из этого рилса",{exact:true}).first().waitFor();
+    assert.equal(await proof.getByRole("link",{name:"Открыть в Instagram"}).getAttribute("href"),url);
     await proof.getByText("Фаворит подборки",{exact:false}).waitFor();
     await proof.getByRole("button",{name:"Отложить"}).click();
     await proof.waitFor({state:"detached"});
@@ -139,7 +144,17 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await library.getByRole("button",{name:"Сохранить",exact:true}).click();
     const dialog = page.getByRole("dialog",{name});
     await dialog.waitFor();
+    for (const width of [390,1366]) {
+      await page.setViewportSize({width,height:850});
+      const original = dialog.getByRole("link",{name:"Открыть в Instagram"});
+      assert.equal(await original.getAttribute("href"),"https://www.instagram.com/reel/VernatunTest1/");
+      assert.equal(await dialog.locator("iframe").count(),0);
+      const box = await original.boundingBox();
+      assert(box && box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y < 850);
+    }
+    await dialog.getByRole("button",{name:"Показать плеер Instagram"}).click();
     assert.equal(await dialog.locator("iframe").getAttribute("src"),"https://www.instagram.com/reel/VernatunTest1/embed/");
+    await dialog.getByRole("link",{name:"Открыть в Instagram"}).waitFor();
     await dialog.getByRole("button",{name:"Разобрать в чате"}).click();
     const desk = page.getByTestId("reel-edit-desk");
     const chat = desk.getByRole("region",{name:"Монтажный чат"});

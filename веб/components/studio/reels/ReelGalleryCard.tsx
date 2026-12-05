@@ -25,10 +25,11 @@ type Props = {
   tags?: string[];
   byline?: string;
   player?: ReactNode;
+  originalUrl?: string;
   onRemove?: () => Promise<void>;
 };
 
-export function ReelGalleryCard({title, description, cover, onOpen, href, counts, pinned, draft, tags, byline, player, onRemove}: Props) {
+export function ReelGalleryCard({title, description, cover, onOpen, href, counts, pinned, draft, tags, byline, player, originalUrl, onRemove}: Props) {
   const [removing, setRemoving] = useState(false);
   const [failedCover, setFailedCover] = useState<string | null>(null);
   const hasCover = Boolean(cover && cover !== failedCover);
@@ -50,6 +51,7 @@ export function ReelGalleryCard({title, description, cover, onOpen, href, counts
     {player || (href
       ? <a href={href} aria-label={title} className={styles.surface}>{face}</a>
       : <button type="button" aria-label={title} className={styles.surface} onClick={onOpen}>{face}</button>)}
+    {originalUrl && <a className={styles.original} href={originalUrl} target="_blank" rel="noopener noreferrer">Открыть в Instagram</a>}
     {onRemove && <button type="button" className={styles.remove} aria-label="Удалить из галереи" title="Удалить из галереи" disabled={removing}
       onClick={async () => {
         if (!window.confirm(`Удалить «${title}» из этой галереи?`)) return;

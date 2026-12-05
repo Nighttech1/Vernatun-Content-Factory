@@ -9,7 +9,7 @@ import { ReelFilters, matchesReel, uniqueTags, type ReelSort } from "./ReelFilte
 import { ReelGalleryCard } from "./ReelGalleryCard";
 import { ProductionVideoPicker } from "./ProductionVideoPicker";
 import { FindReels, type Runs } from "./FindReels";
-import { type Intel, ReferenceEvidence, intelSummary, num, objects, safeLink, textValue } from "./ReferenceEvidence";
+import { type Intel, ReferenceEvidence, intelSummary, num, objects, strings, safeLink, textValue } from "./ReferenceEvidence";
 import styles from "./prototypes.module.css";
 
 const metrics = {views: "Просмотры", likes: "Лайки", comments: "Комментарии", shares: "Репосты", saves: "Сохранения"};
@@ -178,15 +178,16 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
   }
   const all = data?.items || [];
   const feedByUrl = new Map(feed.flatMap(post => {
-    const url = post.permalink && embedUrl(post.permalink);
+    const url = post.sourceMode === "live" && post.permalink && embedUrl(post.permalink);
     return url ? [[url, post] as const] : [];
   }));
-  const enriched = all.map(row => {
+  function enrich(row: Prototype) {
     const sourceUrl = embedUrl(row.url);
     const post = sourceUrl ? feedByUrl.get(sourceUrl) : undefined;
     const caption = row.caption || post?.description;
-    return {...row, sourceUrl, caption, coverUrl: row.coverUrl || post?.thumbUrl, tags: row.tags};
-  });
+    return {...row, sourceUrl, caption, author:row.author || post?.username || null, coverUrl:row.coverUrl || post?.thumbUrl, mediaUrl:post?.mediaType === "VIDEO" ? post.mediaUrl : undefined};
+  }
+  const enriched = all.map(enrich);
   const tags = uniqueTags([...(data?.tags || []), ...enriched.flatMap(row => row.tags)]);
   const activeTag = tags.includes(tag) ? tag : "";
   const rows = enriched.filter(row => row.decision === "active" && matchesReel(query,activeTag,row.tags,row.title,row.caption,row.author,textValue(row.intelligence?.adaptation_description))).sort((a,b) => {
@@ -203,7 +204,7 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
       || Number(Boolean(b.intelligence?.is_daily_favorite))-Number(Boolean(a.intelligence?.is_daily_favorite))
       || (num(b.intelligence?.total_score) ?? -1)-(num(a.intelligence?.total_score) ?? -1);
   });
-  const detail = full?.id===selected ? full : all.find(row => row.id===selected);
+  const detail = full?.id===selected ? enrich(full) : enriched.find(row => row.id===selected);
   return <>
     <div ref={toolbar} data-reel-toolbar><header className={styles.heading}>
       <Film size={21} aria-hidden/><h2>Референсы</h2>
@@ -285,24 +286,42 @@ function liftLabel(item: Prototype) {
   return `Просмотры ×${ratio(item.views / c.medianViews)} · лайки ×${ratio(item.likes / c.medianLikes)}`;
 }
 
-function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis, findSimilar, close}: {item: Prototype; catalog:string[]; busy:boolean; error:string;
+function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis, findSimilar, close}: {item: Prototype & {mediaUrl?:string}; catalog:string[]; busy:boolean; error:string;
   save:(fields:Partial<Pick<Prototype,"tags"|"pinned"|"title"|"decision">>)=>Promise<boolean>; remove:()=>void; openAnalysis:(script?:boolean)=>void; findSimilar:()=>void; close:()=>void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [edit,setEdit] = useState(false);
   const [confirm,setConfirm] = useState(false);
   const src = embedUrl(item.url);
   const isDrive = src?.startsWith("https://drive.google.com/");
+  const instagram = src?.startsWith("https://www.instagram.com/");
+  const [showEmbed,setShowEmbed] = useState(false);
+  const [failedVideo,setFailedVideo] = useState("");
+  const [failedCover,setFailedCover] = useState("");
+  const directVideo = item.mediaUrl && item.mediaUrl !== failedVideo ? item.mediaUrl : null;
+  const evidence = objects(item.intelligence?.evidence);
+  const publisher = [...evidence.map(row => row.source_url), ...strings(item.intelligence?.source_urls)]
+    .map(safeLink).find(url => url && !embedUrl(url) && url !== item.url);
+  const excerpt = publisher && textValue(evidence.find(row => safeLink(row.source_url) === publisher && row.excerpt)?.excerpt);
   const viewsProof = objects(item.intelligence?.metric_snapshots).find(v=>v.metric==="views" && v.value===item.views && v.source_url===item.metricSourceUrl);
   const metricLabel = viewsProof?.source_type==="third_party" ? "Сторонний замер" : viewsProof?.source_type==="original_platform" ? "Площадка оригинала" : item.metricSource && sourceLabels[item.metricSource];
   useEffect(() => {const el=dialog.current; el?.showModal(); return () => {el?.close();};}, []);
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby="prototype-title" onCancel={e => {e.preventDefault(); close();}}>
     <header className={styles.heading}><h2 id="prototype-title">{item.title}</h2><button type="button" onClick={close} aria-label="Закрыть прототип"><X size={20}/></button></header>
-    <div className={styles.detail}><div className={styles.media}>{src && <iframe src={src} title={`Просмотр рилса «${item.title}»`} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>}
-      <a href={src ? item.url : undefined} target="_blank" rel="noopener noreferrer">{isDrive ? "Открыть в Google Диске" : "Открыть оригинал"} <ArrowUpRight size={16}/></a>
-      <small>{isDrive ? "Видео доступно только тем, кому открыт доступ на Диске. Если плеер просит войти, откройте файл на Диске." : "Для просмотра здесь автор должен разрешить встраивание публичного рилса."}</small></div>
+    <div className={styles.detail}><div className={styles.media}>
+      {src && <a href={instagram ? src.replace(/embed\/$/,"") : item.url} target="_blank" rel="noopener noreferrer">{instagram ? "Открыть в Instagram" : isDrive ? "Открыть в Google Диске" : "Открыть оригинал"} <ArrowUpRight size={16}/></a>}
+      {item.author && <strong>@{item.author.replace(/^@/,"")}</strong>}
+      {item.caption && item.caption !== item.title && <p>{item.caption}</p>}
+      {excerpt && excerpt !== item.caption && excerpt !== item.title && <p>{excerpt}</p>}
+      {publisher && <a href={publisher} target="_blank" rel="noopener noreferrer">Источник · {new URL(publisher).hostname.replace(/^www\./,"")} <ArrowUpRight size={15}/></a>}
+      {directVideo ? <video key={directVideo} src={directVideo} poster={item.coverUrl} controls playsInline preload="metadata" aria-label={item.title} onError={() => setFailedVideo(directVideo)}/> :
+        instagram && !showEmbed ? <>
+          {item.coverUrl && item.coverUrl !== failedCover && <img src={item.coverUrl} alt={`Обложка рилса «${item.title}»`} referrerPolicy="no-referrer" onError={() => setFailedCover(item.coverUrl || "")}/>}
+          <button type="button" onClick={() => setShowEmbed(true)}>Показать плеер Instagram</button>
+        </> : src && <iframe src={src} title={`Просмотр рилса «${item.title}»`} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>}
+      {isDrive && <small>Для просмотра нужен доступ к файлу на Диске.</small>}</div>
     <div className={styles.controls}><div className={styles.tags}>{item.tags.map(t => <span key={t}>#{t}</span>)}</div>
       <p>{item.source === "manual" ? "Добавлен вами" : "Подборка для клуба"} · {item.expiresAt && !item.pinned ? `До ${date.format(new Date(item.expiresAt))}` : "Хранится до ручного удаления"}</p>
-      {(item.source === "scout" || metricKeys.some(key => item[key] != null)) && <section className={styles.metrics} aria-label="Показатели рилса">
+      {metricKeys.some(key => item[key] != null) && <section className={styles.metrics} aria-label="Показатели рилса">
         <h3>Показатели рилса</h3>
         {item.comparison && <div><strong>{liftLabel(item)}</strong><p>Медиана по {item.comparison.sampleSize} предыдущим рилсам автора: {count.format(item.comparison.medianViews)} просмотров и {count.format(item.comparison.medianLikes)} лайков.</p></div>}
         <dl>{metricKeys.map(key => <div key={key}><dt>{metrics[key]}</dt><dd>{item[key] == null ? "Нет данных" : count.format(item[key])}</dd></div>)}</dl>

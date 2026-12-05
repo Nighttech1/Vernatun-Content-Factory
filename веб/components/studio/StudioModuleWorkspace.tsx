@@ -510,7 +510,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
               </div>
             ) : null}
           </div>
-          {mod && !isCarouselEngine ? (
+          {mod && !isCarouselEngine && !isCustomReels ? (
             <p className="max-w-2xl text-[var(--text-muted)]">
               {mod.description}
             </p>
@@ -574,7 +574,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                   openDraftsNonce={openDraftsNonce}
                   onSelectDraft={openDraftPreview}
                 />}
-                {isCustomReels ? <PrototypeLibrary csrf={ownerCsrf} onCard={(card, monitor) => openCard(card, monitor || "source")} feed={competitors}/> : competitorFeed}
+                {isCustomReels ? <PrototypeLibrary csrf={ownerCsrf} onCard={(card, monitor) => openCard(card, monitor || "source")} feed={[...competitors,...ours]}/> : competitorFeed}
               </div>
             </div>
           </>

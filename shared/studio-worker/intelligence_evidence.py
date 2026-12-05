@@ -135,6 +135,8 @@ def normalize(candidate, settings, trace, ts, tags):
     parsed = video_url(candidate.get("original_url"))
     require(parsed and parsed[0] == "instagram", "Требуется прямая ссылка на Instagram Reel")
     _, code, url = parsed
+    original=trace.get("instagram_originals",{}).get(code)
+    require(original,"Instagram не подтвердил открытый оригинал по этому адресу")
     pages = trace.get("page_text", {})
     traced = set(trace["urls"])
 
@@ -188,14 +190,14 @@ def normalize(candidate, settings, trace, ts, tags):
     metric_url = next((metrics[m]["source_url"] for m in METRICS if m in metrics),None)
     intel = {**counters,"platform":"instagram","platform_video_id":code,"original_url":url,
              "author":author,"published_at":published,"published_at_precision":precision if date else None,
-             "armenian_context_excerpt":topic,"original_excerpt":topic,"evidence":evidence,
+             "armenian_context_excerpt":topic,"original_excerpt":original["caption"],"evidence":evidence,
              "source_urls":list(dict.fromkeys(row["source_url"] for row in evidence)),
              "virality_status":"ranked","video_analysis_method":"third_party_description",
-             "verification_status":"original_opened" if any(video_url(u)==parsed for u in trace["opened"]) else "source_link",
+             "verification_status":"original_opened",
              "metric_snapshots":snapshots,"metrics_source_url":metric_url,"metrics_measured_at":None,
              "last_checked_at":iso(ts),"age_days":round((ts-date[0])/86400,2) if date else None,
              "tags":[],"is_daily_favorite":False}
-    return {"url":url,"title":topic[:150],"caption":topic,"author":author,"publishedAt":published,
+    return {"url":url,"title":original["caption"][:150],"caption":original["caption"],"coverUrl":original.get("cover"),"visualObservedAt":iso(ts),"author":author,"publishedAt":published,
             "tags":[],"discoveredAt":iso(ts),"metricSource":"live_web","metricSourceUrl":metric_url,
             "metricsObservedAt":None,**counters,"intelligence":intel}
 
