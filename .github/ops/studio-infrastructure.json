@@ -1,6 +1,5 @@
 {
-  "operation": "reclaim-archived-web",
-  "backupRelease": "51031e2f04f6be5c7731bd2f213a9adaaae50676",
-  "sha256": "c773cb05361026b481ce139b674d7a5874620455e8e527f46953a4349271e3cd",
+  "operation": "update-worker-software",
+  "previousWorker": "a06cd2f2843ae365a75d1a7a93e4f12c75c431c6",
   "attempt": 1
 }
