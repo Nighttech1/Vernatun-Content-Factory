@@ -56,6 +56,13 @@ jobs:
             ssh "${ssh_args[@]}" "$host" 'df -PB1 /opt/vernatun-media/worker'
             exit 0
           fi
+          if [[ "$op" = install-navigation-emblem ]]; then
+            revision="$(jq -er .source .github/ops/studio-release.json)"
+            [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+            digest="$(sha256sum веб/public/brand/vernatun-emblem-nav.webp | cut -d' ' -f1)"
+            ssh "${ssh_args[@]}" "$host" "bash -se -- '$revision' '$digest'" < scripts/studio/install-navigation-emblem.sh
+            exit 0
+          fi
           if [[ "$op" = verify-retry-archive ]]; then
             current="$(jq -er .previous .github/ops/studio-release.json)"
             [[ "$current" =~ ^[a-f0-9]{40}$ ]]
