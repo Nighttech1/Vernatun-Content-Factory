@@ -6,7 +6,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { currentMonth, displayMonth, moveMonth } from "./funnel-display";
 import styles from "./dynamics.module.css";
 
-export function MonthSelector({ month, onChange }: { month: string; onChange: (m: string) => void }) {
+export function MonthSelector({ month, onChange, disabled }: { month: string; disabled: boolean; onChange: (m: string) => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const control = useRef<HTMLDivElement>(null);
@@ -33,13 +33,13 @@ export function MonthSelector({ month, onChange }: { month: string; onChange: (m
   return <div ref={control} className={styles.period} onKeyDown={event => {
     if (event.key === "Escape" && open) { setOpen(false); trigger.current?.focus(); }
   }}>
-    <button type="button" aria-label="Предыдущий месяц" disabled={month <= "2000-01"} data-testid="growth-period-prev" onClick={() => choose(moveMonth(month, -1), false)}><ChevronLeft size={17} /></button>
-    <button ref={trigger} type="button" data-testid="growth-period-label" aria-expanded={open} aria-label={monthLabel} className={styles.monthName} onClick={() => setOpen(!open)}>
+    <button type="button" aria-label="Предыдущий месяц" disabled={disabled || month <= "2000-01"} data-testid="growth-period-prev" onClick={() => choose(moveMonth(month, -1), false)}><ChevronLeft size={17} /></button>
+    <button ref={trigger} type="button" disabled={disabled} data-testid="growth-period-label" aria-expanded={open} aria-label={monthLabel} className={styles.monthName} onClick={() => setOpen(!open)}>
       <CalendarDays size={16} aria-hidden />
       <span className={styles.fullMonth}>{monthLabel}</span>
       <span className={styles.compactMonth} aria-hidden>{displayMonth(month, "short")}</span>
     </button>
-    <button type="button" aria-label="Следующий месяц" disabled={month >= today} data-testid="growth-period-next" onClick={() => choose(moveMonth(month, 1), false)}><ChevronRight size={17} /></button>
+    <button type="button" aria-label="Следующий месяц" disabled={disabled || month >= today} data-testid="growth-period-next" onClick={() => choose(moveMonth(month, 1), false)}><ChevronRight size={17} /></button>
     {open && <motion.div className={styles.picker} initial={reduce ? false : { opacity: 0, y: -3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.14 }}>
       <label>Перейти к месяцу<input autoFocus type="month" data-testid="growth-period-input" value={month}
         min="2000-01" max={today} onChange={event => choose(event.target.value)} /></label>

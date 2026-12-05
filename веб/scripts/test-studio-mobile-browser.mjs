@@ -93,6 +93,18 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       data:{source:"site",events:[{kind:"visit",id:"qa-last-measured",personId:"qa-historical-reader",at:previous.toISOString()}]},
     });
     assert(historicVisit.ok());
+    const initialPage = await browser.newPage({javaScriptEnabled: false, ignoreHTTPSErrors: true});
+    try {
+      assert((await initialPage.goto(origin + "/growth")).ok());
+      await initialPage.getByTestId("growth-stage-awareness").locator("strong").filter({hasText:/^1$/}).waitFor();
+      const initialModule = initialPage.getByRole("combobox",{name:"Модуль статистики"});
+      assert(await initialModule.isDisabled(),"Список модулей до запуска интерфейса");
+      for (const control of ["prev","label","next"]) {
+        assert(await initialPage.getByTestId("growth-period-" + control).isDisabled(),"Переключатель месяца до запуска интерфейса");
+      }
+    } finally {
+      await initialPage.close();
+    }
     await visit("/growth", "growth-center-funnel");
     const awarenessCount = page.getByTestId("growth-stage-awareness").locator("strong");
     await awarenessCount.filter({hasText:/^1$/}).waitFor();

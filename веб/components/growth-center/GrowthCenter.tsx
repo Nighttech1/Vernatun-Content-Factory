@@ -61,13 +61,13 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
       <div className={analyticsStyles.filters}>
         <label className={analyticsStyles.moduleField}>
           <StudioModuleIcon className={analyticsStyles.moduleIcon} moduleId={moduleId} icon={selectedFormat?.icon} size={17} />
-          <select aria-label="Модуль статистики" value={moduleId} onChange={event => choose(event.target.value, month)}
+          <select aria-label="Модуль статистики" disabled={!hydrated} value={moduleId} onChange={event => choose(event.target.value, month)}
             style={{paddingInlineStart: "var(--module-inset)"}}>
             <option value="all">Общие</option>
             {formats.map(format => <option key={format.id} value={format.id}>{format.label}</option>)}
           </select>
         </label>
-        <MonthSelector month={month} onChange={period => choose(moduleId,period)} />
+        <MonthSelector disabled={!hydrated} month={month} onChange={period => choose(moduleId,period)} />
       </div>
     </header>
     {error && <div className={styles.error} role="alert">{error}{!view && <button type="button" className={styles.textButton} onClick={() => { void workspace.refresh().then(workspace.clearError).catch(() => {}); }}>Повторить загрузку</button>}</div>}
