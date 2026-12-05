@@ -489,10 +489,15 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     checks.carouselIntact = true;
     const board = await owner.context().newPage();
     board.on("pageerror", error => pageErrors.push({ path: new URL(board.url()).pathname, message: error.message }));
-    await board.goto(origin + "/studio/youtube-shorts");
+    const sessionUrl = origin + "/api/studio-production/session";
+    const delayGallerySession = route => new Promise(resolve => setTimeout(resolve, 300)).then(() => route.continue());
+    await board.route(sessionUrl,delayGallerySession);
+    await board.goto(origin + "/studio/youtube-shorts", {waitUntil:"domcontentloaded"});
     await board.getByRole("button", {name:"Создать Shorts"}).click();
     await board.waitForURL(url => url.pathname === "/studio/youtube-shorts" && url.searchParams.has("edit") && url.searchParams.get("edit") !== "new");
     const shortId = new URL(board.url()).searchParams.get("edit");
+    await board.unroute(sessionUrl,delayGallerySession);
+    await board.getByTestId("reel-edit-desk").waitFor();
     assert.equal((await json(await board.request.get(base + "/cards/" + shortId), "Shorts draft")).format,"youtube-shorts");
     await board.reload();
     await board.getByTestId("reel-edit-desk").getByRole("region",{name:"Монтажный чат"}).waitFor();
