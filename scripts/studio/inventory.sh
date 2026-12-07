@@ -77,3 +77,31 @@ for _ in range(2):
                 pass
     sleep(12)
 PY
+python3 -I - <<'PY'
+from pathlib import Path
+from time import sleep
+import subprocess, re
+unit = "vernatun-content-worker.service"
+group = subprocess.check_output(["systemctl","show","-p","ControlGroup","--value",unit],text=True).strip()
+assert group == "/system.slice/"+unit
+base = Path("/sys/fs/cgroup") / group.lstrip("/")
+for _ in range(2):
+    pids = {int(pid) for pid in (base/"cgroup.procs").read_text().split()}
+    for pid in pids:
+        proc = Path("/proc")/str(pid)
+        try:
+            if (proc/"comm").read_text().strip() != "ffmpeg":
+                continue
+            cmd = (proc/"cmdline").read_bytes().split(b"\0")
+            filt = next((cmd[i+1].decode() for i,a in enumerate(cmd[:-1]) if a==b"-vf"),"")
+            size = re.search(r"scale=([0-9]+:[0-9]+)",filt)
+            stat = (proc/"stat").read_text().rsplit(")",1)[1].split()
+            print("RENDER_RESOURCES",pid,stat[0],stat[11],stat[12],size.group(1) if size else "concat","hdr="+str("tonemap=" in filt),"zoom="+str("zoompan=" in filt),flush=True)
+        except (OSError, ValueError, IndexError):
+            continue
+    for field in ("memory.current","memory.events","memory.swap.current","cpu.stat"):
+        path = base/field
+        if path.is_file():
+            print("RENDER_RESOURCES",field,",".join(path.read_text().splitlines()),flush=True)
+    sleep(8)
+PY
