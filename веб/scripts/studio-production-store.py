@@ -1333,6 +1333,7 @@ def requests_rough_cut(message):
     text = " ".join(message.casefold().replace("ё", "е").split())
     text = re.sub(r'«[^»]*»|“[^”]*”|"[^"]*"', " ", text)
     visual = r"(?:видео|ролик|рилс|риелс|рилз|черновик|первую версию|черновой монтаж)"
+    assembly = rf"(?:с?монтировать|склеить|собрать\s+{visual}|нарезать[\s,]+(?:и\s+)?склеить)"
     # Dictation sometimes transcribes «смонтируй» as «смонтирую». Only accept
     # that first-person form when the speaker addresses the editor directly.
     action = (
@@ -1341,7 +1342,8 @@ def requests_rough_cut(message):
         rf"(?:собери(?:те)?|сделай(?:те)?|собирай)\s+(?:(?:мне|уже|наш|этот|нам|пожалуйста)\s+)*{visual}|"
         r"собери(?:те)?\s+(?:уже\s+)?по\s+(?:(?:моим|этим|моей|этой)\s+)?(?:тайм-?кодам|раскадровке)|"
         r"смонтирую\s+(?:ты|вы)\b|"
-        r"(?:можешь|можете|прошу|пора|давай(?:те)?|нужно|надо)\s+(?:(?:уже|просто|мне|нам)\s+)*(?:смонтировать|склеить)"
+        rf"(?:можешь|можете|прошу|пора|давай(?:те)?|нужно|надо|тебе осталось|вам осталось)\s+"
+        rf"(?:(?:уже|просто|мне|нам|все|только)\s+)*{assembly}"
     )
     decision = False
     for match in re.finditer(rf"\b(?:{action})\b", text):

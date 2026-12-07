@@ -268,7 +268,7 @@ async function test() {
     await writeFile(path.join(root,"results",failedBrief.id+".json"),JSON.stringify({
       jobId:failedBrief.id,cardId:"test-reel",type:"reel_edit_chat",status:"failed",error:{code:"engine_unavailable"},
     }));
-    for (const message of ["Пока не монтируй", "Как склеить эти кадры?", "Что значит «смонтируй»?",
+    for (const message of ["Пока не монтируй", "Не надо монтировать", "Как склеить эти кадры?", "Что значит «смонтируй»?",
                            "Я смонтирую сам", "Сначала обсудим хук"]) {
       const planning = await edit(message);
       assert(!planning.montage);
@@ -290,6 +290,20 @@ async function test() {
     await writeFile(path.join(root,"results",montage.id+".json"),JSON.stringify({
       jobId:montage.id,cardId:"test-reel",type:"reel_rough_cut",status:"failed",error:{code:"waiting_material"},
     }));
+
+    for (const message of [
+      "Первый дубль — 4702 до 4 сек, второй — 4692 с 27 сек. ТЕБЕ ОСТАЛОСЬ ВСЕ НАРЕЗАТЬ СКЛЕИТЬ И НАЛОЖИТЬ АУДИО",
+      "Я просто прошу смонтировать рилс", "Можешь собрать рилс?",
+    ]) {
+      const cut = await edit(message);
+      assert.equal(cut.montage,true,message);
+      const job = JSON.parse(await readFile(path.join(root,"queue",cut.id+".json"),"utf8"));
+      assert.equal(job.type,"reel_rough_cut");
+      assert.equal(job.context.notes,message);
+      await writeFile(path.join(root,"results",cut.id+".json"),JSON.stringify({
+        jobId:cut.id,cardId:"test-reel",type:job.type,status:"failed",error:{code:"waiting_material"},
+      }));
+    }
 
     // Explicit assembly also accepts a timeline without an imperative verb.
     const instructions = {requestId:randomUUID(),intent:"render",message:"Поправка. С 0:02 до 0:04 оставь фото."};
