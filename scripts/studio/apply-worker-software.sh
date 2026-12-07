@@ -55,8 +55,27 @@ with tempfile.TemporaryDirectory(dir="/var/lib/vernatun-worker-private/attempts"
 print("STUDIO_TOOLKIT_SANDBOX_RENDER_OK")
 SMOKE
 # Recheck the idle queue on both sides of a graceful stop before switching.
+# Drive tasks waiting for credentials remain durable and resume in the next worker.
 idle() {
-  [[ -z "$(find /var/lib/vernatun-content/queue /var/lib/vernatun-content/running -maxdepth 1 -type f -name '*.json' -print -quit)" ]]
+  python3 -I - <<'QUEUE'
+import json
+from pathlib import Path
+
+root = Path("/var/lib/vernatun-content")
+queued = {p.name:p for p in (root/"queue").glob("*.json")}
+running = {p.name:p for p in (root/"running").glob("*.json")}
+for name in queued.keys() | running.keys():
+    if name not in queued or name not in running:
+        raise SystemExit(1)
+    with queued[name].open() as f:
+        job = json.load(f)
+    with running[name].open() as f:
+        state = json.load(f)
+    if (job.get("type") not in {"drive_folder_scan","drive_asset_import","drive_asset_archive"}
+            or state.get("jobId") != job.get("jobId") or state.get("cardId") != job.get("cardId")
+            or state.get("status") != "retrying" or state.get("error",{}).get("code") != "drive_not_connected"):
+        raise SystemExit(1)
+QUEUE
 }
 idle || { echo STUDIO_WORKER_BUSY_RETRY_AFTER_CURRENT_JOB; exit 2; }
 switching=1

@@ -1,5 +1,5 @@
 {
-  "operation": "diagnose-rough-cut",
-  "job": "57775faf-9328-407e-a3d2-8c50b3e8a2ae",
-  "attempt": 22
+  "operation": "update-worker-software",
+  "previousWorker": "3efdfbbd026e0bf4b26aaf960e465941e917f374",
+  "attempt": 23
 }

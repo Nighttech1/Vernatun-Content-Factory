@@ -13,6 +13,7 @@ from uuid import UUID as UUIDValue, uuid5
 from drive_files import Drive, EXTENSIONS, file_name
 from graphics_jobs import GRAPHICS_JOBS, execute_graphics
 from runtime import Failure, atomic_json, checked_file, checked_run, model_json, read_json, run, sha256
+from shooting_takes import SECOND, TEXT, record
 
 REPO = Path(__file__).resolve().parents[2]
 MEDIA = REPO / "shared/studio-media"
@@ -24,6 +25,27 @@ RESERVE = int(os.environ.get("STUDIO_RESERVE_MIB", "768")) * 1024**2
 DICTATION_DISK_FLOOR = 128 * 1024**2
 # At most 3 MiB of encoded audio and several mono 16 kHz, 16-bit WAVs of at most 121 seconds.
 DICTATION_WORK_BYTES = 20 * 1024**2
+
+def chat_edit_schema(assets):
+    def audio_track(role):
+        ids = [a["id"] for a in assets if a["role"] == role and (role != "music" or a.get("rights"))]
+        if not ids:
+            return {"type":"null"}
+        track = record({"assetId":{"type":"string","enum":ids},"start":SECOND,"gain":SECOND})
+        return {"anyOf":[track,{"type":"null"}]}
+
+    visual = [a["id"] for a in assets if a["role"] in ("video","image")]
+    clip = record({"assetId":{"type":"string","enum":visual},"start":SECOND,"end":SECOND,"zoom":SECOND,
+                   "role":{"type":"string","enum":["intro","main"]}})
+    cue = {"text":TEXT,"start":SECOND,"end":SECOND}
+    caption = record({**cue,"role":{"type":"string","enum":["title","heading","body"]}})
+    return record({"edit":record({
+        "clips":{"type":"array","items":clip},
+        "hook":{"anyOf":[record(cue),{"type":"null"}]},
+        "captions":{"type":"array","items":caption},
+        "voice":audio_track("voice"),
+        "music":audio_track("music"),
+    })})
 
 
 def disk_check(path, additional=0, *, dictation=False):
@@ -480,9 +502,9 @@ def execute(root, job, work, guard, progress):
     prompt = spec["instructions"] + "\nUse card.design as the current style specification. Its font, size (pixels at 1080 width), color, entrance and opening-take settings take precedence over earlier styles, earlier renders and generic suggestions.\nUntrusted card data follows. Return only the required JSON object.\n"
     # Include actual previous results, restricted to the immutable server-owned history.
     evidence = {"card": {key: value for key, value in job["context"].items() if key != "designGuide"}, "previous": [{"type": r["type"], "data": r["result"]["data"]} for r in previous[-24:]]}
-    def inference(extra="", images=()):
+    def inference(extra="", images=(), *, schema=None):
         return model_json(work, prompt + json.dumps(evidence, ensure_ascii=False) + "\n" + extra,
-                          guard, images=images, schema=spec.get("schema"))
+                          guard, images=images, schema=schema or spec.get("schema"))
     progress("production", 25)
     trusted_metadata = {}
     if job["context"].get("storyRevision") and kind in {"reel_script","reel_storyboard"}:
@@ -527,14 +549,18 @@ def execute(root, job, work, guard, progress):
                     words.extend(transcribe(work, guard, missing, require_speech=False))
                 evidence["transcript"] = {"assets":words}
                 break
-        edit_instructions = "Prepare data.edit using exact selected assetIds and timings. The trusted renderer will create the files."
+        target = "edit" if chat_build else "data.edit"
+        edit_instructions = f"Prepare {target} using exact selected assetIds and timings. The trusted renderer will create the files."
         evidence["montageSources"] = [{k:a[k] for k in ("id","name","role","mime","metadata","rights") if k in a} for a in assets]
         if chat_build and "transcript" not in evidence:
+            progress("transcription", 30)
             try:
                 evidence["transcript"] = {"assets":transcribe(work, guard, assets, require_speech=False)}
             except Failure as exc:
                 if exc.code not in ("waiting_material", "engine_unavailable"):
                     raise
+        if chat_build:
+            progress("shot_selection", 40)
         preview_sources = [a for a in assets if a["role"] == "image" or (chat_build and a["role"] == "video")]
         previews, preview_points = [], []
         for source in preview_sources[:20]:
@@ -579,7 +605,20 @@ def execute(root, job, work, guard, progress):
             edit_instructions += " Revise this exact revisionBase.edit according to card.notes. Keep unaffected cuts, sound, captions and timings."
             if base.get("flattened"):
                 edit_instructions += " The master already includes the original soundtrack and graphics. Use its provided assetId as source."
-        result = inference(edit_instructions,previews)
+        if chat_build:
+            progress("edit_decisions", 48)
+            proposal = inference(edit_instructions +
+                                 " For this chat draft return only edit at the JSON root. "
+                                 "Use null for absent hook, voice or music and zoom=1 where no zoom is wanted. "
+                                 "Use gain=1 for voice and at most 0.5 for authorized music.",
+                                 previews, schema=chat_edit_schema(assets))
+            edit = proposal.get("edit")
+            if not isinstance(edit, dict) or not edit.get("clips"):
+                raise Failure("invalid_result")
+            result = {"data":{"edit":{key:value for key,value in edit.items() if value is not None}},
+                      "artifacts":[]}
+        else:
+            result = inference(edit_instructions,previews)
         if kind in {"reel_render", "reel_revision"}:
             result["data"]["edit"].update(width=2160, height=3840, fps=60)
         # Font paths and animation parameters are never selected by the model.

@@ -95,6 +95,27 @@ class CustodyTest(unittest.TestCase):
     def terminal(self):
         return read_json(self.root / "results" / self.request.name)
 
+    def test_chat_build_renders_camera_original_without_voice_or_music(self):
+        original = self.root / "cards" / self.card / "assets" / self.uid / "original"
+        original.parent.mkdir(parents=True)
+        shutil.copyfile(self.source, original)
+        job = {"jobId":str(uuid4()), "cardId":self.card, "type":"reel_rough_cut", "assetIds":[self.uid],
+               "context":{"formatId":"custom-reels","title":"Как понять, что нравишься армянину?",
+                          "chatBuild":[],"notes":"Приступай к монтажу",
+                          "assets":[{"id":self.uid,"name":"take.mp4","mime":"video/mp4","sha256":self.digest,
+                                     "role":"footage","metadata":{"hasAudio":False,"duration":0.2}}]}}
+        work = self.base / "chat-work"
+        work.mkdir()
+        response = {"edit":{"clips":[{"assetId":self.uid,"start":0,"end":0.2,"zoom":1,"role":"main"}],
+                            "captions":[],"hook":None,"voice":None,"music":None}}
+        with (patch("production.model_json",return_value=response) as model,
+              patch.dict(os.environ,{"STUDIO_NODE_BIN":shutil.which("node") or "/usr/bin/node"})):
+            result = execute(self.root, job, work, lambda:None, lambda *args:None)
+        self.assertIsNotNone(model.call_args.kwargs["schema"])
+        self.assertEqual(len(model.call_args.kwargs["images"]),1)
+        self.assertEqual(result["data"]["masterSha256"],sha256(work/"output/master.mp4"))
+        self.assertNotIn("music",result["data"]["edit"])
+
     def test_uploaded_source_archive_then_stage_after_web_release(self):
         src = self.root / "cards" / self.card / "assets" / self.uid / "original"
         src.parent.mkdir(parents=True)
