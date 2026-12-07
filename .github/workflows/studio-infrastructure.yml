@@ -51,6 +51,10 @@ jobs:
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
           fi
           op="$(jq -r .operation .github/ops/studio-infrastructure.json)"
+          if [[ "$op" = grow-studio-volume ]]; then
+            ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/grow-studio-volume.sh
+            exit 0
+          fi
           if [[ "$op" = restore-upload-headroom ]]; then
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/restore-upload-headroom.sh
             exit 0
