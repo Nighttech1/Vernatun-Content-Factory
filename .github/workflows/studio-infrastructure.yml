@@ -140,12 +140,6 @@ jobs:
               --property=EnvironmentFile=/etc/vernatun-content-worker.env /usr/bin/python3 -I -B -' < scripts/studio/verify-studio-tools.py
             exit 0
           fi
-          if [[ "$op" = diagnose-rough-cut ]]; then
-            id="$(jq -er .job .github/ops/studio-infrastructure.json)"
-            [[ "$id" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]
-            ssh "${ssh_args[@]}" "$host" "bash -se -- '$id'" < scripts/studio/diagnose-rough-cut.sh
-            exit 0
-          fi
           if [[ "$op" = verify-reel-editing ]]; then
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/verify-reel-editing.sh
             exit 0
