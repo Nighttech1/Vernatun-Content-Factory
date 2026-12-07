@@ -131,7 +131,16 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
       {onSelectFile ? <><Upload size={16} aria-hidden/><span>{file?.name || (role === "reference" ? "Выбрать файл референса" : "Выбрать исходник")}</span></> : roleLabels[role]}
       <input type="file" ref={input} data-testid={`production-upload-${role}`} disabled={working}
       accept={role === "background" ? "image/png,.png" : role === "voice" || role === "music" ? "audio/*,.wav,.m4a,.flac" : "video/*,audio/*,image/jpeg,image/png,image/webp,.mov,.mkv,.m4v,.wav"}
-      onChange={e => { const next = e.target.files?.[0] || null; setFile(next); onSelectFile?.(next); setMessage(""); setProgress(null); }} /></label>
+      onChange={e => {
+        const selected = e.target.files?.[0] || null;
+        const archive = selected && (/\.zip$/i.test(selected.name) || ["application/zip", "application/x-zip-compressed"].includes(selected.type));
+        const next = archive ? null : selected;
+        if (archive) e.target.value = "";
+        setFile(next);
+        onSelectFile?.(next);
+        setMessage(archive ? "Распакуйте ZIP на устройстве и выберите видео, фото или аудио из архива." : "");
+        setProgress(null);
+      }} /></label>
     {role !== "background" && <div className={styles.actions}>
       <label>Ссылка на файл или папку Google Диска<input type="url" data-testid={`production-drive-url-${role}`} disabled={working}
         value={driveLink} onChange={e => setDriveLink(e.target.value)} placeholder="https://drive.google.com/file/d/…" /></label>

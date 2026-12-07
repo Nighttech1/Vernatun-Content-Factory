@@ -214,6 +214,9 @@ async function test() {
       type:"reel_dictation",status:"succeeded",result:{data:{text:"Сократи паузу"}},artifacts:[]}));
     assert.equal((await ok("GET",dictationUrl)).text,"Сократи паузу");
     const meta = {name:"voice.wav",size:wav.length,mime:"audio/wav",role:"voice"};
+    const zip = await req("POST",base+"/uploads",{name:"SOURCE.ZIP",size:739_700_000,mime:"application/octet-stream",role:"footage"});
+    assert.equal(zip.status,415);
+    assert.equal((await zip.json()).error,"source_archive_unsupported");
     assert.equal((await req("POST",base+"/uploads",{...meta,role:"music"})).status,422);
     const upload = await ok("POST",base+"/uploads",meta);
     const u = base + "/uploads/" + upload.id;

@@ -244,6 +244,7 @@ def probe(file, role):
 
 def create_upload(db, c, p):
     size = p["size"]
+    require(not p["name"].lower().endswith(".zip") and p["mime"] not in {"application/zip", "application/x-zip-compressed"}, "source_archive_unsupported", 415)
     require(0 < size <= 8 * 1024 ** 3, "invalid_parameters", 422)
     abandoned = db.execute("SELECT * FROM assets WHERE digest IS NULL AND json_extract(info,'$.sourceDriveId') IS NULL AND touched<?", (time.time() - 7 * 86400,)).fetchall()
     for row in abandoned:
@@ -261,7 +262,8 @@ def create_upload(db, c, p):
         db.execute("DELETE FROM upload_chunks WHERE asset=?", (row["id"],))
         db.execute("DELETE FROM assets WHERE id=? AND digest IS NULL", (row["id"],))
     total, pending = db.execute("SELECT COALESCE(SUM(size),0),COALESCE(SUM(size-uploaded),0) FROM assets WHERE json_extract(info,'$.driveVideo') IS NULL").fetchone()
-    require(total + size <= QUOTA and shutil.disk_usage(ROOT).free >= pending + size + RESERVE, "limit_reached", 507)
+    require(total + size <= QUOTA, "limit_reached", 507)
+    require(shutil.disk_usage(ROOT).free >= pending + size + RESERVE, "disk_space", 507)
     require(db.execute("SELECT COUNT(*) FROM assets WHERE card=?", (c["id"],)).fetchone()[0] < 256, "limit_reached", 409)
     id = str(uuid4())
     info = {k: p[k] for k in ("name", "mime", "role", "comment", "rights") if k in p}
