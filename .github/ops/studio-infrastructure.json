@@ -1,1 +1,5 @@
-{"operation":"inventory","attempt":25}
+{
+  "operation": "update-worker-software",
+  "previousWorker": "164fa184a9dd99d7f8d251499358d87df46330f3",
+  "attempt": 26
+}

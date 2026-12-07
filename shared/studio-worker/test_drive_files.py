@@ -115,6 +115,7 @@ class CustodyTest(unittest.TestCase):
         self.assertEqual(len(model.call_args.kwargs["images"]),1)
         self.assertEqual(result["data"]["masterSha256"],sha256(work/"output/master.mp4"))
         self.assertNotIn("music",result["data"]["edit"])
+        self.assertEqual([result["data"]["edit"][key] for key in ("width","height","fps")], [540,960,24])
 
     def test_uploaded_source_archive_then_stage_after_web_release(self):
         src = self.root / "cards" / self.card / "assets" / self.uid / "original"

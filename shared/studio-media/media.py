@@ -92,14 +92,14 @@ def probe(file):
                            "-format_whitelist", FORMATS, "-show_format", "-show_streams", "-of", "json", file], 90))
 
 
-def ffmpeg(*args, cwd=None):
-    return run(["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-filter_threads", "2",
-                "-filter_complex_threads", "2", *args], cwd=cwd)
+def ffmpeg(*args, cwd=None, threads=2):
+    return run(["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-filter_threads", str(threads),
+                "-filter_complex_threads", str(threads), *args], cwd=cwd)
 
 
-def source(path, start=0):
+def source(path, start=0, *, threads=2):
     return ["-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS,
-            "-ss", str(start), "-threads", "2", "-i", path]
+            "-ss", str(start), "-threads", str(threads), "-i", path]
 
 
 def crop_filter(stream, width, height, fps, zoom, duration):
@@ -192,6 +192,7 @@ def render(job, out, tmp):
     width, height, fps = (edit.get("width", 1080), edit.get("height", 1920), edit.get("fps", 30))
     if (width, height) not in {(360, 640), (540, 960), (720, 1280), (1080, 1920), (2160, 3840)} or fps not in (24, 25, 30, 50, 60):
         raise ValueError("Unsupported portrait output")
+    threads = 1 if width <= 540 else 2
     parts = []
     footage_has_audio = False
     duration = 0
@@ -214,7 +215,7 @@ def render(job, out, tmp):
         video = crop_filter(vstream, width, height, fps, zoom, seconds)
         if still:
             video=f"trim=end_frame=1,tpad=stop_mode=clone:stop_duration={seconds},"+video
-        cmd = source(asset["file"], start)
+        cmd = source(asset["file"], start, threads=threads)
         audio = "0:a:0"
         if any(s["codec_type"] == "audio" for s in meta["streams"]):
             footage_has_audio = True
@@ -224,9 +225,9 @@ def render(job, out, tmp):
         part = tmp / f"clip-{index:03}.mp4"
         ffmpeg(*cmd, "-t", seconds, "-map", "0:v:0", "-map", audio, "-map_metadata", "-1",
                "-vf", video, "-af", "aresample=48000,apad", "-ar", "48000", "-ac", "2",
-               "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "16",
+               "-c:v", "libx264", "-threads", threads, "-preset", "veryfast", "-crf", "16",
                "-color_primaries", "bt709", "-colorspace", "bt709", "-color_trc", "bt709",
-               "-c:a", "aac", "-b:a", "192k", part)
+               "-c:a", "aac", "-b:a", "192k", part, threads=threads)
         duration += seconds
         parts.append(part)
     (tmp / "clips.txt").write_text("\n".join(f"file '{p.name}'" for p in parts), encoding="utf-8")
@@ -279,11 +280,11 @@ def render(job, out, tmp):
         top = max(round(height * .16), margins["top"] + border)
         overlay = f"drawtext=fontfile=hook-font:textfile=hook.txt:expansion=none:fontcolor=white:fontsize={size}:text_align=center:box=1:boxcolor=black@0.55:boxborderw={border}:shadowcolor=black@0.35:shadowy=1:line_spacing={max(2,size//8)}:x={center_x}-text_w/2:y={top}:enable='between(t,{start},{end})'"
         cmd += ["-vf", overlay]
-    cmd += ["-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "17",
+    cmd += ["-c:v", "libx264", "-threads", threads, "-preset", "veryfast", "-crf", "17",
             "-r", str(fps), "-fps_mode", "cfr", "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709",
             "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1", "-color_primaries", "bt709", "-colorspace", "bt709", "-color_trc", "bt709"]
     dst = tmp / "master.mp4"
-    ffmpeg(*cmd, "-map_metadata", "-1", "-movflags", "+faststart", dst, cwd=tmp)
+    ffmpeg(*cmd, "-map_metadata", "-1", "-movflags", "+faststart", dst, cwd=tmp, threads=threads)
     publish(dst, out / "master.mp4")
     return {"artifact": "master.mp4", "sha256": sha(dst), "clips": len(parts), "duration": duration}
 

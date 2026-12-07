@@ -619,7 +619,9 @@ def execute(root, job, work, guard, progress):
                       "artifacts":[]}
         else:
             result = inference(edit_instructions,previews)
-        if kind in {"reel_render", "reel_revision"}:
+        if chat_build:
+            result["data"]["edit"].update(width=540, height=960, fps=24)
+        elif kind in {"reel_render", "reel_revision"}:
             result["data"]["edit"].update(width=2160, height=3840, fps=60)
         # Font paths and animation parameters are never selected by the model.
         edit = result["data"]["edit"]
