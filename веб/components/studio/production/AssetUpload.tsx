@@ -43,6 +43,10 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
     return () => { mounted.current = false; controller.current?.abort(); };
   }, []);
 
+  const zip = file && (/\.zip$/i.test(file.name) || ["application/zip", "application/x-zip-compressed"].includes(file.type));
+  const zipAllowed = role === "footage" || role === "reference";
+  const [archiveProgress, setArchiveProgress] = useState("");
+
   async function upload() {
     if (!file || !file.size || controller.current || (role === "music" && !rights.trim())) return;
     const request = new AbortController();
@@ -52,52 +56,86 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
     setMessage("");
     try {
       const key = await resumeKey(cardId, role, file);
-      let saved = session.current?.key === key ? session.current.id : null;
-      try { saved ||= window.localStorage.getItem(key); } catch { /* Optional persistence. */ }
-      let state: Upload | undefined;
-      if (saved) {
-        try {
-          state = await productionRequest<Upload>(`${base}/${encodeURIComponent(saved)}`, {signal: request.signal});
-        } catch (error) {
-          if (!(error instanceof ProductionError) || error.status !== 404) throw error;
-          remember(key);
+      const completedKeys: string[] = [];
+      async function sendSource(
+        source: {name: string; size: number; mime: string; role: Role}, uploadKey: string,
+        stream: (offset: number, chunkSize: number, send: (chunk: Blob | Uint8Array<ArrayBuffer>, offset: number) => Promise<void>) => Promise<void>,
+      ) {
+        let saved = session.current?.key === uploadKey ? session.current.id : null;
+        try { saved ||= window.localStorage.getItem(uploadKey); } catch { /* Optional persistence. */ }
+        let state: Upload | undefined;
+        if (saved) {
+          try { state = await productionRequest<Upload>(`${base}/${encodeURIComponent(saved)}`, {signal: request.signal}); }
+          catch (error) {
+            if (!(error instanceof ProductionError) || error.status !== 404) throw error;
+            remember(uploadKey);
+          }
         }
+        state ??= await productionRequest<Upload>(base, {method: "POST", signal: request.signal,
+          body: JSON.stringify({...source, comment: comment.trim(), ...(source.role === "music" ? {rights: rights.trim()} : {})})}, csrf);
+        const {id, chunkSize, offset} = state;
+        if (!id || !Number.isSafeInteger(chunkSize) || chunkSize <= 0 || chunkSize > 8 * 1024 ** 2
+            || !Number.isSafeInteger(offset) || offset < 0 || offset > source.size)
+          throw new Error("Сервер не подтвердил параметры загрузки.");
+        session.current = {key: uploadKey, id};
+        remember(uploadKey, id);
+        if (!zip) setProgress(offset);
+        if (offset < source.size) {
+          await stream(offset, chunkSize, async (chunk, position) => {
+            const length = chunk instanceof Blob ? chunk.size : chunk.byteLength;
+            const next = await productionRequest<Upload>(`${base}/${encodeURIComponent(id)}`, {
+              method: "PATCH", signal: request.signal, headers: {"Upload-Offset": String(position), "Content-Type": "application/octet-stream"}, body: chunk,
+            }, csrf);
+            if (next.offset !== position + length)
+              throw new Error("Сервер не подтвердил полученную часть файла. Возобновите загрузку.");
+            if (zip) setArchiveProgress(`${source.name} · ${Math.round(next.offset / source.size * 100)}%`);
+            else setProgress(next.offset);
+          });
+        }
+        completedKeys.push(uploadKey);
+        return id;
       }
-      if (!state) {
-        state = await productionRequest<Upload>(base, {method: "POST", signal: request.signal,
-          body: JSON.stringify({name: file.name, mime: file.type || "application/octet-stream", size: file.size, role, comment: comment.trim(), ...(role === "music" ? {rights: rights.trim()} : {})})}, csrf);
-      }
-      const {id, chunkSize} = state;
-      if (!id || !Number.isSafeInteger(chunkSize) || chunkSize <= 0) throw new Error("Сервер не подтвердил параметры загрузки.");
-      session.current = {key, id};
-      remember(key, id);
-      let offset = state.offset;
-      if (!Number.isSafeInteger(offset) || offset < 0 || offset > file.size) throw new Error("Сервер вернул неверное смещение файла.");
-      setProgress(offset);
-      while (offset < file.size) {
-        const chunk = file.slice(offset, offset + chunkSize);
-        const next = await productionRequest<Upload>(`${base}/${encodeURIComponent(id)}`, {
-          method: "PATCH", signal: request.signal, headers: {"Upload-Offset": String(offset), "Content-Type": "application/octet-stream"}, body: chunk,
-        }, csrf);
-        if (next.offset !== offset + chunk.size) throw new Error("Сервер не подтвердил полученную часть файла. Возобновите загрузку.");
-        offset = next.offset;
-        setProgress(offset);
+
+      let id: string | undefined;
+      let count = 0;
+      if (zip) {
+        if (!zipAllowed) throw new Error("Загружайте ZIP во вкладке «Наша съёмка» или «Референс».");
+        setArchiveProgress("Читаем содержимое ZIP…");
+        const {readSourceZip, transferZipSource} = await import("./source-zip");
+        await readSourceZip(file, async sources => {
+          for (const [index, source] of sources.entries()) {
+            request.signal.throwIfAborted();
+            setArchiveProgress(`Файл ${index + 1} из ${sources.length} · ${source.name}`);
+            const sourceRole = role === "footage" && source.mime.startsWith("audio/") ? "voice" : role;
+            await sendSource({name:source.name, size:source.size, mime:source.mime, role:sourceRole}, key + "." + index,
+              (offset, chunkSize, send) => transferZipSource(source, offset, chunkSize, request.signal, send));
+            count++;
+          }
+        });
+      } else {
+        const original = file;
+        id = await sendSource({name:original.name, size:original.size, mime:original.type || "application/octet-stream", role},
+          key, async (offset, chunkSize, send) => {
+            for (let position = offset; position < original.size; position += chunkSize)
+              await send(original.slice(position, position + chunkSize), position);
+          });
       }
       await onComplete();
       if (!mounted.current) return;
-      remember(key);
-      onUploaded?.(file, id);
+      completedKeys.forEach(uploadKey => remember(uploadKey));
+      if (id) onUploaded?.(file, id);
       session.current = null;
       setFile(null); setComment(""); setRights(""); setProgress(null);
-      setMessage(file.type.startsWith("video/") ? "Видео получено. Проверяем копию на Google Диске." : "Файл сохранён");
+      setMessage(zip ? `Исходники из ZIP загружены. Файлов: ${count}.` : file.type.startsWith("video/") ? "Видео получено. Проверяем копию на Google Диске." : "Файл сохранён");
       if (input.current) input.current.value = "";
     } catch (error) {
       if (!mounted.current) return;
       if (error instanceof ProductionError && error.status === 401) onExpired();
       else setMessage(request.signal.aborted ? "Загрузка приостановлена" : errorText(error));
+      if (zip) await onComplete().catch(() => {});
     } finally {
       controller.current = null;
-      if (mounted.current) setWorking(false);
+      if (mounted.current) {setWorking(false); setArchiveProgress("");}
     }
   }
 
@@ -130,16 +168,12 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
     <label className={onSelectFile ? styles.deskFile : undefined}>
       {onSelectFile ? <><Upload size={16} aria-hidden/><span>{file?.name || (role === "reference" ? "Выбрать файл референса" : "Выбрать исходник")}</span></> : roleLabels[role]}
       <input type="file" ref={input} data-testid={`production-upload-${role}`} disabled={working}
-      accept={role === "background" ? "image/png,.png" : role === "voice" || role === "music" ? "audio/*,.wav,.m4a,.flac" : "video/*,audio/*,image/jpeg,image/png,image/webp,.mov,.mkv,.m4v,.wav"}
+      accept={role === "background" ? "image/png,.png" : role === "voice" || role === "music" ? "audio/*,.wav,.m4a,.flac" : "video/*,audio/*,image/jpeg,image/png,image/webp,.mov,.mkv,.m4v,.wav,.zip,application/zip"}
       onChange={e => {
-        const selected = e.target.files?.[0] || null;
-        const archive = selected && (/\.zip$/i.test(selected.name) || ["application/zip", "application/x-zip-compressed"].includes(selected.type));
-        const next = archive ? null : selected;
-        if (archive) e.target.value = "";
+        const next = e.target.files?.[0] || null;
         setFile(next);
-        onSelectFile?.(next);
-        setMessage(archive ? "Распакуйте ZIP на устройстве и выберите видео, фото или аудио из архива." : "");
-        setProgress(null);
+        onSelectFile?.(next && !/\.zip$/i.test(next.name) && !next.type.includes("zip") ? next : null);
+        setMessage(""); setProgress(null);
       }} /></label>
     {role !== "background" && <div className={styles.actions}>
       <label>Ссылка на файл или папку Google Диска<input type="url" data-testid={`production-drive-url-${role}`} disabled={working}
@@ -157,7 +191,7 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
       {progress !== null && <div><progress value={progress} max={file.size} aria-label="Загрузка файла" /> {Math.round(progress / file.size * 100)}%</div>}
       {!file.size && <p role="alert">Файл пуст.</p>}
     </>}
-    <span role="status">{message}</span>
+    <span role="status">{message || archiveProgress}</span>
     {!hideAssets && <AssetList assets={assets} role={role} cardId={cardId} csrf={csrf} onComplete={onComplete} onExpired={onExpired}/>}
   </div>;
 }

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { acceptLivePlanning } from "./test-studio-planning-browser.mjs";
 
 // Use a public-development fixture: examples and the montage request stay in
@@ -672,6 +673,17 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await tab("Исходники");
     await insert.waitFor();
     await desk.getByTestId("reel-edit-uploads").click();
+    const zip = new ZipWriter(new Uint8ArrayWriter(), {useWebWorkers:false});
+    await zip.add("Съёмка/архивный-дубль.mp4", new Uint8ArrayReader(await readFile(file)), {level:0});
+    await zip.add("readme.txt", new Uint8ArrayReader(Buffer.from("Skip this file")), {level:0});
+    await desk.getByTestId("production-upload-footage").setInputFiles({name:"source.zip",mimeType:"application/zip",buffer:Buffer.from(await zip.close())});
+    await desk.getByTestId("production-send-footage").click();
+    await desk.getByText("Исходники из ZIP загружены. Файлов: 1.").waitFor();
+    const afterArchive = await page.request.get(origin + "/api/studio-production/cards/" + cardId);
+    assert(afterArchive.ok());
+    const sources = (await afterArchive.json()).assets;
+    assert.equal(sources.find(asset=>asset.name==="архивный-дубль.mp4")?.sha256,createHash("sha256").update(binary).digest("hex"));
+    assert(!sources.some(asset=>asset.name==="readme.txt"));
     await desk.getByTestId("production-drive-url-footage").fill("https://drive.google.com/drive/folders/qa_video_source_folder");
     const [scan] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith("/drive-assets") && r.request().method() === "POST"),
