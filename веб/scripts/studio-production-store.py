@@ -480,22 +480,22 @@ def card_design(db, card_id):
 
 
 
-def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None):
+def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None, chat_build=None):
     managed = story.source(db,c["id"])
-    if managed:
+    if managed and chat_build is None:
         signing = story.approved_version(db,c["id"])
         require(signing and story.version(db,c["id"],signing)["director"],"job_not_ready",409)
     spec = stage_spec(c, kind)
     require(spec.get("availability") != "planning-only", "engine_unavailable", 409)
     old = jobs_for(db, c["id"])
-    if managed:
+    if managed and chat_build is None:
         require(not any(status(row)["status"] not in TERMINAL and row["type"] != "full" for row in old),"job_already_active",409)
         old = [row for row in old if json.loads(row["payload"])["context"].get("storyRevision") == signing]
     all_jobs = [with_signoff(db,status(row)) for row in old]
     # An earlier mutable gate cannot be invalidated while another stage is working.
     require(not any(j["type"] != "full" and j["status"] not in TERMINAL for j in all_jobs), "job_already_active", 409)
     require(len(old) < 500, "limit_reached", 409)
-    for prereq in spec["requires"]:
+    for prereq in (spec["requires"] if chat_build is None else []):
         complete_stage(c, prereq, all_jobs)
     if kind == "reel_delivery":
         review = complete_stage(c, "reel_art_review", all_jobs)
@@ -540,7 +540,10 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None):
         if c["format"] in REEL_EDITOR_FORMATS and kind.startswith("reel_"):
             ctx["shootingPlan"] = get_shoot_plan(db,c["id"])
         payload = {"assetIds": [a["id"] for a in assets], "context": ctx}
-    if managed:
+    if chat_build is not None:
+        require(kind == "reel_rough_cut" and any(a["role"] == "footage" and a["mime"].startswith(("video/","image/")) for a in assets), "waiting_material",409)
+        ctx["chatBuild"] = chat_build
+    if managed and chat_build is None:
         require(ctx.get("storyRevision",signing) == signing,"job_not_ready",409)
         ctx["storyRevision"] = signing
         ctx["storyDirector"] = json.loads(story.version(db,c["id"],signing)["director"])
@@ -1081,6 +1084,10 @@ def chat_turns(rows):
                        "status":view["status"], "error":view.get("message"), "errorCode":view.get("errorCode"),
                        "reply":answer.get("reply"), "evidence":answer.get("evidence"),
                        "model":answer.get("model"), "reasoning":answer.get("reasoning")})
+        if row["type"] == "reel_rough_cut":
+            result[-1]["montage"] = True
+            if view["status"] == "succeeded" and (view.get("playbackUrl") or view.get("driveVideo")):
+                result[-1]["reply"] = "Первая версия готова. Открой вкладку «Результат» для просмотра."
         if row["type"] == "reel_edit_chat":
             ctx = json.loads(row["payload"])["context"]
             result[-1].update({key:ctx.get(key) for key in ("assetId","referenceId","jobId","sourceName","resultName","activeSource","time")})
@@ -1299,12 +1306,19 @@ def shoot_plan(db, c, p):
     return get_shoot_plan(db,c["id"])
 
 
+def requests_rough_cut(message):
+    text = " ".join(message.casefold().split())
+    if re.search(r"\b(?:не|пока не)\s+(?:приступай|начинай|смонтируй|собери|запускай)\b", text):
+        return False
+    return bool(re.search(r"\b(?:приступай к монтажу|начинай монтаж|смонтируй|собери (?:мне )?(?:первую версию|черновик|рилс)|запускай монтаж)\b", text))
+
+
 def edit_chat(db, c, p):
     require(c["format"] in REEL_EDITOR_FORMATS, "not_found", 404)
     linked = linked_prototype(db, c)
     def turns():
         ref_card = "ref-" + linked["id"] if linked and c["id"] == "prototype-" + linked["id"] else None
-        live = chat_turns(db.execute("""SELECT * FROM jobs WHERE (card=? AND type='reel_edit_chat')
+        live = chat_turns(db.execute("""SELECT * FROM jobs WHERE (card=? AND (type='reel_edit_chat' OR (type='reel_rough_cut' AND json_type(payload,'$.context.chatBuild')='array')))
                           OR (card=? AND type='reel_prototype_chat') ORDER BY created,rowid""", (c["id"],ref_card)))
         archived = [json.loads(row[0]) for row in db.execute("SELECT turn FROM reel_draft_chat_archive WHERE card=?",(c["id"],))]
         return sorted(live + archived, key=lambda t: (t["createdAt"],t["id"]))
@@ -1333,6 +1347,11 @@ def edit_chat(db, c, p):
     else:
         require(all(t["status"] in TERMINAL for t in history), "chat_busy", 409)
         require(db.execute("SELECT COUNT(*) FROM jobs WHERE card=? AND type='reel_edit_chat'", (c["id"],)).fetchone()[0] < 180, "chat_limit", 409)
+        if requests_rough_cut(p["message"]):
+            jid = create_job(db,c,"reel_rough_cut",p["message"],chat_build=chat_history(history)[-8:])
+            db.execute("INSERT INTO requests VALUES(?,?,?,?)", (c["id"],p["requestId"],signature,jid))
+            pump(db,c["id"])
+            return page(turns())
         source_id, ref_id = p.get("assetId"), p.get("referenceId")
         links, assets, source_name = [], [], None
         if not source_id and not ref_id:
@@ -1378,6 +1397,10 @@ def edit_chat(db, c, p):
                 break
         if p.get("jobId"):
             require(output_id, "waiting_material", 409)
+        for row in db.execute("SELECT * FROM assets WHERE card=? AND digest IS NOT NULL ORDER BY rowid",(c["id"],)):
+            candidate = asset_view(row)
+            if candidate["id"] != source_id and candidate["mime"].startswith(("video/","image/","audio/")):
+                assets.append({k:v for k,v in candidate.items() if k != "url"})
         jid = str(uuid4())
         ctx = {"title":c["title"], "brief":c["brief"], "sourceName":source_name, "resultName":output_name,
                "message":p["message"], "history":chat_history(history), "assets":assets, "links":links,

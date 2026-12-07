@@ -82,7 +82,8 @@ def stage_assets(root, job, work, guard):
             continue
         if not background_job and job["type"] not in CUTS | {"reel_reference_analysis", "reel_transcription"}:
             continue
-        if str(record.get("name", "")).casefold() == "img_4702.mov":
+        if (str(record.get("name", "")).casefold() == "img_4702.mov"
+                and "нравишься армянину" in str(job["context"].get("title", "")).casefold()):
             continue
         hydrate_asset(root, job["cardId"], record, work / "inputs" / uid, guard)
         role = record["role"]
@@ -140,11 +141,11 @@ def source_extension(name, mime):
     return EXTENSIONS[mime]
 
 
-def video_cover(work, source, destination, guard, *, still=False):
+def video_cover(work, source, destination, guard, *, still=False, at=0):
     formats="jpeg_pipe,png_pipe,webp_pipe" if still else "mov,matroska,avi"
     decoder_limits=["-max_pixels","50000000"] if still else []
     checked_run([*sandbox(work), "/usr/bin/ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file",
-                 "-format_whitelist", formats, *decoder_limits, "-threads", "1", "-i", str(source), "-map", "0:v:0",
+                 "-format_whitelist", formats, *decoder_limits, "-threads", "1", "-ss", str(at), "-i", str(source), "-map", "0:v:0",
                  "-frames:v", "1", "-vf", "scale=480:480:force_original_aspect_ratio=decrease", "-q:v", "4",
                  "-threads", "1", str(destination)], work, guard, timeout=120)
     if not destination.is_file() or destination.is_symlink() or not 0 < destination.stat().st_size < 1048576:
@@ -511,10 +512,7 @@ def execute(root, job, work, guard, progress):
         transcribe(work, guard, assets)
         result = {"data": {}, "artifacts": [artifact("transcript", "transcript.json")]}
     elif kind in CUTS:
-        pilot = "нравишься армянину" in str(job["context"].get("title", "")).casefold() and not (base or {}).get("flattened")
-        if pilot and not (any(a["role"] == "voice" for a in assets)
-                          and any(a["role"] == "music" and a.get("rights") for a in assets)):
-            raise Failure("waiting_material")
+        chat_build = "chatBuild" in job["context"]
         if not any(a["role"] in ("video","image") for a in assets):
             raise Failure("waiting_material")
         for prior in reversed(previous):
@@ -531,19 +529,40 @@ def execute(root, job, work, guard, progress):
                 break
         edit_instructions = "Prepare data.edit using exact selected assetIds and timings. The trusted renderer will create the files."
         evidence["montageSources"] = [{k:a[k] for k in ("id","name","role","mime","metadata","rights") if k in a} for a in assets]
-        photos=[a for a in assets if a["role"]=="image"]
-        previews=[]
-        for photo in photos:
-            preview=work/"output"/("still-"+photo["id"]+".jpg")
-            video_cover(work,work/"inputs"/photo["id"],preview,guard,still=True)
-            previews.append(preview)
-        if photos:
-            evidence["photoPreviewIds"]=[a["id"] for a in photos]
+        if chat_build and "transcript" not in evidence:
+            try:
+                evidence["transcript"] = {"assets":transcribe(work, guard, assets, require_speech=False)}
+            except Failure as exc:
+                if exc.code not in ("waiting_material", "engine_unavailable"):
+                    raise
+        preview_sources = [a for a in assets if a["role"] == "image" or (chat_build and a["role"] == "video")]
+        previews, preview_points = [], []
+        for source in preview_sources[:20]:
+            still = source["role"] == "image"
+            duration = (source.get("metadata") or {}).get("duration") or 0
+            samples = (0, round(duration * .5, 3), round(duration * .93, 3)) if not still and duration >= 1 else (0,)
+            for at in samples:
+                name = f"still-{source['id']}.jpg" if still else f"source-{len(previews)}.jpg"
+                preview = work / "output" / name
+                try:
+                    video_cover(work, work / "inputs" / source["id"], preview, guard, still=still, at=at)
+                except Failure as exc:
+                    if at == 0 or exc.code not in ("engine_unavailable", "invalid_result"):
+                        raise
+                    continue
+                previews.append(preview)
+                preview_points.append({"assetId":source["id"],"at":at})
+        evidence["photoPreviewIds"] = [a["id"] for a in preview_sources[:20] if a["role"] == "image"]
+        evidence["sourcePreviewFrames"] = preview_points
         edit_instructions += (" Use montageSources for verified roles. clips may use video or image asset IDs. "
-                              "Attached photos correspond to photoPreviewIds in order. Choose only those that support "
+                              "Attached frames and stills correspond to sourcePreviewFrames in order, with source-local times. Choose only those that support "
                               "the approved storyline. For a still use start=0 and end=its desired on-screen duration in seconds. "
                               "Do not invent motion or dialogue inside a photograph. Select relevant dialogue "
                               "from the timecoded transcripts and available voice tracks. Only authorized music may occupy music.")
+        if chat_build:
+            edit_instructions += (" Render a playable first draft from card.notes and the prior card.chatBuild conversation. "
+                                  "Use the supplied originals and keep natural dialogue. Omit unauthorised music and "
+                                  "any optional voice track that is missing. Use the explicit owner-approved source exclusions.")
         if job["context"].get("design"):
             edit_instructions += (" For on-screen text, use hook:{text,start,end} for the opening title and "
                                   "captions:[{role:'title'|'heading'|'body',text,start,end}] for subsequent titles, "
@@ -561,11 +580,6 @@ def execute(root, job, work, guard, progress):
             if base.get("flattened"):
                 edit_instructions += " The master already includes the original soundtrack and graphics. Use its provided assetId as source."
         result = inference(edit_instructions,previews)
-        if pilot:
-            edit = result["data"]["edit"]
-            if not (edit.get("voice") and edit.get("music") and edit.get("hook")
-                    and any(clip.get("zoom", 1) > 1 for clip in edit["clips"])):
-                raise Failure("invalid_result")
         if kind in {"reel_render", "reel_revision"}:
             result["data"]["edit"].update(width=2160, height=3840, fps=60)
         # Font paths and animation parameters are never selected by the model.

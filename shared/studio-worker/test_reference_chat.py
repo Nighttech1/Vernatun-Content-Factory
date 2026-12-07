@@ -102,10 +102,9 @@ class ReferenceChatTests(unittest.TestCase):
         self.assertIn("не удалось",note)
         self.assertFalse((self.work/"output/insert.mp4").exists())
 
-    def test_original_chat_insert_plays_stages_and_archives(self):
+    def test_original_chat_insert_plays_and_stages_without_drive(self):
         from production import hydrate_asset
         from runtime import sha256
-        from test_drive_files import MemoryDrive
         card = "empty-edit-desk"
         with store.db_open() as db:
             db.execute("INSERT INTO cards VALUES(?,?,?,?,?)",(card,"custom-reels","Пустой рилс","","[]"))
@@ -116,7 +115,7 @@ class ReferenceChatTests(unittest.TestCase):
         q = Queue(self.root,self.work/"private")
         with (patch("reference_chat.subscription_session",return_value=object()), patch("reference_chat.model_json",return_value=model),
               patch("insert_material.sandbox", return_value=[]), patch("production.sandbox",return_value=[]),
-              patch("drive_files.Drive.from_config",return_value=MemoryDrive())):
+              patch("drive_files.Drive.from_config",side_effect=Failure("drive_not_connected"))):
             q.attempt(self.root/"queue"/(turn + ".json"))
             data = store.run({"op":"card","cardId":card})
             source, = data["assets"]
@@ -126,12 +125,9 @@ class ReferenceChatTests(unittest.TestCase):
             self.assertEqual(sha256(path),source["sha256"])
             hydrate_asset(self.root,card,source,self.work/"edit-input.mp4",lambda:None)
             self.assertEqual(sha256(self.work/"edit-input.mp4"),source["sha256"])
-            q.attempt(self.root/"queue"/(source["id"]+".json"))
-            archived, = store.run({"op":"card","cardId":card})["assets"]
-            self.assertEqual(archived["driveVideo"]["sha256"],source["sha256"])
-            self.assertFalse(path.exists())
-            hydrate_asset(self.root,card,archived,self.work/"archived.mp4",lambda:None)
-            self.assertEqual(sha256(self.work/"archived.mp4"),source["sha256"])
+            self.assertFalse((self.root/"queue"/(source["id"]+".json")).exists())
+            self.assertNotIn("driveVideo", source)
+            self.assertTrue(path.is_file())
 
     @patch("production.sandbox",return_value=[])
     def test_revision_hydrates_exact_legacy_master_without_edit_list(self, _sandbox):

@@ -41,7 +41,7 @@ EDIT_PROMPT = """Ты руководитель отдела Reels армянск
 владельца. Оформляй ролик по текущему design: для каждой роли применяй выбранные шрифт, цвет, размер при ширине 1080 и анимацию. В design.hook duration задаёт время появления текста; длительность показа титула определяется отдельно. Если intro выключено, сохрани текстовый хук поверх основного материала без отдельного вводного дубля. Отвечай по-русски, учитывай проект, переписку и текущую версию ролика. Предлагай решения и таймкоды.
 В evidenceByVideo раздельно описаны исходник/референс (source) и текущий результат монтажа (result).
 frameNumbers — номера приложенных изображений с единицы; frameSeconds — их позиции в этом видео.
-Поле time относится только к activeSource. Сравнивай то, что видно в обеих группах, и указывай,
+В sourceInventory перечислены все прочитанные карточкой исходники. Поле evidence у файла указывает на его собственные кадры и расшифровку. Поле time относится только к activeSource. Сравнивай то, что видно в обеих группах, и указывай,
 какому видео принадлежит таймкод. Если нужную группу получить не удалось, прямо скажи об этом.
 Описывай кадры только при наличии изображений, звук — только в пределах имеющейся расшифровки.
 Если видео недоступно, прямо укажи это при обсуждении его содержания. Сохраняй различие между
@@ -156,8 +156,9 @@ def edit_evidence(job, root, work, guard, active, playhead):
             area = work / role
             (area / "inputs").mkdir(parents=True)
             (area / "output").mkdir()
-            selection = {**job, "assetIds":[] if output else job["assetIds"],
-                         "context":{**ctx, "jobId":ctx.get("jobId") if output else None}}
+            selected = ctx["assets"][:1] if not output and not ctx["links"] else []
+            selection = {**job, "assetIds":[a["id"] for a in selected],
+                         "context":{**ctx, "assets":selected, "jobId":ctx.get("jobId") if output else None}}
             try:
                 frames, times, speech = get_evidence(selection, area, guard, root=root, playhead=playhead if role == active else None)
             finally:
@@ -170,6 +171,43 @@ def edit_evidence(job, root, work, guard, active, playhead):
             groups[role]["transcript"] = json.dumps(speech,ensure_ascii=False)[:14000]
         images.extend(frames)
     return images, groups
+
+
+def source_inventory(job, root, work, guard, images, groups):
+    ctx = job["context"]
+    inventory = []
+    for i, asset in enumerate(ctx["assets"]):
+        item = {key:asset[key] for key in ("id","name","role","mime","metadata") if key in asset}
+        inventory.append(item)
+        if i == 0 and not ctx["links"]:
+            item["evidence"] = groups["source"]
+            continue
+        if i >= 12:
+            continue
+        area = work / "sources" / asset["id"]
+        (area / "inputs").mkdir(parents=True)
+        (area / "output").mkdir()
+        selection = {**job, "assetIds":[asset["id"]], "context":{**ctx,"assets":[asset],"jobId":None}}
+        try:
+            if asset["mime"].startswith("video/"):
+                hydrate_asset(root, job["cardId"], asset, area / "inputs" / asset["id"], guard)
+                frame = area / "output" / "preview.jpg"
+                video_cover(area, area / "inputs" / asset["id"], frame, guard)
+                frames, times, speech = [frame], [0], []
+            else:
+                frames, times, speech = get_evidence(selection, area, guard, root=root)
+        except Failure as exc:
+            if exc.code not in ("waiting_material", "engine_unavailable", "drive_unavailable", "drive_not_connected"):
+                raise
+            frames, times, speech = [], [], []
+        finally:
+            shutil.rmtree(area / "inputs")
+        item["evidence"] = {"status":"frames" if frames else ("speech" if speech else "unavailable"),
+                            "frameNumbers":list(range(len(images)+1,len(images)+1+len(frames))), "frameSeconds":times}
+        if speech:
+            item["evidence"]["transcript"] = json.dumps(speech,ensure_ascii=False)[:4000]
+        images.extend(frames)
+    return inventory
 
 
 def respond(job, work, guard, progress, *, root=None):
@@ -190,10 +228,10 @@ def respond(job, work, guard, progress, *, root=None):
         raise Failure("invalid_job")
     assets = ctx.get("assets", [])
     ids = job.get("assetIds", [])
-    if (not isinstance(assets, list) or len(assets) > 1
+    if (not isinstance(assets, list) or len(assets) > 300
             or any(not isinstance(asset, dict) for asset in assets)
             or [asset.get("id") for asset in assets] != ids
-            or (assets and (not editing or link or root is None)) or (not editing and not link)):
+            or (assets and (not editing or root is None)) or (not editing and not link)):
         raise Failure("invalid_job")
     output = ctx.get("jobId")
     if output and (not editing or root is None or ctx.get("previousJobIds") != [output]):
@@ -223,6 +261,8 @@ def respond(job, work, guard, progress, *, root=None):
               "history": messages, "message": ctx["message"], "evidence": evidence,
               "frameSeconds": timestamps, "transcript": json.dumps(transcript, ensure_ascii=False)[:14000]}
     if editing:
+        if len(assets) > 1 or (assets and link):
+            packet["sourceInventory"] = source_inventory(job, root, work, guard, images, groups)
         packet.update(design=ctx.get("design"), brief=ctx.get("brief"), sourceName=ctx.get("sourceName"), time=playhead, activeSource=active,
                       currentShootingPlan=ctx.get("shootingPlan"), evidenceByVideo=groups, sourceKind=assets[0].get("role") if assets else ("reference" if link else None))
     guidance = "\n"+GUIDANCE+"""

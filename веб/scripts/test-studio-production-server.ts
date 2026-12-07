@@ -263,6 +263,20 @@ async function test() {
       error:{code:"drive_not_connected",message:"Google Диск студии не подключён"},
     }));
 
+    const firstCut = {requestId:randomUUID(),message:"Приступай к монтажу! Жду первую версию рилса"};
+    const montage = (await ok("POST",studioChat,firstCut)).turns.at(-1);
+    assert.equal(montage.montage,true);
+    assert.equal(montage.status,"queued");
+    assert.equal((await ok("POST",studioChat,firstCut)).turns.at(-1).id,montage.id);
+    const montageJob = JSON.parse(await readFile(path.join(root,"queue",montage.id+".json"),"utf8"));
+    assert.equal(montageJob.type,"reel_rough_cut");
+    assert(montageJob.assetIds.includes(photo.id) && montageJob.assetIds.includes(upload.id));
+    assert.equal(montageJob.context.notes,firstCut.message);
+    assert(montageJob.context.chatBuild.length > 0);
+    await writeFile(path.join(root,"results",montage.id+".json"),JSON.stringify({
+      jobId:montage.id,cardId:"test-reel",type:"reel_rough_cut",status:"failed",error:{code:"waiting_material"},
+    }));
+
     const command = {type:"full",requestId:randomUUID()};
     const ids = await Promise.all([ok("POST",base+"/jobs",command),ok("POST",base+"/jobs",command)]);
     assert.equal(ids[0].id,ids[1].id);
@@ -271,7 +285,7 @@ async function test() {
     const sha = createHash("sha256").update("preview").digest("hex");
     let render: ProductionJob | undefined;
     for (const kind of ["reel_script","reel_storyboard","reel_transcription","reel_rough_cut","reel_motion","reel_render","reel_art_review"]) {
-      const current = card.jobs.find(j=>j.type === kind)!;
+      const current = [...card.jobs].reverse().find(j=>j.type === kind)!;
       assert(current,kind);
       const queued = JSON.parse(await readFile(path.join(root,"queue",current.id+".json"),"utf8"));
       assert.equal(queued.context.formatId,"custom-reels");

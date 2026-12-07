@@ -13,7 +13,7 @@ type SourceContext = {assetId?: string; referenceId?: string; jobId?: string; ac
 type Turn = {
   id: string; createdAt: string; message: string; reply: string | null; status: string;
   sourceName?: string | null; resultName?: string | null; time?: number | null; assetId?: string; referenceId?: string; jobId?: string; activeSource?: Mode;
-  error?: string; errorCode?: string; evidence?: string;
+  error?: string; errorCode?: string; evidence?: string; montage?: boolean;
   planStatus?: "applied" | "conflict" | "unchanged" | "invalid";
   contextEvidence?: Partial<Record<Mode, "frames" | "speech" | "unavailable" | "missing">>;
 };
@@ -151,7 +151,7 @@ function Conversation({ cardId, csrfToken, onReplyReady, sourceContext, pendingS
           {turn.planStatus === "conflict" && <small>Сценарий уже изменился. Попросите внести правку ещё раз.</small>}
           {turn.planStatus === "invalid" && <small>Не удалось применить правки сценария.</small>}
         </div> : <div className={styles.status}>
-          {turn.error || statusLabel[turn.status] || turn.status}
+          {turn.error || (turn.montage && active(turn) ? (turn.status === "queued" ? "Монтаж в очереди" : "Собираю первую версию") : statusLabel[turn.status]) || turn.status}
           {turn.errorCode && ["auth_required", "astra_unavailable"].includes(turn.errorCode) &&
             <a href={enrollment} target="_blank" rel="noreferrer">Подключить подписку ChatGPT</a>}
           {turn.error && !active(turn) && <button type="button" disabled={disabled} onClick={() => void send(turn.message, turn)}>Повторить</button>}
