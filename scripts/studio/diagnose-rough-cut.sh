@@ -40,8 +40,6 @@ job=json.loads((stage/"job.json").read_text())
 (stage/"job.json").unlink()
 work = stage / "workspace"
 work.mkdir()
-for name in ("inputs","output"):
-    (work/name).mkdir()
 def trace(name):
     run=getattr(production,name)
     def traced(*args, **kwargs):
