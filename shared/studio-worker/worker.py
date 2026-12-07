@@ -227,6 +227,16 @@ class Queue:
         records = []
         local = []
         drive = None
+        if job["type"] in {"reel_rough_cut", "reel_motion", "reel_render", "reel_revision"}:
+            try:
+                drive = Drive.from_config(guard)
+            except Failure as exc:
+                if exc.code != "drive_not_connected":
+                    raise
+                master = checked_file(output, "master.mp4")
+                if sha256(master) != result["data"].get("masterSha256"):
+                    raise Failure("invalid_result")
+                return self.publish(job["jobId"], output, result["artifacts"], guard)
         for d in result["artifacts"]:
             name = d["path"]
             if not name.lower().endswith(".mp4"):

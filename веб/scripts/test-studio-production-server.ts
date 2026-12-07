@@ -249,6 +249,20 @@ async function test() {
     assert.equal(bgReady.asset.mime,"image/png");
     assert.equal((await req("HEAD",base+"/assets/"+bg.id)).headers.get("Content-Type"),"image/png");
 
+    const photo = await ok("POST",base+"/uploads",{name:"исходник.png",size:png.length,mime:"image/png",role:"footage"});
+    assert.equal((await req("PATCH",base+"/uploads/"+photo.id,png,{"Upload-Offset":"0"})).status,200);
+    const localFiles = (await detail()).assets;
+    const directPhoto = localFiles.find(asset=>asset.id===photo.id)!;
+    assert(directPhoto.url && !directPhoto.driveStatus && !directPhoto.driveVideo);
+    await assert.rejects(readFile(path.join(root,"queue",photo.id+".json")),{code:"ENOENT"});
+    const folderId = randomUUID();
+    await ok("POST",base+"/drive-assets",{url:"https://drive.google.com/drive/folders/test_incoming",role:"footage",requestId:folderId});
+    await mkdir(path.join(root,"running"),{recursive:true});
+    await writeFile(path.join(root,"running",folderId+".json"),JSON.stringify({
+      jobId:folderId,cardId:"test-reel",type:"drive_folder_scan",status:"retrying",
+      error:{code:"drive_not_connected",message:"Google Диск студии не подключён"},
+    }));
+
     const command = {type:"full",requestId:randomUUID()};
     const ids = await Promise.all([ok("POST",base+"/jobs",command),ok("POST",base+"/jobs",command)]);
     assert.equal(ids[0].id,ids[1].id);
@@ -312,18 +326,8 @@ async function test() {
     await assert.rejects(readFile(audioArchive), {code:"ENOENT"});
     await terminal(delivery,{masterSha256:sha,delivery:delivered},[sentMaster]);
     assert.equal((await detail()).jobs.find(j=>j.type==="full")!.status,"succeeded");
-    const sourceTransfer = JSON.parse(await readFile(audioArchive,"utf8"));
-    assert.equal(sourceTransfer.type,"drive_asset_archive");
+    await assert.rejects(readFile(audioArchive), {code:"ENOENT"});
     assert.deepEqual(await readFile(audioOriginal),wav);
-    const voiceReceipt = {...deliveryReceipt,driveId:"approved-voice",driveUrl:"https://drive.google.com/file/d/approved-voice/view",
-      sha256:uploaded.asset.sha256,bytes:wav.length};
-    const voiceTransfer = {id:upload.id,type:"drive_asset_archive"} as ProductionJob;
-    await terminal(voiceTransfer,{driveVideo:{...voiceReceipt,downloadVerified:false}});
-    await detail();
-    assert.deepEqual(await readFile(audioOriginal),wav);
-    await terminal(voiceTransfer,{driveVideo:voiceReceipt});
-    assert.equal((await detail()).assets.find(asset=>asset.id===upload.id)?.driveVideo?.driveId,"approved-voice");
-    await assert.rejects(readFile(audioOriginal),{code:"ENOENT"});
     assert.equal((await req("POST",base+"/jobs",{type:"reel_revision",baseJobId:randomUUID(),requestId:randomUUID()})).status,409);
     const revision = await ok("POST",base+"/jobs",{type:"reel_revision",baseJobId:render!.id,notes:"Сократи паузу",requestId:randomUUID()});
     const revisionInput = JSON.parse(await readFile(path.join(root,"queue",revision.id+".json"),"utf8"));

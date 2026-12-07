@@ -139,58 +139,16 @@ async function verifyDriveCover(page, url, { touch = false } = {}) {
   return cover;
 }
 
-async function archiveOriginal({ page, cardBase, otherBase, storage, cardId, asset, source, visitor, headers }) {
-  await revealUploads(page);
-  const original = path.join(storage, "cards", cardId, "assets", asset.id, "original");
+async function verifyLocalOriginal({page, cardBase, storage, asset, source}) {
   const expected = sha256(await readFile(source));
-  assert.equal(sha256(await readFile(original)), expected, "lost original before Drive verification");
-  const pending = [];
-  for (const name of await readdir(path.join(storage, "queue"))) {
-    const job = JSON.parse(await readFile(path.join(storage, "queue", name), "utf8"));
-    if (job.cardId === cardId && job.type === "drive_asset_archive" && job.assetIds.includes(asset.id)) pending.push(job);
-  }
-  assert.equal(pending.length, 1, "each completed video needs one archival job");
-  const job = pending[0];
-  const helper = fileURLToPath(new URL("./test-studio-production-drive-fixture.py", import.meta.url));
-  execFileSync("python3", ["-B", helper, storage, job.jobId, "corrupt-readback"], { timeout: 30_000 });
-  await json(await page.request.get(cardBase), "archive retry state");
-  assert.equal(sha256(await readFile(original)), expected, "failed verification discarded the staged source");
-  const retry = JSON.parse(await readFile(path.join(storage, "running", job.jobId + ".json"), "utf8"));
-  assert.equal(retry.status, "retrying");
-  assert.equal(retry.error?.code, "drive_unavailable");
-  execFileSync("python3", ["-B", helper, storage, job.jobId, "recover"], { timeout: 30_000 });
-  const report = JSON.parse(await readFile(path.join(storage, "results", job.jobId + ".json"), "utf8"));
-  const receipt = report.result.data.driveVideo;
-  assert.equal(receipt.sha256, expected);
-  assert.equal(sha256(await readFile(path.join(storage, "..", "stub-drive", receipt.fileName))), expected);
-  const card = await json(await page.request.get(cardBase), "synchronize Drive receipt");
-  assert.equal(card.assets[0].sha256, expected);
-  await assert.rejects(access(original), { code: "ENOENT" });
-  // A final PATCH acknowledgement may be retried after the source has already left the VPS.
-  const chunks = await json(await page.request.get(cardBase + "/uploads/" + asset.id), "finished upload");
-  const lastStart = Math.floor((asset.size - 1) / chunks.chunkSize) * chunks.chunkSize;
-  const last = (await readFile(source)).subarray(lastStart);
-  const sendLast = data => page.request.patch(cardBase + "/uploads/" + asset.id, {
-    headers:{...headers,"Upload-Offset":String(lastStart),"Content-Type":"application/octet-stream"}, data,
-  });
-  assert.equal((await sendLast(last)).status(), 200);
-  const changed = Buffer.from(last); changed[0] ^= 1;
-  assert.equal((await sendLast(changed)).status(), 409);
-  assert.equal((await page.request.get(cardBase + "/assets/" + asset.id)).status(), 404);
-  const cover = await verifyDriveCover(page, receipt.driveUrl);
-  const privateCover = new URL(cover);
-  assert(privateCover.href.startsWith(cardBase + "/"), "cover must be scoped to this card");
-  const response = await page.request.get(cover);
-  assert.equal(response.status(), 200);
-  assert.match(response.headers()["content-type"], /^image\/jpeg/);
-  assert.equal((await visitor.request.get(cover)).status(), 401);
-  assert.equal((await page.request.get(cover.replace(cardBase, otherBase))).status(), 404);
-  assert.equal(await page.locator(`video[src*="${asset.id}"], video source[src*="${asset.id}"]`).count(), 0);
-  await page.reload({waitUntil:"domcontentloaded"});
-  assert.equal(new URL(page.url()).searchParams.get("edit"), cardId);
-  await revealUploads(page);
-  await verifyDriveCover(page, receipt.driveUrl);
-  return receipt;
+  const original = await page.request.get(cardBase + "/assets/" + asset.id);
+  assert.equal(original.status(), 200);
+  assert.equal(sha256(await original.body()), expected);
+  const current = await json(await page.request.get(cardBase), "local source ready");
+  const ready = current.assets.find(item=>item.id===asset.id);
+  assert.equal(ready?.sha256, expected);
+  assert(ready.url && !ready.driveVideo && !ready.driveStatus);
+  await assert.rejects(access(path.join(storage,"queue",asset.id+".json")), {code:"ENOENT"});
 }
 
 async function importDriveSource({page, base, cardId, storage, original}) {
@@ -216,6 +174,7 @@ async function importDriveSource({page, base, cardId, storage, original}) {
   assert(card.assets.some(asset => asset.id === uid && asset.sha256 === receipt.sha256));
   await verifyDriveCover(page, receipt.driveUrl);
   await assert.rejects(access(staged), {code:"ENOENT"});
+  return receipt;
 }
 
 // This private fixture simulates worker terminal reports. All job submissions, owner actions,
@@ -439,7 +398,7 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     assert.equal(await owner.getByTestId("production-download").count(), 0);
     checks.ownerAndGates = true;
     const asset = await testInterruptedUpload(owner, original, cardBase);
-    const receipt = await archiveOriginal({page: owner, cardBase, otherBase, storage, cardId: first.id, asset, source: original, visitor, headers});
+    await verifyLocalOriginal({page: owner, cardBase, storage, asset, source: original});
     const fileUrl = cardBase + "/assets/" + asset.id;
     assert.equal((await visitor.request.get(fileUrl)).status(), 401);
     assert.equal((await owner.request.get(otherBase + "/assets/" + asset.id)).status(), 404);
@@ -447,7 +406,7 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     assert.equal(otherCard.assets.length, 0);
     assert.equal(otherCard.jobs.length, 0);
     checks.originalUploadResumeAndIsolation = true;
-    checks.privateDriveArchiveCoverClickAndRefresh = true;
+    checks.localSourceReadyWithoutDrive = true;
     await checkQueueAndMaster({ page: owner, headers, base: cardBase, cardId: first.id, source: original, storage, visitor, assetId:asset.id });
     checks.workerContractLegacyGatesAndDeliveredDriveMaster = true;
     await revealUploads(owner,"Музыка");
@@ -462,7 +421,7 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     assert.equal(savedMusic.sha256, sha256(await readFile(music)));
     assert.match(savedMusic.rights, /сгенерирован специально для теста/);
     checks.musicRightsAndOriginal = true;
-    await importDriveSource({page:owner, base:cardBase, cardId:first.id, storage, original});
+    const receipt = await importDriveSource({page:owner, base:cardBase, cardId:first.id, storage, original});
     checks.privateDriveSourceByLink = true;
     const mobileBounds = await panel.boundingBox();
     assert(mobileBounds && mobileBounds.x >= 0 && mobileBounds.x + mobileBounds.width <= 391);

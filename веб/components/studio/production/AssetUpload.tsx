@@ -126,7 +126,7 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
       if (id) onUploaded?.(file, id);
       session.current = null;
       setFile(null); setComment(""); setRights(""); setProgress(null);
-      setMessage(zip ? `Исходники из ZIP загружены. Файлов: ${count}.` : file.type.startsWith("video/") ? "Видео получено. Проверяем копию на Google Диске." : "Файл сохранён");
+      setMessage(zip ? `Исходники из ZIP загружены. Файлов: ${count}.` : "Файл сохранён в Студии");
       if (input.current) input.current.value = "";
     } catch (error) {
       if (!mounted.current) return;
@@ -204,7 +204,7 @@ function nextDriveCheck(epoch?: number) {
 
 export function DriveImports({card,role}: {card: Card; role?: Role}) {
   return <>
-    {card.driveFolders?.filter(f => !role || f.role === role).map(f => <p key={f.id} role="status">{f.message || "Папка ожидает проверки."}{nextDriveCheck(f.retryAfter)}</p>)}
+    {card.driveFolders?.filter(f => !role || f.role === role).map(f => <p key={f.id} role="status"><span>Импорт папки по ссылке. </span>{f.message || "Папка ожидает проверки."}{nextDriveCheck(f.retryAfter)}</p>)}
     {card.uploads.filter(a => a.sourceDriveId && (!role || a.role === role)).map(a => <p key={a.id} role="status">{a.name} · {a.driveMessage || (
       ["verification_failed","failed","cancelled"].includes(a.driveStatus || "") ? "Не удалось импортировать файл. Проверьте ссылку и доступ." :
       a.driveStatus === "running" ? "Проверяем и сохраняем оригинал." : "Файл ожидает проверки.")}{nextDriveCheck(a.driveRetryAfter)}</p>)}

@@ -47,6 +47,20 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.count, 1)
         self.assertEqual(list(self.scratch.glob("attempt-*")), [])
 
+    def test_local_render_publication_without_drive(self):
+        pending = self.scratch / "test-render"
+        output = pending / "output"
+        output.mkdir(parents=True)
+        master = output / "master.mp4"
+        master.write_bytes(b"verified local master")
+        job = {**self.job, "type": "reel_render"}
+        result = {"data": {"masterSha256": production.sha256(master)},
+                  "artifacts": [{"key": "master", "path": "master.mp4"}]}
+        with patch("worker.Drive.from_config", side_effect=Failure("drive_not_connected")):
+            records = self.q.publish_videos(job, pending, result, lambda: None)
+        self.assertEqual(records, [{"name": "master.mp4", "mimeType": "video/mp4"}])
+        self.assertEqual((self.root / "jobs" / self.id / "output" / "master.mp4").read_bytes(), master.read_bytes())
+
     def test_recovery_keeps_request_after_shutdown(self):
         def halt(*args):
             raise Shutdown()

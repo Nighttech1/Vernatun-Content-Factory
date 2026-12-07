@@ -513,12 +513,15 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None):
                 roles.append("music")
             slots = ",".join("?" for _ in roles)
             params = (c["id"], *roles)
-            pending = db.execute(f"""SELECT 1 FROM assets WHERE card=? AND digest IS NULL
-                    AND json_extract(info,'$.role') IN ({slots}) AND json_extract(info,'$.sourceDriveId') IS NOT NULL
-                    AND COALESCE(json_extract(info,'$.driveStatus'),'queued') IN ('queued','retrying','running') LIMIT 1""", params).fetchone()
-            folder = db.execute(f"""SELECT 1 FROM jobs WHERE card=? AND type='drive_folder_scan'
-                    AND json_extract(payload,'$.context.role') IN ({slots}) AND json_extract(state,'$.folder') IS NULL LIMIT 1""", params).fetchone()
-            require(not (pending or folder),"drive_import_pending",409)
+            pending = db.execute(f"""SELECT j.* FROM assets a JOIN jobs j ON j.id=a.id WHERE a.card=? AND a.digest IS NULL
+                    AND json_extract(a.info,'$.role') IN ({slots}) AND json_extract(a.info,'$.sourceDriveId') IS NOT NULL
+                    AND COALESCE(json_extract(a.info,'$.driveStatus'),'queued') IN ('queued','retrying','running')""", params).fetchall()
+            folders = db.execute(f"""SELECT * FROM jobs WHERE card=? AND type='drive_folder_scan'
+                    AND json_extract(payload,'$.context.role') IN ({slots}) AND json_extract(state,'$.folder') IS NULL""", params).fetchall()
+            expected_role = "reference" if kind == "reel_reference_analysis" else "footage"
+            can_use_local = any(a["role"] == expected_role and not a.get("driveVideo") and not a.get("sourceDriveId") for a in assets)
+            require(all(can_use_local and status(job).get("errorCode") == "drive_not_connected"
+                        for job in [*pending, *folders]), "drive_import_pending",409)
         ctx = {"formatId": c["format"], "title": c["title"], "brief": c["brief"], "links": json.loads(c["links"]),
                "notes": notes, "assets": [{k:v for k,v in a.items() if k != "url"} for a in assets],
                "previousJobIds": [j["id"] for j in all_jobs if j["type"] != "full" and j["status"] == "succeeded"],
@@ -750,45 +753,16 @@ def folder_views(db, card):
     return views
 
 
-def archive_delivered_audio(db, card_id):
-    where, params = (" AND a.card=?", (card_id,)) if card_id else ("", ())
-    candidates = {}
-    for asset in db.execute("""SELECT a.* FROM assets a LEFT JOIN drive_transfers t ON t.asset=a.id
-        WHERE t.asset IS NULL AND a.digest IS NOT NULL AND json_extract(a.info,'$.mime') LIKE 'audio/%'
-        AND json_extract(a.info,'$.role') IN ('footage','reference','voice','music')""" + where, params):
-        candidates.setdefault(asset["card"], {})[asset["id"]] = asset
-    for card, assets in candidates.items():
-        jobs = db.execute("SELECT * FROM jobs WHERE card=? AND type='reel_delivery' ORDER BY rowid DESC", (card,))
-        for job in jobs:
-            view = status(job)
-            if view["status"] != "succeeded":
-                continue
-            context = json.loads(job["payload"])["context"]
-            result = review_data(view)
-            delivery = result.get("delivery") or {}
-            digest = context.get("approvedMasterSha256")
-            if (not digest or result.get("masterSha256") != digest
-                    or delivery.get("cardId") != card or delivery.get("versionId") != context.get("approvedRenderJobId")
-                    or not valid_drive(view.get("driveVideo"), digest)
-                    or view["driveVideo"]["driveId"] != delivery.get("driveId")):
-                continue
-            # Preserve newer uploads on the same card for its next cut.
-            for source in context.get("assets", []):
-                asset = assets.get(source["id"])
-                if asset is not None and asset["digest"] == source.get("sha256"):
-                    enqueue_transfer(db, asset)
-                    assets.pop(source["id"])
-            if not assets:
-                break
-
-
 def sync_video_transfers(db, card_id):
-    archive_delivered_audio(db, card_id)
     where, params = (" AND a.card=?", (card_id,)) if card_id else ("", ())
-    for row in db.execute("""SELECT a.* FROM assets a LEFT JOIN drive_transfers t ON t.asset=a.id
-            WHERE t.asset IS NULL AND a.digest IS NOT NULL AND (json_extract(a.info,'$.mime') LIKE 'video/%' OR (json_extract(a.info,'$.role') IN ('footage','reference') AND json_extract(a.info,'$.mime') IN ('image/jpeg','image/png','image/webp')))""" + where, params).fetchall():
+    # Direct uploads are already verified local sources. Only an explicit
+    # Drive import needs a new transfer in the Reels workspace.
+    for row in db.execute("""SELECT a.* FROM assets a JOIN cards c ON c.id=a.card LEFT JOIN drive_transfers t ON t.asset=a.id
+            WHERE c.format NOT IN ('custom-reels','youtube-shorts') AND t.asset IS NULL AND a.digest IS NOT NULL
+            AND (json_extract(a.info,'$.mime') LIKE 'video/%' OR (json_extract(a.info,'$.role') IN ('footage','reference')
+            AND json_extract(a.info,'$.mime') IN ('image/jpeg','image/png','image/webp')))""" + where, params).fetchall():
         enqueue_transfer(db,row)
-    pending = db.execute("""SELECT a.* FROM assets a JOIN drive_transfers t ON t.asset=a.id
+    pending = db.execute("""SELECT a.*,c.format FROM assets a LEFT JOIN cards c ON c.id=a.card JOIN drive_transfers t ON t.asset=a.id
                              WHERE t.receipt IS NULL""" + where, params).fetchall()
     for row in pending:
         info = json.loads(row["info"])
@@ -797,6 +771,16 @@ def sync_video_transfers(db, card_id):
         # Retain originals if the result is missing, malformed, or belongs to a different card or asset.
         try:
             job = status(row_by_id(db,"jobs",row["card"],row["id"]))
+            if row["format"] in REEL_EDITOR_FORMATS and not info.get("sourceDriveId") and job["status"] != "succeeded":
+                # Stop old automatic backups while leaving uploaded bytes and history intact.
+                if job["status"] not in TERMINAL:
+                    cancel = ROOT / "cancel" / (row["id"] + ".json")
+                    if not cancel.exists():
+                        atomic_json(cancel, {"jobId":row["id"],"cardId":row["card"],"at":stamp()})
+                info.pop("driveStatus", None)
+                if encoded(info) != row["info"]:
+                    db.execute("UPDATE assets SET info=? WHERE id=?",(encoded(info),row["id"]))
+                continue
             data = review_data(job)
             receipt = data.get("driveVideo")
             valid = job["status"] == "succeeded" and valid_drive(receipt, row["digest"], row["size"] or None)
