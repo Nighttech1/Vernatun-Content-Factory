@@ -212,6 +212,18 @@ async function checkQueueAndMaster({ page, headers, base, cardId, source, storag
   await end(script, "reel_script", { data: { title: "Контрольный сценарий", hook: "Белый хук", script: "Вопрос и ответ", participants: ["Двое"], props: [] } });
   assert.equal((await form(jobsUrl, { type: "reel_storyboard", requestId: randomUUID() })).status(), 409);
   await selectTab(page,"Сценарий");
+  await page.getByTestId("production-approve-script").waitFor();
+  await selectTab(page,"Результат");
+  assert.equal(await page.getByRole("button",{name:"Перейти к согласованию сценария"}).count(),0);
+  await page.getByLabel("Замечания к монтажу").fill("Первый дубль с 0:01 до 0:03");
+  const mounting = page.waitForResponse(r => r.url() === base + "/edit-chat" && r.request().method() === "POST");
+  await page.getByRole("button",{name:"Собрать рилс",exact:true}).click();
+  const turn = (await json(await mounting, "direct rough cut with script awaiting approval")).turns.at(-1);
+  assert.equal(turn.montage,true);
+  assert.equal(turn.message,"Первый дубль с 0:01 до 0:03");
+  await page.getByText("Монтаж в очереди",{exact:true}).waitFor({state:"attached"});
+  await end(turn.id,"reel_rough_cut",{state:"cancelled"});
+  await selectTab(page,"Сценарий");
   await page.getByTestId("production-approve-script").click();
   await page.getByText("Согласование сохранено", { exact: true }).waitFor();
   const storyboard = await start("reel_storyboard");

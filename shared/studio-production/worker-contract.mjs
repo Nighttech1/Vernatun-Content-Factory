@@ -54,7 +54,7 @@ const valueTypes = {
   sha256: "64 строчных hex-символа, SHA-256 байтов файла",
   checklist: "10 разных {criterion,observation} с таймкодами и наблюдениями. При BLOCKED укажи лишь реально проверенные пункты",
   findings: "массив {timecode,role,requirement}; пустой массив, если замечаний нет",
-  edit: "объект edit.json, clips:[{assetId,start,end,zoom?,role?}]. Для выбранного фото start=0, end — длительность показа. Фото в исходниках можно пропускать. role=intro только для отдельного первого вводного дубля, за которым следует основной материал; основной материал может иметь role=main. hook?:{text,start,end} для первого титула, captions?:[{role:title|heading|body,text,start,end}] для остальных надписей, voice?:{assetId,start}, music?:{assetId,start,gain}, width,height,fps. Только идентификаторы разрешённых исходников; время в секундах",
+  edit: "объект edit.json, clips:[{assetId,start,end,zoom?,mute?,role?}]. mute=true отключает только звук камеры этого дубля. Для выбранного фото start=0, end — длительность показа. Фото в исходниках можно пропускать. role=intro только для отдельного первого вводного дубля, за которым следует основной материал; основной материал может иметь role=main. hook?:{text,start,end} для первого титула, captions?:[{role:title|heading|body,text,start,end}] для остальных надписей, voice?:{assetId,start}, music?:{assetId,start,gain}, width,height,fps. Только идентификаторы разрешённых исходников; время в секундах",
   json: "JSON-файл в output/, например qa.json или transcript.json",
   png: "реальный PNG в output/",
   images: "несколько PNG в output/, отдельная запись artifacts с тем же key для каждого слайда по порядку",
@@ -176,7 +176,7 @@ function validateValue(kind, v, allowedIds) {
     case 'findings': return validRows(v,['timecode','role','requirement']) && v.every(r => Object.hasOwn(catalog.roles, r.role));
     case 'edit': return isObject(v) && Array.isArray(v.clips) && v.clips.length>0 && v.clips.length<=100 &&
       v.clips.every((c, index) => isObject(c) && allowedIds.has(c.assetId) && Number.isFinite(c.start) &&
-        Number.isFinite(c.end) && c.start >= 0 && c.end > c.start && (c.role === undefined || c.role === 'main' || (c.role === 'intro' && index === 0 && v.clips.length > 1))) &&
+        (c.mute === undefined || typeof c.mute === "boolean") && Number.isFinite(c.end) && c.start >= 0 && c.end > c.start && (c.role === undefined || c.role === 'main' || (c.role === 'intro' && index === 0 && v.clips.length > 1))) &&
       [v.voice,v.music].every(t => t === undefined || (isObject(t) && allowedIds.has(t.assetId)));
     default: return false;
   }

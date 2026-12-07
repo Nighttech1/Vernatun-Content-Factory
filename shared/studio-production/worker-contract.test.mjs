@@ -94,6 +94,9 @@ test('rough cut needs actual playable MP4, selected clip IDs and matching file d
   const check = () => validateProductionResult(job('reel_rough_cut'),result,dir);
   assert.equal((await check()).ok,true);
   const first = data.edit.clips[0];
+  first.mute = true; assert.equal((await check()).ok,true);
+  first.mute = "yes"; assert.equal((await check()).ok,false);
+  delete first.mute;
   data.edit.clips = [{...first,role:'intro'}, {...first,role:'main'}]; assert.equal((await check()).ok,true);
   data.edit.clips.reverse(); assert.equal((await check()).ok,false);
   data.edit.clips = [{...first,role:'intro'}]; assert.equal((await check()).ok,false);

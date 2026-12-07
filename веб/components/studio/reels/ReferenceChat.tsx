@@ -18,7 +18,7 @@ type Turn = {
   contextEvidence?: Partial<Record<Mode, "frames" | "speech" | "unavailable" | "missing">>;
 };
 type Page = {turns:Turn[]; hasOlder?:boolean};
-type Props = {cardId: string; csrfToken: string; onReplyReady: (turnId: string) => void;
+type Props = {latestBuildId?: string; cardId: string; csrfToken: string; onReplyReady: (turnId: string) => void;
   sourceContext: () => SourceContext; pendingSource: boolean; suggestAnalysis: boolean};
 const initialPrompt = "Разбери хук, идею, типографику, анимацию, монтаж и звук. Предложи сценарий похожего Reels для Вернатуна.";
 const enrollment = "https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/shared/studio-worker/RUNBOOK.md#подключение-подписки-chatgpt";
@@ -36,7 +36,7 @@ export function ReferenceChat(props: Props) {
 
 const evidenceState = {frames:"кадры доступны", speech:"речь расшифрована", unavailable:"файл недоступен для анализа", missing:"нет файла"};
 
-function Conversation({ cardId, csrfToken, onReplyReady, sourceContext, pendingSource, suggestAnalysis }: Props) {
+function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceContext, pendingSource, suggestAnalysis }: Props) {
   const base = "/cards/" + encodeURIComponent(cardId) + "/edit-chat";
   const [turns, setTurns] = useState<Turn[]>([]);
   const [hasOlder,setHasOlder] = useState(false);
@@ -99,7 +99,7 @@ function Conversation({ cardId, csrfToken, onReplyReady, sourceContext, pendingS
   useEffect(() => {
     void refresh();
     return () => { ++sequence.current; };
-  }, [refresh]);
+  }, [refresh, latestBuildId]);
   useEffect(() => {
     if (!busy || sending) return;
     const timer = setInterval(() => { if (!document.hidden) void refresh(); }, 4000);
@@ -107,17 +107,18 @@ function Conversation({ cardId, csrfToken, onReplyReady, sourceContext, pendingS
   }, [busy, sending, refresh]);
 
   async function send(message: string, previous?: Turn) {
-    if (!csrfToken || posting.current || dictating || busy || pendingSource || !message.trim() || message.trim().length > 4000) return;
+    if (!csrfToken || posting.current || dictating || busy || pendingSource || !message.trim() || message.trim().length > (previous?.montage ? 12000 : 4000)) return;
     posting.current = true; followLatest.current = true; setSending(true); setError(""); ++sequence.current;
     const text = message.trim();
     const context = previous
       ? {assetId:previous.assetId || undefined, referenceId:previous.referenceId || undefined, jobId:previous.jobId || undefined, activeSource:previous.activeSource, time:previous.time ?? undefined}
       : sourceContext();
-    const key = JSON.stringify([text, context.assetId, context.referenceId, context.jobId, context.activeSource]);
+    const intent = previous?.montage ? "render" : undefined;
+    const key = JSON.stringify([text, intent, context.assetId, context.referenceId, context.jobId, context.activeSource]);
     if (request.current?.key !== key) request.current = {key, id: crypto.randomUUID(), context};
     try {
       const result = await productionRequest<Page>(base, { method: "POST",
-        body: JSON.stringify({ message: text, ...request.current.context, requestId: request.current.id }) }, csrfToken);
+        body: JSON.stringify({ message: text, intent, ...request.current.context, requestId: request.current.id }) }, csrfToken);
       ++sequence.current; applyLatest(result); setDraft(""); request.current = null;
     } catch (e) {
       setError(errorText(e));

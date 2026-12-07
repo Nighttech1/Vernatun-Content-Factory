@@ -101,8 +101,8 @@ class CustodyTest(unittest.TestCase):
         shutil.copyfile(self.source, original)
         job = {"jobId":str(uuid4()), "cardId":self.card, "type":"reel_rough_cut", "assetIds":[self.uid],
                "context":{"formatId":"custom-reels","title":"Как понять, что нравишься армянину?",
-                          "chatBuild":[],"notes":"Приступай к монтажу",
-                          "assets":[{"id":self.uid,"name":"take.mp4","mime":"video/mp4","sha256":self.digest,
+                          "chatBuild":[],"notes":"Используй IMG_4702.MOV в первом дубле",
+                          "assets":[{"id":self.uid,"name":"IMG_4702.MOV","mime":"video/mp4","sha256":self.digest,
                                      "role":"footage","metadata":{"hasAudio":False,"duration":0.2}}]}}
         work = self.base / "chat-work"
         work.mkdir()

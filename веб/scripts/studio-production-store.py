@@ -1099,18 +1099,22 @@ def chat_turns(rows):
     return result
 
 
+def chat_user_message(turn):
+    message = {"role":"user", "text":turn["message"]}
+    if turn.get("sourceName") is not None:
+        message.update(source=turn["sourceName"], time=turn.get("time"))
+    if turn.get("resultName") is not None:
+        message.update(result=turn["resultName"], time=turn.get("time"), activeSource=turn.get("activeSource"))
+    return message
+
+
 def chat_history(history):
     context = []
     budget = 48_000
     for t in reversed(history):
         if t["status"] != "succeeded" or not isinstance(t["reply"], str):
             continue
-        message = {"role":"user","text":t["message"]}
-        if t.get("sourceName") is not None:
-            message.update(source=t["sourceName"], time=t.get("time"))
-        if t.get("resultName") is not None:
-            message.update(result=t["resultName"], time=t.get("time"), activeSource=t.get("activeSource"))
-        exchange = [message, {"role":"assistant","text":t["reply"]}]
+        exchange = [chat_user_message(t), {"role":"assistant","text":t["reply"]}]
         size = sum(len(entry["text"]) for entry in exchange)
         if size > budget or len(context) >= 40:
             break
@@ -1306,11 +1310,47 @@ def shoot_plan(db, c, p):
     return get_shoot_plan(db,c["id"])
 
 
+def montage_history(history):
+    # Keep the owner's timeline even if the corresponding chat or render failed.
+    # Spend the remaining context budget on replies for requests such as "собери по этому плану".
+    budget = 48_000
+    entries = []
+    for turn in reversed(history):
+        message = chat_user_message(turn)
+        if len(message["text"]) > budget:
+            break
+        entries.append([message])
+        budget -= len(message["text"])
+    for exchange, turn in zip(entries, reversed(history)):
+        reply = turn.get("reply")
+        if turn["status"] == "succeeded" and reply and len(reply) <= budget:
+            exchange.append({"role":"assistant", "text":reply})
+            budget -= len(reply)
+    return [message for exchange in reversed(entries) for message in exchange]
+
+
 def requests_rough_cut(message):
-    text = " ".join(message.casefold().split())
-    if re.search(r"\b(?:не|пока не)\s+(?:приступай|начинай|смонтируй|собери|запускай)\b", text):
-        return False
-    return bool(re.search(r"\b(?:приступай к монтажу|начинай монтаж|смонтируй|собери (?:мне )?(?:первую версию|черновик|рилс)|запускай монтаж)\b", text))
+    text = " ".join(message.casefold().replace("ё", "е").split())
+    text = re.sub(r'«[^»]*»|“[^”]*”|"[^"]*"', " ", text)
+    visual = r"(?:видео|ролик|рилс|риелс|рилз|черновик|первую версию|черновой монтаж)"
+    # Dictation sometimes transcribes «смонтируй» as «смонтирую». Only accept
+    # that first-person form when the speaker addresses the editor directly.
+    action = (
+        r"с?монтируй(?:те)?|склей(?:те)?|пере(?:собери|монтируй)(?:те)?|"
+        r"(?:начинай|приступай|приступи|запускай|запусти|начни)\s+(?:уже\s+)?(?:к\s+)?(?:черново(?:й|му)\s+)?монтаж[ау]?|"
+        rf"(?:собери(?:те)?|сделай(?:те)?|собирай)\s+(?:(?:мне|уже|наш|этот|нам|пожалуйста)\s+)*{visual}|"
+        r"собери(?:те)?\s+(?:уже\s+)?по\s+(?:(?:моим|этим|моей|этой)\s+)?(?:тайм-?кодам|раскадровке)|"
+        r"смонтирую\s+(?:ты|вы)\b|"
+        r"(?:можешь|можете|прошу|пора|давай(?:те)?|нужно|надо)\s+(?:(?:уже|просто|мне|нам)\s+)*(?:смонтировать|склеить)"
+    )
+    decision = False
+    for match in re.finditer(rf"\b(?:{action})\b", text):
+        # Ignore a quoted example, planning advice or an explicitly negated action.
+        before = re.split(r"[.!?;\n]", text[:match.start()])[-1].rstrip()
+        if re.search(r'\b(?:как|слово|фраз[ау]|команд[ау]|если (?:скажу|напишу)|когда (?:скажу|напишу))$', before):
+            continue
+        decision = not re.search(r"\b(?:не|не надо|не нужно|не стоит|не просил|не прошу|рано)(?:\s+пока)?$", before)
+    return decision
 
 
 def edit_chat(db, c, p):
@@ -1347,8 +1387,8 @@ def edit_chat(db, c, p):
     else:
         require(all(t["status"] in TERMINAL for t in history), "chat_busy", 409)
         require(db.execute("SELECT COUNT(*) FROM jobs WHERE card=? AND type='reel_edit_chat'", (c["id"],)).fetchone()[0] < 180, "chat_limit", 409)
-        if requests_rough_cut(p["message"]):
-            jid = create_job(db,c,"reel_rough_cut",p["message"],chat_build=chat_history(history)[-8:])
+        if p.get("intent") == "render" or requests_rough_cut(p["message"]):
+            jid = create_job(db,c,"reel_rough_cut",p["message"],chat_build=montage_history(history))
             db.execute("INSERT INTO requests VALUES(?,?,?,?)", (c["id"],p["requestId"],signature,jid))
             pump(db,c["id"])
             return page(turns())

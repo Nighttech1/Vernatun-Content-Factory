@@ -263,7 +263,21 @@ async function test() {
       error:{code:"drive_not_connected",message:"Google Диск студии не подключён"},
     }));
 
-    const firstCut = {requestId:randomUUID(),message:"Приступай к монтажу! Жду первую версию рилса"};
+    const timeline = "0:00–0:02 IMG_4697.MOV. В 0:02 включи voice.wav. Не используй IMG_4702.MOV.";
+    const failedBrief = await edit(timeline);
+    await writeFile(path.join(root,"results",failedBrief.id+".json"),JSON.stringify({
+      jobId:failedBrief.id,cardId:"test-reel",type:"reel_edit_chat",status:"failed",error:{code:"engine_unavailable"},
+    }));
+    for (const message of ["Пока не монтируй", "Как склеить эти кадры?", "Что значит «смонтируй»?",
+                           "Я смонтирую сам", "Сначала обсудим хук"]) {
+      const planning = await edit(message);
+      assert(!planning.montage);
+      await writeFile(path.join(root,"results",planning.id+".json"),JSON.stringify({
+        jobId:planning.id,cardId:"test-reel",type:"reel_edit_chat",status:"succeeded",result:{data:{reply:"Обсудим."}},
+      }));
+    }
+
+    const firstCut = {requestId:randomUUID(),message:"Да сними ты уже блин вернее смонтирую ты уже видео. Я тебе уже дал чёткую раскадровку"};
     const montage = (await ok("POST",studioChat,firstCut)).turns.at(-1);
     assert.equal(montage.montage,true);
     assert.equal(montage.status,"queued");
@@ -272,9 +286,20 @@ async function test() {
     assert.equal(montageJob.type,"reel_rough_cut");
     assert(montageJob.assetIds.includes(photo.id) && montageJob.assetIds.includes(upload.id));
     assert.equal(montageJob.context.notes,firstCut.message);
-    assert(montageJob.context.chatBuild.length > 0);
+    assert(montageJob.context.chatBuild.some((m:{role:string;text:string}) => m.role==="user" && m.text===timeline));
     await writeFile(path.join(root,"results",montage.id+".json"),JSON.stringify({
       jobId:montage.id,cardId:"test-reel",type:"reel_rough_cut",status:"failed",error:{code:"waiting_material"},
+    }));
+
+    // Explicit assembly also accepts a timeline without an imperative verb.
+    const instructions = {requestId:randomUUID(),intent:"render",message:"Поправка. С 0:02 до 0:04 оставь фото."};
+    const explicitCut = (await ok("POST",studioChat,instructions)).turns.at(-1);
+    assert(explicitCut.montage);
+    const explicitJob = JSON.parse(await readFile(path.join(root,"queue",explicitCut.id+".json"),"utf8"));
+    assert.equal(explicitJob.context.notes,instructions.message);
+    assert(explicitJob.context.chatBuild.some((m:{role:string;text:string}) => m.role==="user" && m.text===firstCut.message));
+    await writeFile(path.join(root,"results",explicitCut.id+".json"),JSON.stringify({
+      jobId:explicitCut.id,cardId:"test-reel",type:"reel_rough_cut",status:"failed",error:{code:"waiting_material"},
     }));
 
     const command = {type:"full",requestId:randomUUID()};

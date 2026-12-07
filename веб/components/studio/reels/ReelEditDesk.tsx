@@ -11,7 +11,7 @@ import { embedUrl } from "./embed";
 import { SourceMonitor, type MonitorSource } from "./SourceMonitor";
 import styles from "./edit-desk.module.css";
 
-type Props = {designPanel:ReactNode; card: Card; csrf: string; onExpired: () => void; refresh: () => Promise<void>; onBuild: (notes: string, baseJobId?:string) => Promise<boolean>; building:boolean; hasMaster:boolean; scriptApprovals:ReactNode; resultActions:(master:Job) => ReactNode};
+type Props = {designPanel:ReactNode; card: Card; csrf: string; onExpired: () => void; refresh: () => Promise<void>; onBuild: (notes: string, baseJobId?:string) => Promise<boolean>; building:boolean; hasMaster:boolean; hasFootage:boolean; latestBuildId?:string; buildStatus:ReactNode; scriptApprovals:ReactNode; resultActions:(master:Job) => ReactNode};
 type WorkingFile = {file: File; url: string; assetId?: string};
 const outputLabels: Record<string,string> = {
   reel_rough_cut:"Черновой монтаж", reel_motion:"Версия с анимацией", reel_render:"Мастер", reel_revision:"Обновлённый мастер",
@@ -27,7 +27,7 @@ function subscribePhone(onChange: () => void) {
 const isPhone = () => window.matchMedia(phoneQuery).matches;
 const serverIsPhone = () => false;
 
-export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBuild, building, hasMaster, scriptApprovals, resultActions}: Props) {
+export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBuild, building, hasMaster, hasFootage, latestBuildId, buildStatus, scriptApprovals, resultActions}: Props) {
   const search = useSearchParams();
   const openedForAnalysis = search.get("monitor") === "source";
   const [sourceKey, setSourceKey] = useState("");
@@ -162,7 +162,7 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
         <button type="button" aria-pressed={!showChatOnly && !documentTab && mode === "result"} onClick={() => switchMonitor("result")}>Результат</button>
       </div>
       <div className={styles.left}>
-        <ReferenceChat cardId={card.id} csrfToken={csrf} pendingSource={source?.key === "local" && !local?.assetId} suggestAnalysis={!!originating}
+        <ReferenceChat latestBuildId={latestBuildId} cardId={card.id} csrfToken={csrf} pendingSource={source?.key === "local" && !local?.assetId} suggestAnalysis={!!originating}
           sourceContext={() => ({assetId:source?.assetId, referenceId:source?.referenceId, jobId:result?.jobId, activeSource:mode,
             time:position()})}
           onReplyReady={onReplyReady}/>
@@ -189,7 +189,8 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
           {selectedInsert.sourceUrl?.startsWith("https://") ? <a href={selectedInsert.sourceUrl} target="_blank" rel="noreferrer">{selectedInsert.provider}</a> : selectedInsert.provider}
           {" · "}{selectedInsert.license}
         </small>}
-        {mode === "result" && scriptApprovals && <button type="button" onClick={() => setDocumentTab("script")}>Перейти к согласованию сценария</button>}
+        {mode === "result" && buildStatus}
+        {mode === "result" && !hasFootage && scriptApprovals && <button type="button" onClick={() => setDocumentTab("script")}>Перейти к согласованию сценария</button>}
         {mode === "result" && selectedMaster && resultActions(selectedMaster)}
         {mode === "result" && <form className={styles.build} onSubmit={async e => {
           e.preventDefault(); if (!building && await onBuild(buildNotes,selectedMaster?.id)) setBuildNotes("");

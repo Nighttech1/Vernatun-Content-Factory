@@ -140,6 +140,8 @@ export function ProductionCard({id, initialCard, format, csrf, onExpired}: Props
   const isGraphics = format.acceptsBackground === true;
   const isArticle = format.id === "site-articles" || format.id === "tg-articles";
   const versionJobs = jobs.filter(job => job.status === "succeeded" && (driveUrl(job.driveVideo?.driveUrl) || privateMediaUrl(job.playbackUrl)) && (job.type === "reel_render" || job.type === "reel_revision"));
+  const hasFootage = card.assets.some(asset => asset.role === "footage" && asset.sha256 && /^(video|image)\//.test(asset.mime));
+  const latestBuild = jobs.find(job => ["reel_rough_cut", "reel_motion", "reel_render", "reel_revision"].includes(job.type));
   const partialUploads = card.uploads.filter(u => !u.complete && !u.sourceDriveId);
   const showImports = (role: Role) => <DriveImports card={card} role={role}/>;
   const anyActive = jobs.some(job => job.type !== "full" && activeJob(job));
@@ -291,12 +293,17 @@ export function ProductionCard({id, initialCard, format, csrf, onExpired}: Props
     </div>
     </div>}
     {isReel && <ReelEditDesk designPanel={designPanel} key={card.id} card={card} csrf={csrf} refresh={refresh} onExpired={onExpired}
+      hasFootage={hasFootage} latestBuildId={latestBuild?.id}
+      buildStatus={latestBuild && latestBuild.status !== "succeeded" ? <JobState job={latestBuild}/> : null}
       scriptApprovals={scriptApprovals.some(Boolean) ? scriptApprovals : null} resultActions={resultActions}
       onBuild={async (instructions,baseJobId) => {
+        if (hasFootage && !baseJobId) {
+          return write("/edit-chat", {intent:"render", message:instructions.trim() || "Собери рилс по последним указаниям из переписки."});
+        }
         const type = versionJobs.length ? "reel_revision" : "full";
         const ok = await write("/jobs", {type, notes:instructions.trim(), ...(type === "reel_revision" && baseJobId ? {baseJobId} : {})});
         if (ok) setNotice("Задание добавлено в очередь");
         return ok;
-      }} building={busy || (hasFull && !(waitingForReview && versionJobs.length)) || anyActive} hasMaster={versionJobs.length > 0}/>}
+      }} building={busy || (hasFull && !(hasFootage && currentFull?.status === "waiting_approval") && !(waitingForReview && versionJobs.length)) || anyActive} hasMaster={versionJobs.length > 0}/>}
   </motion.article>;
 }

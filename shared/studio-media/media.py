@@ -73,8 +73,6 @@ def verified_assets(job):
         if not isinstance(key, str) or not ID.fullmatch(key) or key in assets:
             raise ValueError("Invalid or duplicate asset ID")
         file = file_in(item["path"], inputs)
-        if any(Path(s).name.casefold() == "img_4702.mov" for s in (item["name"], item["path"], str(file))):
-            raise ValueError("Owner-excluded source")
         if sha(file) != item["sha256"]:
             raise ValueError("Original checksum mismatch: " + key)
         assets[key] = {**item, "file": file}
@@ -217,7 +215,10 @@ def render(job, out, tmp):
             video=f"trim=end_frame=1,tpad=stop_mode=clone:stop_duration={seconds},"+video
         cmd = source(asset["file"], start, threads=threads)
         audio = "0:a:0"
-        if any(s["codec_type"] == "audio" for s in meta["streams"]):
+        mute = clip.get("mute", False)
+        if not isinstance(mute, bool):
+            raise ValueError("Clip mute must be a boolean")
+        if not mute and any(s["codec_type"] == "audio" for s in meta["streams"]):
             footage_has_audio = True
         else:
             cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]

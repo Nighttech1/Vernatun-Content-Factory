@@ -312,10 +312,11 @@ async function dispatch(req: Request, p: string[]) {
     }
     if (method === "POST") {
       const turn = await body(req, z.object({
-        requestId: z.string().uuid(), message: z.string().trim().min(1).max(4000),
+        requestId: z.string().uuid(), message: z.string().trim().min(1).max(12000), intent: z.literal("render").optional(),
         assetId: z.string().uuid().optional(), referenceId: z.string().uuid().optional(), jobId: z.string().uuid().optional(),
         time: z.number().finite().nonnegative().optional(), activeSource: z.enum(["source","result"]).optional(),
-      }).strict().refine(value => !(value.assetId && value.referenceId)));
+      }).strict().refine(value => !(value.assetId && value.referenceId))
+        .refine(value => value.intent === "render" || value.message.length <= 4000));
       return json(await store("sendEditChat", { cardId, ...turn }));
     }
   }

@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -27,9 +28,9 @@ class StudioMediaTest(unittest.TestCase):
         meta = {"id": "shot", "path": self.src.name, "name": "source.mp4", "role": "video", "sha256": media.sha(self.src)}
         media.dump(self.job / "assets.json", [{**meta, **changes}])
 
-    def test_original_hash_and_exclusion(self):
+    def test_original_hash_and_scoped_path(self):
         self.src.write_bytes(b"fixture")
-        for overrides in ({"name": "IMG_4702.MOV"}, {"sha256": "0" * 64}, {"path": "../outside"}):
+        for overrides in ({"sha256": "0" * 64}, {"path": "../outside"}):
             self.manifest(**overrides)
             with self.assertRaises(ValueError):
                 media.verified_assets(self.job)
@@ -60,6 +61,21 @@ class StudioMediaTest(unittest.TestCase):
         self.assertEqual(qa["transfer"], "bt709")
         self.assertEqual(len(qa["frames"]), 3)
         self.assertIsNotNone(qa["signals"]["meanDb"])
+
+    def test_mute_only_selected_camera_take(self):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=64x96:d=1",
+                        "-f", "lavfi", "-i", "sine=frequency=330:duration=1", "-c:v", "libx264",
+                        "-threads", "1", "-c:a", "aac", self.src], check=True)
+        self.manifest()
+        clip = {"assetId":"shot", "start":0, "end":1}
+        master, _ = self.render_edit({"width":360, "height":640, "fps":24,
+                                      "clips":[clip, {**clip, "mute":True}]}, "muted")
+        def peak(start):
+            pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(start), "-i", master,
+                                           "-t", "0.25", "-vn", "-ac", "1", "-f", "s16le", "-"])
+            return max(abs(n[0]) for n in struct.iter_unpack("<h", pcm))
+        self.assertGreater(peak(.35), 500)
+        self.assertLess(peak(1.35), 10)
 
     def test_rendered_caption_roles_fonts_and_entrances(self):
         """Measure the encoded frames. A changed manifest alone cannot satisfy these assertions."""

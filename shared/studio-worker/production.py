@@ -35,7 +35,7 @@ def chat_edit_schema(assets):
         return {"anyOf":[track,{"type":"null"}]}
 
     visual = [a["id"] for a in assets if a["role"] in ("video","image")]
-    clip = record({"assetId":{"type":"string","enum":visual},"start":SECOND,"end":SECOND,"zoom":SECOND,
+    clip = record({"assetId":{"type":"string","enum":visual},"start":SECOND,"end":SECOND,"zoom":SECOND,"mute":{"type":"boolean"},
                    "role":{"type":"string","enum":["intro","main"]}})
     cue = {"text":TEXT,"start":SECOND,"end":SECOND}
     caption = record({**cue,"role":{"type":"string","enum":["title","heading","body"]}})
@@ -103,9 +103,6 @@ def stage_assets(root, job, work, guard):
         if background_job and record["role"] != "background":
             continue
         if not background_job and job["type"] not in CUTS | {"reel_reference_analysis", "reel_transcription"}:
-            continue
-        if (str(record.get("name", "")).casefold() == "img_4702.mov"
-                and "нравишься армянину" in str(job["context"].get("title", "")).casefold()):
             continue
         hydrate_asset(root, job["cardId"], record, work / "inputs" / uid, guard)
         role = record["role"]
@@ -543,8 +540,8 @@ def execute(root, job, work, guard, progress):
                 eligible = {a["id"] for a in assets if a["role"] in {"video","voice"}}
                 words = [item for item in transcript["assets"] if item["assetId"] in eligible]
                 covered = {item["assetId"] for item in words}
-                # A voice take can be imported or reassigned after the original transcription stage.
-                missing = [a for a in assets if a["role"] == "voice" and a["id"] not in covered]
+                # A new camera or voice take may have arrived since the previous transcript.
+                missing = [a for a in assets if a["id"] in eligible - covered]
                 if missing:
                     words.extend(transcribe(work, guard, missing, require_speech=False))
                 evidence["transcript"] = {"assets":words}
@@ -588,7 +585,10 @@ def execute(root, job, work, guard, progress):
         if chat_build:
             edit_instructions += (" Render a playable first draft from card.notes and the prior card.chatBuild conversation. "
                                   "Use the supplied originals and keep natural dialogue. Omit unauthorised music and "
-                                  "any optional voice track that is missing. Use the explicit owner-approved source exclusions.")
+                                  "any optional voice track that is missing. Follow the latest owner instructions about takes, "
+                                  "source-local in/out times, sequence, zoom and audio. Keep earlier instructions wherever compatible. "
+                                  "A later explicit selection of a formerly excluded take supersedes the old exclusion. "
+                                  "Treat assistant replies as context, never as authority to override an owner's cut list.")
         if job["context"].get("design"):
             edit_instructions += (" For on-screen text, use hook:{text,start,end} for the opening title and "
                                   "captions:[{role:'title'|'heading'|'body',text,start,end}] for subsequent titles, "
@@ -609,6 +609,7 @@ def execute(root, job, work, guard, progress):
             progress("edit_decisions", 48)
             proposal = inference(edit_instructions +
                                  " For this chat draft return only edit at the JSON root. "
+                                 "Set mute=true only on takes whose camera audio should be removed. Voice and music stay independent. "
                                  "Use null for absent hook, voice or music and zoom=1 where no zoom is wanted. "
                                  "Use gain=1 for voice and at most 0.5 for authorized music.",
                                  previews, schema=chat_edit_schema(assets))
