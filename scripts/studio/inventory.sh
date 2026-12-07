@@ -59,3 +59,21 @@ print("STUDIO_HOST="+json.dumps({
   "dedicatedAuthConfigured":Path("/var/lib/vernatun-worker-private/codex/auth.json").is_file(),
 },separators=(",",":")))
 PY
+python3 -I - <<'PY'
+from pathlib import Path
+from time import sleep
+import json
+root = Path("/var/lib/vernatun-worker-private/attempts")
+for _ in range(2):
+    for run in root.glob("attempt-*"):
+        edit = run / "edit.json"
+        if edit.is_file():
+            try:
+                clips = json.loads(edit.read_text())["clips"]
+                durations = [round(c["end"]-c["start"],3) for c in clips]
+                files = sorted((run/"output").glob(".media-*/*.mp4"))
+                print("ROUGH_RENDER_HEALTH", json.dumps({"durations":durations,"bytes":[p.stat().st_size for p in files]}),flush=True)
+            except (OSError, KeyError, ValueError, TypeError):
+                pass
+    sleep(12)
+PY
