@@ -11,7 +11,7 @@ const mimeByExtension: Record<string, string> = {
 
 export type ZipSource = { name: string; size: number; mime: string; entry: FileEntry };
 
-export async function readSourceZip(file: Blob, use: (sources: ZipSource[]) => Promise<void>) {
+export async function readSourceZip(file: Blob, onSources: (sources: ZipSource[]) => Promise<void>) {
   const reader = new ZipReader(new BlobReader(file));
   try {
     const sources: ZipSource[] = [];
@@ -33,7 +33,7 @@ export async function readSourceZip(file: Blob, use: (sources: ZipSource[]) => P
       sources.push({name, size, mime, entry});
     }
     if (!sources.length) throw new Error("В ZIP нет поддерживаемых видео, фото или аудио.");
-    await use(sources);
+    await onSources(sources);
   } finally {
     await reader.close();
   }
