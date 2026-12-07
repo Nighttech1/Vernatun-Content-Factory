@@ -230,7 +230,7 @@ class CustodyTest(unittest.TestCase):
         kit = os.environ.get("STUDIO_ASR_KIT")
         fixture = (Path(kit) / "SMOKE-RU.ogg" if kit and (Path(kit) / "SMOKE-RU.ogg").is_file()
                    else repo / "shared/skills/reel-dialogue-transcription/fixtures/ru-studio-check.ogg")
-        self.drive.add("speech",fixture.name,fixture.read_bytes(),"originals","audio/ogg")
+        self.drive.add("speech","voice_04-12-2026_02-11-51",fixture.read_bytes(),"originals","application/ogg")
         fields = {"requestId":self.uid,"sourceDriveId":"takes","role":"footage","comment":""}
         speech = {"requestId":str(uuid4()),"sourceDriveId":"speech","role":"voice","comment":""}
         db.execute("BEGIN IMMEDIATE")

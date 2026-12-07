@@ -14,7 +14,7 @@ export const CHUNK = 768 * 1024;
 const slug = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const noStore = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
-const supported = ["video/mp4", "video/quicktime", "video/webm", "video/x-matroska", "video/x-msvideo", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a", "audio/ogg", "audio/webm", "audio/flac", "audio/aac", "image/png", "image/jpeg", "image/webp", "application/octet-stream"] as const;
+const supported = ["video/mp4", "video/quicktime", "video/webm", "video/x-matroska", "video/x-msvideo", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a", "audio/ogg", "application/ogg", "audio/webm", "audio/flac", "audio/aac", "image/png", "image/jpeg", "image/webp", "application/octet-stream"] as const;
 const fileLabel = z.string().trim().min(1).max(200).regex(/^[^/\\\x00-\x1f\x7f]+$/);
 const note = z.string().max(12000);
 const links = z.array(z.object({ url: z.string().max(2000).refine(value => {

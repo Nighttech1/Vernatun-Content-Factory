@@ -168,7 +168,7 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
     <label className={onSelectFile ? styles.deskFile : undefined}>
       {onSelectFile ? <><Upload size={16} aria-hidden/><span>{file?.name || (role === "reference" ? "Выбрать файл референса" : "Выбрать исходник")}</span></> : roleLabels[role]}
       <input type="file" ref={input} data-testid={`production-upload-${role}`} disabled={working}
-      accept={role === "background" ? "image/png,.png" : role === "voice" || role === "music" ? "audio/*,.wav,.m4a,.flac" : "video/*,audio/*,image/jpeg,image/png,image/webp,.mov,.mkv,.m4v,.wav,.zip,application/zip"}
+      accept={role === "background" ? "image/png,.png" : role === "voice" || role === "music" ? "audio/*,application/ogg,.wav,.m4a,.flac" : "video/*,audio/*,application/ogg,image/jpeg,image/png,image/webp,.mov,.mkv,.m4v,.wav,.zip,application/zip"}
       onChange={e => {
         const next = e.target.files?.[0] || null;
         setFile(next);
