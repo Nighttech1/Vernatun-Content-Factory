@@ -3,7 +3,8 @@ import { z } from "zod";
 import type { RegistrationMonth } from "./meeting-registrations";
 
 const maxBytes = 1024 * 1024;
-const maxAgeMs = 5 * 60_000;
+const dailyExportHourUtc = 6; // 09:00 Europe/Moscow
+const exportGraceMs = 15 * 60_000;
 const snapshotPath = "/var/lib/vernatun-growth-registrations/calendar.json";
 
 export const registrationRow = z.object({
@@ -35,12 +36,15 @@ export async function readRegistrationMonth(month: string, now = new Date()): Pr
   }
   if (size > maxBytes) throw new Error("Snapshot too large");
   const { generatedAt, rows } = snapshot.parse(JSON.parse(bytes.toString("utf8", 0, size)));
-  const age = now.getTime() - Date.parse(generatedAt);
-  if (age < -60_000) throw new Error("Invalid snapshot timestamp");
+  const generated = Date.parse(generatedAt);
+  if (generated > now.getTime() + 60_000) throw new Error("Invalid snapshot timestamp");
+  const expected = new Date(now);
+  expected.setUTCHours(dailyExportHourUtc, 0, 0, 0);
+  if (now.getTime() < expected.getTime() + exportGraceMs) expected.setUTCDate(expected.getUTCDate() - 1);
   return {
     month,
     generatedAt,
-    stale: age > maxAgeMs,
+    stale: generated < expected.getTime(),
     rows: rows.filter(row => row.date.slice(0, 7) === month),
   };
 }

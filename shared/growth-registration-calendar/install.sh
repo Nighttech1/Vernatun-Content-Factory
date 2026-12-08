@@ -75,8 +75,8 @@ cat > "$units/$timer" <<'UNIT'
 Description=Refresh the Vernatun registrations calendar
 
 [Timer]
-OnActiveSec=1min
-OnUnitInactiveSec=1min
+OnCalendar=*-*-* 09:00:00 Europe/Moscow
+Persistent=true
 AccuracySec=5s
 
 [Install]
@@ -84,7 +84,8 @@ WantedBy=timers.target
 UNIT
 chmod 644 "$units/$service" "$units/$timer"
 systemctl daemon-reload
-systemctl start "$service"
+# An existing snapshot stays in place across releases. Only initialize an empty installation.
+if [[ ! -s "$state/calendar.json" ]]; then systemctl start "$service"; fi
 runuser -u content-factory -- python3 -I - "$state/calendar.json" <<'PY'
 import datetime as dt
 import json
@@ -94,10 +95,11 @@ with open(sys.argv[1], encoding="utf-8") as stream:
     snapshot = json.load(stream)
 age = dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(snapshot["generatedAt"].replace("Z", "+00:00"))
 assert snapshot["version"] == 1 and isinstance(snapshot["rows"], list)
-assert dt.timedelta(seconds=-5) <= age < dt.timedelta(seconds=40)
+assert age >= dt.timedelta(minutes=-1)
 assert all(set(row) == {"date", "direction", "title", "registrations", "meetings"} for row in snapshot["rows"])
 PY
 systemctl enable --now "$timer"
 systemctl is-active --quiet "$timer"
+systemctl show "$timer" --property=TimersCalendar,NextElapseUSecRealtime
 echo VERNATUN_REGISTRATION_CALENDAR_GATEWAY_OK
 trap - ERR

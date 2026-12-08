@@ -4,6 +4,27 @@ import os from "node:os";
 import path from "node:path";
 import { analyticsReport, archiveClosedAnalyticsMonths, saveMonthlyFact, recordAnalyticsEvents, authorizedEventSource, AnalyticsError } from "../lib/growth-center/analytics-store";
 
+async function testDailyRegistrationSnapshot(directory: string) {
+  const { readRegistrationMonth } = await import("../lib/growth-center/meeting-registrations-server");
+  const file = path.join(directory, "registration-calendar.json");
+  const previous = process.env.GROWTH_REGISTRATION_SNAPSHOT;
+  process.env.GROWTH_REGISTRATION_SNAPSHOT = file;
+  const write = (generatedAt: string) => writeFile(file, JSON.stringify({ version: 1, generatedAt, rows: [] }));
+  const staleAt = async (time: string) => (await readRegistrationMonth("2026-12", new Date(time))).stale;
+  try {
+    await write("2026-12-08T06:00:01Z");
+    assert.equal(await staleAt("2026-12-08T19:00:00Z"), false);
+    assert.equal(await staleAt("2026-12-09T06:14:59Z"), false);
+    assert.equal(await staleAt("2026-12-09T06:15:00Z"), true);
+    await write("2026-12-09T06:01:00Z");
+    assert.equal(await staleAt("2026-12-09T06:15:00Z"), false);
+    await assert.rejects(staleAt("2026-12-09T05:50:00Z"), /Invalid snapshot timestamp/);
+  } finally {
+    if (previous === undefined) delete process.env.GROWTH_REGISTRATION_SNAPSHOT;
+    else process.env.GROWTH_REGISTRATION_SNAPSHOT = previous;
+  }
+}
+
 async function testAnalyticsWhilePlanLocked(directory: string) {
   // Exercise the Next route with a live writer's lock, including the first boot
   // before any state.json exists and legacy format/publication resolution.
@@ -245,6 +266,7 @@ async function test() {
     assert.equal((await archiveClosedAnalyticsMonths(isolated, afterClose)).changed, 0);
     assert.equal((await analyticsReport("2028-02", isolated)).previousAvailableMonth, "2026-12");
     await testAnalyticsWhilePlanLocked(directory);
+    await testDailyRegistrationSnapshot(directory);
     console.log("Growth analytics: retries, concurrent writes, atomic conflicts, Moscow periods, lifetime backfill, reach snapshots, attribution, auth and unknowns passed");
   } finally { await rm(directory, {recursive:true, force:true}); }
 }
