@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { appendFile, cp, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +14,7 @@ import { startWorkspaceFixture } from "../../scripts/growth-workspace-qa-fixture
 import { acceptStudioProduction } from "./test-studio-production-browser-spec.mjs";
 
 import { acceptReelLibrary } from "./test-reel-library-browser.mjs";
+import { acceptMeetingRegistrations } from "./test-meeting-registrations-browser.mjs";
 import { acceptMobileStudio } from "./test-studio-mobile-browser.mjs";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
@@ -65,9 +66,20 @@ try {
   const upstream = "http://127.0.0.1:" + apiPort;
   const secret = randomBytes(48).toString("base64url");
   const auth = { GROWTH_ADMIN_SECRET: secret, GROWTH_ALLOWED_ORIGIN: origin, GROWTH_WORKSPACE_DATA_DIR: path.join(root, "auth") };
+  const registrations = path.join(root, "meeting-registrations.json");
+  const generatedAt = new Date().toISOString();
+  const registrationMonth = new Intl.DateTimeFormat("sv-SE", {
+    year: "numeric", month: "2-digit", timeZone: "Europe/Moscow",
+  }).format(new Date(generatedAt));
+  await writeFile(registrations, JSON.stringify({version: 1, generatedAt, rows: [
+    {date: registrationMonth + "-08", direction: "conversation", title: "Разговорный клуб", registrations: 5, meetings: 2},
+    {date: registrationMonth + "-08", direction: "dance", title: "Танцы", registrations: 2, meetings: 1},
+    {date: registrationMonth + "-09", direction: "padel", title: "Падел", registrations: 0, meetings: 1},
+  ]}));
   const env = {
     ...auth, STUDIO_ADMIN_SECRET: secret, STUDIO_ALLOWED_ORIGIN: origin, PATH: process.env.PATH, HOME: home, LANG: "C.UTF-8", NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1",
     STUDIO_PRODUCTION_ROOT: storage, STUDIO_REPO_ROOT: path.resolve(web, ".."), HOSTNAME: "127.0.0.1", PORT: String(apiPort),
+    GROWTH_REGISTRATION_SNAPSHOT: registrations,
     GROWTH_WORKSPACE_SCHEDULER: "0", GROWTH_EDITORIAL_SYNC: "0",
   };
   await startServer(runtime, env);
@@ -109,6 +121,7 @@ try {
   tls = await startWorkspaceFixture();
   await acceptReelLibrary({browser, origin, storage:publicStorage, publicDevelopment:true});
   report.checks.passwordlessStudioEditing = true;
+  Object.assign(report.checks, await acceptMeetingRegistrations({browser, origin, secret}));
   // Headless Chromium distributions vary in their H.264 decoder support.
   // VP9 lets every runner exercise the native media controls with a real video.
   const preview = path.join(root, "монтажный-исходник.webm");

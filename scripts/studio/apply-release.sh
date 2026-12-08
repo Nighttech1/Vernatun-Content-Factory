@@ -187,6 +187,8 @@ if [[ -e runtime-snapshot-mode ]]; then
     snapshot_mode=verified
   fi
 fi
+registration_gateway="$release/shared/growth-registration-calendar/install.sh"
+if [[ -f "$registration_gateway" ]]; then bash "$registration_gateway"; fi
 bash web-release.sh "$source_id" "$stage/app.tar.gz" "$revision" "$snapshot_mode"
 # Persist all owner and hidden URLs on the new web release before the first scheduled search.
 python3 "$release/scripts/studio/seed-pilot.py" --library-only
@@ -233,6 +235,10 @@ for attempt in range(1, 6):
 VERIFY_ANALYTICS
   [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$origin/api/studio-production/prototypes")" = 401 ]]
   echo STUDIO_PLAN_GROWTH_PROTOTYPES_OK
+fi
+if [[ -f "$registration_gateway" ]]; then
+  curl -fsS --max-time 30 https://content.vernatunspeakclub.com/growth | python3 -c 'import sys; assert "growth-meeting-registrations" in sys.stdin.read()'
+  [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 https://content.vernatunspeakclub.com/api/growth-workspace/meeting-registrations)" = 401 ]]
 fi
 systemctl is-active --quiet vernatun-content-worker.service
 echo 'STUDIO_WEB_WORKER_RELEASE_OK'

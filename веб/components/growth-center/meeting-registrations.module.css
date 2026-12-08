@@ -1,0 +1,94 @@
+.panel {
+  min-width: 0;
+  margin-block: 18px;
+  padding: clamp(12px, 2.2vw, 26px);
+  border: 1px solid var(--border-glass);
+  border-radius: 14px;
+  background: var(--bg-card);
+}
+.header, .summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.header h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: clamp(18px, 2vw, 23px);
+  font-weight: 500;
+}
+.header svg { color: var(--accent-gold); flex: none; }
+.summary { margin: 14px 0 10px; }
+.summary time, .weekday, .status { color: var(--text-muted); font-size: .82rem; }
+.directions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 0 0 14px;
+  list-style: none;
+}
+.directions li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 4px 9px;
+  border: 1px solid var(--border-glass);
+  border-radius: 6px;
+  font-size: .82rem;
+}
+.directions strong, .day strong, .detail dd { font-variant-numeric: tabular-nums; }
+.calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.weekday { text-align: center; padding: 4px 0; }
+.blank, .day { min-height: 58px; border: 1px solid var(--border-glass); border-radius: 6px; }
+.blank { opacity: .35; }
+.day {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 0;
+  padding: 6px;
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  text-align: left;
+  font-size: .8rem;
+}
+button.day { color: var(--text-primary); cursor: pointer; }
+button.day[aria-pressed="true"], button.day:hover { border-color: var(--accent-gold); background: var(--bg-hover); }
+.day strong { color: var(--accent-gold); font-size: .92rem; }
+.day .zero { color: var(--text-secondary); }
+.cellDirections { display: grid; grid-column: 1 / -1; gap: 3px; font-size: .72rem; color: var(--text-muted); }
+.cellDirections > span { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+.cellDirections > span > span { overflow-wrap: anywhere; }
+.detail { border-top: 1px solid var(--border-glass); margin-top: 14px; padding-top: 9px; }
+.detail h3 { font-size: .9rem; font-weight: 600; margin: 0 0 6px; }
+.detail dl { display: flex; flex-wrap: wrap; gap: 5px 16px; margin: 0; }
+.detail dl div { display: flex; align-items: baseline; gap: 8px; max-width: 100%; overflow-wrap: anywhere; font-size: .86rem; }
+.detail dd { margin: 0; font-weight: 600; }
+.login { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; font-size: .87rem; }
+.login input, .login button {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 42px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-glass);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: inherit;
+}
+.login button { cursor: pointer; }
+.login p { flex-basis: 100%; margin: 0; }
+@media (max-width: 760px) {
+  .day { grid-template-columns: minmax(0, 1fr); min-height: 45px; text-align: center; padding: 3px 1px; }
+  .blank { min-height: 45px; }
+  .day strong { font-size: clamp(.66rem, 3vw, .9rem); }
+  .cellDirections { display: none; }
+}

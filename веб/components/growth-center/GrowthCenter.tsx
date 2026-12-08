@@ -12,6 +12,7 @@ import type { WorkspaceStageId } from "@/lib/growth-center/workspace-model";
 import { useGrowthWorkspace } from "./useGrowthWorkspace";
 import { motion, useReducedMotion } from "framer-motion";
 import { MonthSelector } from "./MonthSelector";
+import { MeetingRegistrations } from "./MeetingRegistrations";
 import { GrowthDynamics } from "./GrowthDynamics";
 import { useGrowthAnalytics } from "./useGrowthAnalytics";
 import { analyticsModuleId, currentMonth, displayMonth, displayValue, funnelStages, metricValue, stageColors } from "./funnel-display";
@@ -99,6 +100,7 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
       Последние данные · {displayMonth(priorMonth)}
     </button>}
     <GrowthDynamics data={analytics.data} month={month} stage={selected} error={analytics.error} retry={analytics.retry} />
+    {moduleId === "all" && <MeetingRegistrations />}
     <ClubReviews />
     <Link className={styles.button} href={`/plan?stage=${selectedStage}`}>Контент этого этапа в плане</Link>
     {selectedFormat && <Link className={styles.button} href={`/studio/${selectedFormat.id}`}>Открыть в Студии · {selectedFormat.label}</Link>}
