@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { CalendarDays } from "lucide-react";
 import type { RegistrationMonth, RegistrationRow } from "@/lib/growth-center/meeting-registrations";
+import { openDevelopmentWorkspace } from "./openDevelopmentWorkspace";
 import { MonthSelector } from "./MonthSelector";
 import { currentMonth, moveMonth } from "./funnel-display";
 import styles from "./meeting-registrations.module.css";
@@ -35,7 +36,12 @@ export function MeetingRegistrations() {
       const pending = new AbortController();
       request = pending;
       try {
-        const response = await fetch(endpoint + "?month=" + month, { cache: "no-store", signal: pending.signal });
+        const fetchMonth = () => fetch(endpoint + "?month=" + month, { cache: "no-store", signal: pending.signal });
+        let response = await fetchMonth();
+        if (response.status === 401 && (await response.json()).error === "development_session_required") {
+          await openDevelopmentWorkspace();
+          response = await fetchMonth();
+        }
         const next: Feed = response.status === 401 ? { kind: "locked" } :
           response.ok ? { kind: "ready", data: await response.json() as RegistrationMonth } : { kind: "unavailable" };
         if (!pending.signal.aborted) setFeed(next);

@@ -10,8 +10,9 @@ const headers = { "Cache-Control": "private, no-store" };
 export async function GET(request: Request) {
   try {
     const auth = await getWorkspaceAuth(request);
-    if (!auth.authenticated || "developmentSession" in auth) {
-      return NextResponse.json({ error: "owner_access_required" }, { status: 401, headers });
+    if (!auth.authenticated) {
+      const error = process.env.VERNATUN_PUBLIC_DEVELOPMENT === "1" ? "development_session_required" : "owner_access_required";
+      return NextResponse.json({ error }, { status: 401, headers });
     }
     const month = new URL(request.url).searchParams.get("month");
     if (!month || !isAnalyticsMonth(month)) {

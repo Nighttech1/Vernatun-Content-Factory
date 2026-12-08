@@ -1,22 +1,20 @@
 import assert from "node:assert/strict";
 
-export async function acceptMeetingRegistrations({browser, origin, secret}) {
+export async function acceptMeetingRegistrations({browser, origin}) {
   const context = await browser.newContext({ignoreHTTPSErrors: true, viewport: {width: 1440, height: 900}});
   try {
     const page = await context.newPage();
-    await page.goto(origin + "/growth");
     const widget = page.getByTestId("growth-meeting-registrations");
     const input = widget.getByLabel("Код владельца");
-    await input.waitFor();
     const month = new Intl.DateTimeFormat("sv-SE", {
       year: "numeric", month: "2-digit", timeZone: "Europe/Moscow",
     }).format(new Date());
     const endpoint = origin + "/api/growth-workspace/meeting-registrations?month=" + month;
     assert.equal((await context.request.get(endpoint)).status(), 401);
-    await input.fill(secret);
-    await widget.getByRole("button", {name: "Открыть календарь"}).click();
+    await page.goto(origin + "/growth");
     const calendar = widget.getByLabel("Календарь встреч", {exact: true});
     await calendar.getByRole("button", {name: /8 .+, записей: 7/}).waitFor();
+    assert.equal(await input.count(), 0);
     const response = await context.request.get(endpoint);
     assert.equal(response.headers()["cache-control"], "private, no-store");
     assert.equal((await response.json()).rows.length, 3);
