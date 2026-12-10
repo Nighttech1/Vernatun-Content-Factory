@@ -74,7 +74,13 @@ def main():
     times=[observations["views_viewers_average_watch_seconds_attributed_follows_skip_rate_percent"],observations["likes"],observations["shares_reposts_saves_comments"]]
     if any(not s.startswith("2026-12-10T") or not s.endswith("+03:00") or dt.datetime.fromisoformat(s)>dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=5) for s in times):
         raise Stop("PACKAGE_TIMESTAMP")
-    root=Path(os.environ.get("GROWTH_WORKSPACE_DATA_DIR",""))
+    configured=os.environ.get("GROWTH_WORKSPACE_DATA_DIR","")
+    if configured:
+        root=Path(configured)
+    else:
+        found=list(Path("/var/lib/content-factory/data").rglob("analytics/events.sqlite3"))
+        if len(found)!=1: raise Stop("WORKSPACE_LOCATION_UNCONFIRMED")
+        root=found[0].parent.parent
     if not root.is_absolute() or not root.resolve().is_relative_to(Path("/var/lib/content-factory/data")) or not root.is_dir(): raise Stop("WORKSPACE_LOCATION")
     dbpath=root/"analytics/events.sqlite3"
     if not dbpath.is_file(): raise Stop("LIVE_DB_MISSING")
