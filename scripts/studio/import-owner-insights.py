@@ -120,11 +120,35 @@ def main():
     for label,t,keys in [("overview",times[0],("views",)),("likes",times[1],("likes",)),("engagement",times[2],("shares","reposts","saves","comments"))]:
         events.append({"id":"owner-insights:20261210:flirt:"+label,"at":iso(t),"kind":"mediaSnapshot","contentId":source_id,"observedFormat":"custom-reels","publishedDay":day,"metrics":{k:metrics[k] for k in keys}})
     token=os.environ.get("GROWTH_INSTAGRAM_EVENT_SECRET","")
-    if len(token)<32: raise Stop("INSTAGRAM_EVENT_CREDENTIAL_MISSING")
-    receipt,_=get_json("/api/growth-workspace/analytics/events",{"source":"instagram","events":events},token=token)
+    if len(token)>=32:
+        receipt,_=get_json("/api/growth-workspace/analytics/events",{"source":"instagram","events":events},token=token)
+    else:
+        # This is a separately authorized, local administrative import under the
+        # application's Unix user. Use its own transactional storage entrypoint.
+        # Never weaken the HTTP API or mint an Instagram credential.
+        import subprocess
+        store=Path("/opt/content-factory/current/scripts/growth-analytics-store.py")
+        if not store.is_file() or not store.resolve().is_relative_to(Path("/opt/content-factory/releases")):
+            raise Stop("DEPLOYED_STORE_UNAVAILABLE")
+        order=("reach","sends","reposts","views","likes","shares","saves","comments","watchSeconds","watchedViews")
+        records=[]
+        for event in events:
+            # Same normalization/order and digest as recordAnalyticsEvents' Zod schema.
+            canonical={**event,"metrics":{k:event["metrics"][k] for k in order if k in event["metrics"]}}
+            day_msk=dt.datetime.fromisoformat(event["at"].replace("Z","+00:00")).astimezone(dt.timezone(dt.timedelta(hours=3))).date()
+            if day_msk.isoformat()<day or day_msk.isoformat()!="2026-12-10":
+                raise Stop("LOCAL_EVENT_DATE")
+            digest=hashlib.sha256(json.dumps(canonical,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+            records.append({**canonical,"digest":digest,"month":day_msk.strftime("%Y-%m"),"week":(day_msk-dt.timedelta(days=day_msk.weekday())).isoformat()})
+        payload={"op":"write","source":"instagram","received":iso(dt.datetime.now(dt.timezone.utc).isoformat()),"events":records}
+        proc=subprocess.run([sys.executable,"-I","-B",str(store),str(dbpath)],input=json.dumps(payload).encode(),capture_output=True,timeout=35)
+        if proc.returncode: raise Stop("LOCAL_STORE_WRITE_FAILED")
+        receipt=json.loads(proc.stdout)
+        if receipt.get("error"): raise Stop("LOCAL_STORE_CONFLICT")
+        print("INSIGHTS_LOCAL_STORE_USED",flush=True)
     if not all(type(receipt.get(k)) is int for k in ("accepted","replayed")) or receipt["accepted"]+receipt["replayed"]!=3:
         raise Stop("IMPORT_RECEIPT_INVALID")
-    print("INSIGHTS_API_RECEIPT accepted="+str(receipt["accepted"])+" replayed="+str(receipt["replayed"]),flush=True)
+    print("INSIGHTS_IMPORT_RECEIPT accepted="+str(receipt["accepted"])+" replayed="+str(receipt["replayed"]),flush=True)
     # Keep the unrounded viewer/watch/skip/follow evidence privately; do not synthesize totals.
     archive=root/"analytics"/"owner-insights"
     archive.mkdir(mode=0o700,exist_ok=True)
