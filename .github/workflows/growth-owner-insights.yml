@@ -1,0 +1,65 @@
+name: Import owner Instagram Insights
+on:
+  push:
+    branches: [main]
+    paths: [.github/ops/growth-owner-insights.json]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: growth-owner-insights
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      HAS_HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS != '' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate import adapter
+        run: |
+          python3 - <<'PY'
+          import ast, pathlib, json, re
+          p=pathlib.Path('scripts/studio/import-owner-insights.py')
+          code=ast.parse(p.read_text())
+          inner=next(n.value.value for n in code.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='APP' for t in n.targets))
+          ast.parse(inner)
+          m=json.loads(pathlib.Path('.github/ops/growth-owner-insights.json').read_text())
+          assert set(m)=={'operation','filename','sha256','requestId'} and m['operation']=='import-owner-insights'
+          assert re.fullmatch(r'owner-insights-\d{8}-\d{4}\.json',m['filename'])
+          assert re.fullmatch(r'[a-f0-9]{64}',m['sha256'])
+          assert re.fullmatch(r'[A-Za-z0-9_-]{1,100}',m['requestId'])
+          print('IMPORT_ADAPTER_SYNTAX_AND_MARKER_OK')
+          PY
+      - name: Read pinned host trust
+        if: env.HAS_HOST_KEYS != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: '14822864752'
+          run-id: '45185721979'
+          github-token: ${{ github.token }}
+          path: previous-trust
+          merge-multiple: true
+      - name: Import only the approved private snapshot
+        env:
+          STUDIO_SSH_KEY: ${{ secrets.INFINITYS_DOOR_VPS_SSH_KEY }}
+          STUDIO_SSH_USER: ${{ secrets.INFINITYS_DOOR_VPS_USER }}
+          STUDIO_SSH_PORT: ${{ secrets.INFINITYS_DOOR_VPS_PORT }}
+          STUDIO_HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          printf '%s\n' "$STUDIO_SSH_KEY" > "$d/key"
+          if [[ -n "$STUDIO_HOST_KEYS" ]]; then printf '%s\n' "$STUDIO_HOST_KEYS" > "$d/hosts"; else cp previous-trust/known_hosts "$d/hosts"; fi
+          [[ -s "$d/key" && -s "$d/hosts" && "$STUDIO_SSH_USER" =~ ^[A-Za-z0-9_-]+$ ]]
+          port="${STUDIO_SSH_PORT:-22}"
+          [[ "$port" =~ ^[0-9]+$ ]]
+          name="$(jq -er .filename .github/ops/growth-owner-insights.json)"
+          digest="$(jq -er .sha256 .github/ops/growth-owner-insights.json)"
+          [[ "$name" =~ ^owner-insights-[0-9]{8}-[0-9]{4}\.json$ && "$digest" =~ ^[a-f0-9]{64}$ ]]
+          ssh -i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12 "$STUDIO_SSH_USER@content.vernatunspeakclub.com" "python3 -I -B - '$name' '$digest'" < scripts/studio/import-owner-insights.py
