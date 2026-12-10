@@ -28,8 +28,8 @@ jobs:
           inner=next(n.value.value for n in code.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='APP' for t in n.targets))
           ast.parse(inner)
           m=json.loads(pathlib.Path('.github/ops/growth-owner-insights.json').read_text())
-          assert set(m)=={'operation','filename','sha256','requestId'} and m['operation']=='import-owner-insights'
-          assert re.fullmatch(r'owner-insights-\d{8}-\d{4}\.json',m['filename'])
+          assert set(m)=={'operation','sealed','sha256','requestId'} and m['operation'] in ('prepare-owner-insights','import-owner-insights-sealed')
+          assert (m['sealed']=='' if m['operation']=='prepare-owner-insights' else re.fullmatch(r'[A-Za-z0-9+/=]{1,16000}',m['sealed']))
           assert re.fullmatch(r'[a-f0-9]{64}',m['sha256'])
           assert re.fullmatch(r'[A-Za-z0-9_-]{1,100}',m['requestId'])
           print('IMPORT_ADAPTER_SYNTAX_AND_MARKER_OK')
@@ -59,7 +59,10 @@ jobs:
           [[ -s "$d/key" && -s "$d/hosts" && "$STUDIO_SSH_USER" =~ ^[A-Za-z0-9_-]+$ ]]
           port="${STUDIO_SSH_PORT:-22}"
           [[ "$port" =~ ^[0-9]+$ ]]
-          name="$(jq -er .filename .github/ops/growth-owner-insights.json)"
+          op="$(jq -er .operation .github/ops/growth-owner-insights.json)"
+          request="$(jq -er .requestId .github/ops/growth-owner-insights.json)"
           digest="$(jq -er .sha256 .github/ops/growth-owner-insights.json)"
-          [[ "$name" =~ ^owner-insights-[0-9]{8}-[0-9]{4}\.json$ && "$digest" =~ ^[a-f0-9]{64}$ ]]
-          ssh -i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12 "$STUDIO_SSH_USER@content.vernatunspeakclub.com" "python3 -I -B - '$name' '$digest'" < scripts/studio/import-owner-insights.py
+          sealed="$(jq -r .sealed .github/ops/growth-owner-insights.json)"
+          [[ "$op" = prepare-owner-insights || "$op" = import-owner-insights-sealed ]]
+          [[ "$request" =~ ^[A-Za-z0-9_-]{1,100}$ && "$digest" =~ ^[a-f0-9]{64}$ && "$sealed" =~ ^[A-Za-z0-9+/=]*$ ]]
+          ssh -i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12 "$STUDIO_SSH_USER@content.vernatunspeakclub.com" "python3 -I -B - '$op' '$request' '$digest' '$sealed'" < scripts/studio/import-owner-insights.py
