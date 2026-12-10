@@ -1,7 +1,7 @@
 """Scoped import of one owner-supplied Instagram Insights file via the live API.
 
 Run by the existing VPS SSH operator. No deploy, no service restart, no public metrics.
-Only the approved private Drive folder may be read; the application user writes facts.
+A one-time receiver decrypts only the approved package; the application user writes facts.
 """
 import hashlib
 import json
@@ -163,20 +163,39 @@ except Exception as e: sys.exit("OWNER_INSIGHTS_FAILED "+type(e).__name__)
 '''
 
 def main():
-    if len(sys.argv)!=3: raise ValueError("Expected package filename and SHA-256")
-    name,digest=sys.argv[1:]
-    if not re.fullmatch(r"owner-insights-\d{8}-\d{4}\.json",name) or not re.fullmatch(r"[a-f0-9]{64}",digest): raise ValueError("Invalid marker")
-    profile=json.loads(pathlib.Path("/var/lib/vernatun-worker-private/drive/config.json").read_text())
-    folder=profile["mediaFolderId"]
-    config=profile["rcloneConfig"]
-    if not re.fullmatch(r"[A-Za-z0-9_-]{8,200}",folder) or profile["remote"]!="studio" or not pathlib.Path(config).resolve().is_relative_to(pathlib.Path("/var/lib/vernatun-worker-private/drive")): raise ValueError("Unexpected Drive configuration")
-    r=subprocess.run(["runuser","-u","vernatun-worker","--","rclone","--config",config,"--drive-root-folder-id",folder,"cat","studio:"+name,"--count","65537"],capture_output=True,timeout=55)
-    if r.returncode or len(r.stdout)>65536 or hashlib.sha256(r.stdout).hexdigest()!=digest: raise ValueError("Private package unavailable or hash mismatch")
+    import base64
+    import os
+    if len(sys.argv)!=5: raise ValueError("Expected operation, request ID, SHA-256, sealed input")
+    op,request_id,digest,sealed=sys.argv[1:]
+    if op not in ("prepare-owner-insights","import-owner-insights-sealed") or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",request_id) or not re.fullmatch(r"[a-f0-9]{64}",digest): raise ValueError("Invalid marker")
+    os.umask(0o077)
+    base=pathlib.Path("/etc/vernatun-content-provision")
+    base.mkdir(mode=0o700,exist_ok=True)
+    if base.is_symlink() or base.stat().st_uid!=0 or base.stat().st_mode & 0o077: raise ValueError("Unsafe provisioning directory")
+    directory=base/("insights-"+request_id)
+    directory.mkdir(mode=0o700,exist_ok=True)
+    if directory.is_symlink() or directory.stat().st_uid!=0 or directory.stat().st_mode & 0o077: raise ValueError("Unsafe receiver")
+    key=directory/"key.pem"
+    cert=directory/"cert.pem"
+    if key.is_symlink() or cert.is_symlink(): raise ValueError("Unsafe receiver files")
+    if op=="prepare-owner-insights":
+        if sealed: raise ValueError("Unexpected payload")
+        if not key.exists() and not cert.exists():
+            subprocess.run(["openssl","req","-x509","-newkey","rsa:3072","-nodes","-days","2","-subj","/CN=Vernatun-Owner-Insights","-keyout",str(key),"-out",str(cert)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=25)
+        if not key.is_file() or not cert.is_file(): raise ValueError("Receiver incomplete")
+        subprocess.run(["openssl","x509","-checkend","60","-noout","-in",str(cert)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        print("INSIGHTS_PUBLIC_CERT="+base64.b64encode(cert.read_bytes()).decode("ascii"),flush=True)
+        return
+    if not re.fullmatch(r"[A-Za-z0-9+/=]{1,16000}",sealed) or not key.is_file() or not cert.is_file(): raise ValueError("Receiver or envelope unavailable")
+    data=base64.b64decode(sealed,validate=True)
+    r=subprocess.run(["openssl","cms","-decrypt","-binary","-inform","DER","-recip",str(cert),"-inkey",str(key)],input=data,capture_output=True,timeout=20)
+    if r.returncode or len(r.stdout)>65536 or hashlib.sha256(r.stdout).hexdigest()!=digest: raise ValueError("Private package hash mismatch")
     p=subprocess.run(["systemd-run","--quiet","--wait","--pipe","--collect","--property=User=content-factory","--property=Group=content-factory","--property=UMask=0077","--property=NoNewPrivileges=true","--property=PrivateTmp=true","--property=ProtectHome=true","--property=ProtectSystem=strict","--property=ReadWritePaths=/var/lib/content-factory/data","--property=RuntimeMaxSec=110","--property=EnvironmentFile=/etc/content-factory/app.env","/usr/bin/python3","-I","-B","-c",APP],input=r.stdout,capture_output=True,timeout=125)
-    # Only explicit status lines; no arbitrary service output or tokens in Actions logs.
     for line in (p.stdout+p.stderr).decode(errors="replace").splitlines():
         if re.fullmatch(r"(?:INSIGHTS_[A-Z_]+(?: [A-Za-z0-9_=]+)*|OWNER_INSIGHTS_(?:BLOCKED|FAILED) [A-Za-z0-9_]+)",line): print(line,flush=True)
     if p.returncode: sys.exit("OWNER_INSIGHTS_IMPORT_NOT_CONFIRMED")
+    key.unlink();cert.unlink();directory.rmdir()
+    print("INSIGHTS_RECEIVER_REMOVED",flush=True)
 if __name__=="__main__":
     try: main()
     except Exception as e: sys.exit("OWNER_INSIGHTS_TRANSPORT_FAILED "+type(e).__name__)
