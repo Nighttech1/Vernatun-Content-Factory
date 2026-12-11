@@ -5,6 +5,23 @@ import {spawnSync} from 'node:child_process';
 const root = process.cwd(), folder = 'projects/vernatun/content-plan/exports';
 const file = path.join(root, folder, 'publication-plan-2026-v3.json');
 let plan = JSON.parse(fs.readFileSync(file, 'utf8'));
+// A confirmed publication blocks a second assignment even before its URL is known.
+const history = JSON.parse(fs.readFileSync(path.join(root,folder,'../instagram-published.json'),'utf8'));
+const normalize = s => s.toLowerCase().normalize('NFKC').replaceAll('ё','е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const codes = new Set();
+for (const post of history.posts) {
+  if (post.code) {
+    if (codes.has(post.code) || !['/p/','/reel/','/reels/'].some(prefix => new URL(post.url).pathname === prefix+post.code+'/'))
+      throw Error('Duplicate or invalid Instagram post: '+post.code);
+    codes.add(post.code);
+  }
+  const names = new Set([post.title,...(post.aliases ?? [])].map(normalize).filter(Boolean));
+  for (const u of plan.units) {
+    if (post.blockedPlanIds?.includes(u.id) || (u.format === post.format && (names.has(normalize(u.title)) || names.has(normalize(u.hook)))))
+      throw Error('Instagram publication already recorded: '+u.id+' / '+post.title);
+  }
+}
+
 const seq = process.argv.indexOf('--sequence');
 if(seq !== -1){const value=Number(process.argv[seq+1]);if(!Number.isSafeInteger(value)||value<plan.sequence)throw Error('Sequence must not decrease');plan.sequence=value;}
 // Editorial decisions remain human-authored. This checks that all active monthly table rows match the delivery.

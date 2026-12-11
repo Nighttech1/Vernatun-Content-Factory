@@ -2,9 +2,13 @@
 
 Здесь живут месячные планы, которые выдаёт **Контент-директор**. Из них команда (пайплайны) берёт задания.
 
-## Актуальная редакция до конца 2026 года
+## Действующий план
 
-`publication-v6-20261111-first-visit-intros`: активные блоки PUBLICATION_V3 в [ноябре](2026-11.md) и [декабре](2026-12.md). [Интерактивный HTML](exports/vernatun_publication_plan_2026.html), [полный Markdown](exports/vernatun_publication_plan_2026.md), [редакционный JSON](exports/publication-plan-2026-v3.json), [пакеты ручной передачи](handoffs/2026-v3/README.md). 37 оригиналов; первые шесть недель 80/20 на этапы 1–2. Новые брифы готовы, производство не начато. Эта редакция задаёт объём вместо исторических неначатых слотов; начатое и опубликованное сохраняется с прежними ID. Исторический кластер под каждую встречу ниже не создаёт дополнительные публикации сверх бюджета новой редакции.
+После каждой корректировки обнови [раздел «Контент-план»](https://content.vernatunspeakclub.com/plan), сверь календарь и доску с рабочим экспортом. Отдельно проверь оба аккаунта, включая совместные публикации. [Контент-план](https://content.vernatunspeakclub.com/plan) · [Реестр выходов](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/instagram-published.json) · [Правила отделов](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/cmo/instagram-publications.md)
+
+[Декабрь](2026-12.md) · [Экспорт](exports/publication-plan-2026-v3.json) · [Отделы](handoffs/2026-v3/README.md)
+
+Брифы и очередь берём из текущей редакции в codex/director-chatgpt-transfer. Перед сборкой обновить instagram-published.json по отчётам отделов. Команда node scripts/prepare-editorial-plan.mjs --sequence N проверяет повторы по известным ID, заголовкам и начальным фразам. Смысловые повторы проверять вручную. N больше предыдущей редакции.
 
 ## Правила
 - Один файл на месяц: `ГГГГ-ММ.md` (например `2026-11.md`), по шаблону `_TEMPLATE.md`.

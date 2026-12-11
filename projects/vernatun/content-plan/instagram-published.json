@@ -1,0 +1,301 @@
+{
+  "asOf": "2026-12-11",
+  "coverage": "Частичный реестр. Сверять обе страницы, Ситцентр и отчёты отделов перед каждым изменением. Пустое поле означает отсутствие данных.",
+  "profiles": {
+    "primary": "mosarmclub.vibe",
+    "partner": "mosarmclub"
+  },
+  "posts": [
+    {
+      "title": "Когда понимаешь по-армянски всё, кроме одного слова",
+      "format": "REL",
+      "accounts": [],
+      "url": null,
+      "date": null,
+      "code": null,
+      "status": "owner_confirmed",
+      "source": "Алик подтвердил выход 11.12.2026. Дата, профиль и ссылка уточняются.",
+      "confirmedByOwner": "2026-12-11",
+      "blockedPlanIds": [
+        "V-202612-REL-16"
+      ],
+      "aliases": [
+        "Как будет «итоги» по-армянски?",
+        "Когда понимаешь всё по-армянски кроме одного слова"
+      ]
+    },
+    {
+      "title": "Армянский флирт",
+      "format": "REL",
+      "accounts": [
+        "mosarmclub.vibe",
+        "mosarmclub"
+      ],
+      "code": null,
+      "date": "2026-12-10",
+      "url": null,
+      "status": "published",
+      "source": "Совместная публикация на скриншоте владельца и замер Ситцентра 10.12.2026",
+      "analyticsId": "vernatun-flirt-pilot",
+      "aliases": [
+        "Как понять, что нравишься армянину"
+      ]
+    },
+    {
+      "title": "падаем и снова прыгаем, волейбол",
+      "code": "Dgc7XsjAQkM",
+      "format": "REL",
+      "date": "2026-12-02",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Бриф CMO от 09.12.2026, 09:02 МСК",
+      "snapshot": {
+        "at": "2026-12-09T09:02:00+03:00",
+        "videoPlayCount": 1719,
+        "likesCount": 28
+      },
+      "url": "https://www.instagram.com/p/Dgc7XsjAQkM/",
+      "status": "published"
+    },
+    {
+      "title": "бытовые армянские фразы",
+      "code": "DgNc_yfgg9Z",
+      "format": "CAR",
+      "date": "2026-11-26",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Бриф CMO от 09.12.2026, 09:02 МСК",
+      "snapshot": {
+        "at": "2026-12-09T09:02:00+03:00",
+        "likesCount": 20
+      },
+      "url": "https://www.instagram.com/p/DgNc_yfgg9Z/",
+      "status": "published"
+    },
+    {
+      "title": "«Я на пять минут», кочари",
+      "code": "DgCb7c9AGK3",
+      "format": "REL",
+      "date": "2026-11-22",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Бриф CMO от 09.12.2026, 09:02 МСК",
+      "snapshot": {
+        "at": "2026-12-09T09:02:00+03:00",
+        "videoPlayCount": 3294,
+        "likesCount": 89
+      },
+      "url": "https://www.instagram.com/p/DgCb7c9AGK3/",
+      "status": "published",
+      "blockedPlanIds": [
+        "V-202612-REL-17"
+      ],
+      "aliases": [
+        "Она сказала «я ненадолго»",
+        "Я на пять минут. Даже куртку снимать не буду."
+      ],
+      "confirmedByOwner": "2026-12-11"
+    },
+    {
+      "title": "Красивые моменты на волейбольной площадке",
+      "code": "Df73__9g7MG",
+      "format": "REL",
+      "date": "2026-11-19",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Сохранённый аудит 23.11.2026",
+      "url": "https://www.instagram.com/p/Df73__9g7MG/",
+      "status": "published"
+    },
+    {
+      "title": "Она сказала, что любит спортсменов",
+      "code": "Df74QA2giBJ",
+      "format": "REL",
+      "date": "2026-11-19",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Сохранённый аудит 23.11.2026",
+      "url": "https://www.instagram.com/p/Df74QA2giBJ/",
+      "status": "published"
+    },
+    {
+      "title": "Терапия волейболом и компанией",
+      "code": "Df73qB8AC1x",
+      "format": "REL",
+      "date": "2026-11-19",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Сохранённый аудит 23.11.2026",
+      "url": "https://www.instagram.com/p/Df73qB8AC1x/",
+      "status": "published"
+    },
+    {
+      "title": "Волейбол, шашлык и шаурма",
+      "code": "Df71_Tvg0Fo",
+      "format": "REL",
+      "date": "2026-11-19",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Сохранённый аудит 23.11.2026",
+      "url": "https://www.instagram.com/p/Df71_Tvg0Fo/",
+      "status": "published"
+    },
+    {
+      "title": "волейбол, шашлык и шаурма",
+      "code": "Df7Y60jMhG8",
+      "format": "REL",
+      "date": "2026-11-19",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Бриф CMO от 09.12.2026, 09:02 МСК",
+      "snapshot": {
+        "at": "2026-12-09T09:02:00+03:00",
+        "videoPlayCount": 2809,
+        "likesCount": 41
+      },
+      "url": "https://www.instagram.com/p/Df7Y60jMhG8/",
+      "status": "published"
+    },
+    {
+      "title": "падел и нарды",
+      "code": "Df1q6ExASzc",
+      "format": "REL",
+      "date": "2026-11-17",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Бриф CMO от 09.12.2026, 09:02 МСК",
+      "snapshot": {
+        "at": "2026-12-09T09:02:00+03:00",
+        "videoPlayCount": 7243,
+        "likesCount": 163
+      },
+      "url": "https://www.instagram.com/p/Df1q6ExASzc/",
+      "status": "published",
+      "blockedPlanIds": [
+        "V-202612-REL-19"
+      ],
+      "aliases": [
+        "Как мы договорились сыграть в падел, а вышли нарды",
+        "Две шестёрки!"
+      ],
+      "confirmedByOwner": "2026-12-11"
+    },
+    {
+      "title": "тема не указана",
+      "code": "DfCb7M9ABr7",
+      "format": "PHOTO",
+      "date": "2026-10-28",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Бриф CMO от 09.12.2026, 09:02 МСК",
+      "snapshot": {
+        "at": "2026-12-09T09:02:00+03:00",
+        "likesCount": 18
+      },
+      "url": "https://www.instagram.com/p/DfCb7M9ABr7/",
+      "status": "published"
+    },
+    {
+      "title": "команда о своих игроках",
+      "code": "De6PfJVgfaZ",
+      "format": "REL",
+      "date": "2026-10-25",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Бриф CMO от 09.12.2026, 09:02 МСК",
+      "snapshot": {
+        "at": "2026-12-09T09:02:00+03:00",
+        "videoPlayCount": 1679,
+        "likesCount": 42
+      },
+      "url": "https://www.instagram.com/p/De6PfJVgfaZ/",
+      "status": "published"
+    },
+    {
+      "title": "Волейбольные подачи",
+      "code": "DeyijMkgoY2",
+      "format": "REL",
+      "date": "2026-10-22",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Сохранённый аудит 23.11.2026",
+      "url": "https://www.instagram.com/p/DeyijMkgoY2/",
+      "status": "published"
+    },
+    {
+      "title": "волейбольные подачи",
+      "code": "Deyi2olgSh2",
+      "format": "REL",
+      "date": "2026-10-22",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Бриф CMO от 09.12.2026, 09:02 МСК",
+      "snapshot": {
+        "at": "2026-12-09T09:02:00+03:00",
+        "videoPlayCount": 4438,
+        "likesCount": 90
+      },
+      "url": "https://www.instagram.com/p/Deyi2olgSh2/",
+      "status": "published"
+    },
+    {
+      "title": "спорт и взаимопомощь",
+      "code": "DexHpOlAIV2",
+      "format": "REL",
+      "date": "2026-10-21",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Бриф CMO от 09.12.2026, 09:02 МСК",
+      "snapshot": {
+        "at": "2026-12-09T09:02:00+03:00",
+        "videoPlayCount": 2684,
+        "likesCount": 97
+      },
+      "url": "https://www.instagram.com/p/DexHpOlAIV2/",
+      "status": "published"
+    },
+    {
+      "title": "кадры благотворительного турнира",
+      "code": "DewfspBAhQU",
+      "format": "REL",
+      "date": "2026-10-21",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Бриф CMO от 09.12.2026, 09:02 МСК",
+      "snapshot": {
+        "at": "2026-12-09T09:02:00+03:00",
+        "videoPlayCount": 3194,
+        "likesCount": 57
+      },
+      "url": "https://www.instagram.com/p/DewfspBAhQU/",
+      "status": "published"
+    },
+    {
+      "title": "Летом в клубе отдыхаем душевно",
+      "code": "Db3fuS9BMBd",
+      "format": "REL",
+      "date": "2026-08-10",
+      "accounts": [
+        "mosarmclub"
+      ],
+      "source": "Сохранённый аудит 23.11.2026",
+      "url": "https://www.instagram.com/p/Db3fuS9BMBd/",
+      "status": "published"
+    }
+  ]
+}

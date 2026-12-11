@@ -1,5 +1,10 @@
 # Content Factory — инструкции для Codex
 
+## Instagram и раздел «Контент-план» · решение Алика от 11.12.2026
+
+Перед подбором и выпуском проверь [Контент-план](https://content.vernatunspeakclub.com/plan), [реестр выходов](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/instagram-published.json) и оба профиля Instagram. @mosarmclub.vibe ведёт Алик, @mosarmclub — его друг. Учитывай общий Collab один раз. Сверяй и переименованные сюжеты. Действует [порядок учёта и передачи результатов](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/cmo/instagram-publications.md). После каждой правки обнови рабочую ветку, месячный план, брифы, списки отделов и экспорт. Сверь редакцию в API, затем календарь и доску в самом разделе «Контент-план» по ID, датам, названиям и статусам. Устаревшее расписание, несогласованные изменения и дубли означают, что работа ещё не завершена.
+
+
 ## Ориентация
 
 - Прочитай `CLAUDE.md`, `STATE.md` и `ACTIVE_PROJECT`. При работе над платформой
