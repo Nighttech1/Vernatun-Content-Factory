@@ -91,7 +91,7 @@ export function WorkspaceBoard({ cards, planById, stageId, canWrite, busy, onOpe
     onDragCancel: () => "Перенос отменён.",
   } }}>
     <div className={styles.boardScroll} data-testid="growth-kanban" data-stage-id={stageId} data-keyboard-target={keyboardTarget || undefined} tabIndex={0} role="region" aria-label="Доска контента, прокрутка по горизонтали">
-      <div className={styles.board}>{BOARD_COLUMNS.map((column) => <BoardColumnView key={column} column={column} cards={cards.filter((card) => card.column === column)} planById={planById} canWrite={canWrite} busy={busy} onOpen={onOpen} onMove={onMove} />)}<MediaResultsColumn cards={cards} onOpen={onOpen} /></div>
+      <div className={styles.board}>{BOARD_COLUMNS.map((column) => <BoardColumnView key={column} column={column} cards={cards.filter((card) => card.column === column)} planById={planById} canWrite={canWrite} busy={busy} onOpen={onOpen} onMove={onMove} />)}<MediaResultsColumn showConfirmed={stageId==="all" || stageId==="awareness"} cards={cards} onOpen={onOpen} /></div>
     </div>
     {activeCard && createPortal(<DragOverlay dropAnimation={null}><div className={styles.dragPreview}><small>{releaseFormatLabel(activeCard)}</small><strong>{activeCard.title}</strong></div></DragOverlay>, document.body)}
   </DndContext>;

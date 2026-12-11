@@ -21,6 +21,7 @@ export type PlanRelease = {
   date: string | null;
   manualDate?: boolean;
   editable?: boolean;
+  confirmed?: boolean;
   time?: string;
   startsAt?: string;
   moduleId: string;
@@ -221,7 +222,7 @@ export function ScheduleShell({ releases = [], canWrite = false, canComplete = c
             const completedAt = Object.hasOwn(completions, row.id) ? completions[row.id] : undefined;
             const deadline = rowDeadline(row);
             const timing = releaseTiming(deadline, completedAt, now);
-            const label = {pending:"", overdue:"Просрочено", late:"Выполнено с опозданием", "on-time":"Выполнено в срок", "done-undated":"Выполнено · без срока"}[timing];
+            const label = row.confirmed ? "" : {pending:"", overdue:"Просрочено", late:"Выполнено с опозданием", "on-time":"Выполнено в срок", "done-undated":"Выполнено · без срока"}[timing];
             const body = <>
               <span className={styles.releaseMeta}><span className={styles.date}><CalendarDays size={14} aria-hidden />{row.date ? prettyDate.format(new Date(row.date + "T12:00:00")) : "Без даты"}{row.time ? " · " + row.time + " МСК" : ""}</span>
               {label && <span className={styles.timing} title={label}>{label}</span>}</span>
@@ -231,11 +232,11 @@ export function ScheduleShell({ releases = [], canWrite = false, canComplete = c
               </span>
               <ChevronRight className={styles.arrow} size={16} aria-hidden />
             </>;
-            return <div key={row.id} className={styles.entry} data-release-timing={timing}>
+            return <div key={row.id} className={styles.entry} data-release-timing={row.confirmed ? undefined : timing}>
               {row.open ? <button type="button" className={styles.row} onClick={row.open} data-testid={`release-card-${row.id}`}>{body}</button>
               : <details className={styles.annotation}><summary className={styles.row}>{body}</summary>
                 {row.details?.map((text, i) => <p key={i}>{text}</p>)}</details>}
-              {onComplete && <label className={styles.check}>
+              {onComplete && !row.confirmed && <label className={styles.check}>
                 <input type="checkbox" aria-label={`Выполнение: ${row.title}`}
                   checked={Boolean(completedAt)} disabled={!canComplete || busy}
                   onChange={event => { void onComplete(row.id, event.currentTarget.checked); }} />

@@ -192,3 +192,9 @@ export async function readWeekOldReelMeasurements(publications:Record<string,str
     {op:"weekOldReels", publications}, directory,
   );
 }
+
+export function readConfirmedReels(publications: Record<string,string>) {
+  return storage<Record<string, {measuredAt:string; views?:number; shares?:number; likes?:number; comments?:number; saves?:number; reposts?:number}>>(
+    {op:"confirmedReels", publications}
+  );
+}

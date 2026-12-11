@@ -394,6 +394,18 @@ def week_old_reels(db, publications):
     return result
 
 
+def confirmed_reels(db, publications):
+    result = {}
+    for card, day in publications.items():
+        rows = db.execute("""SELECT name,value,at FROM media_observations
+            WHERE card=? AND source='instagram' AND grain IS NULL AND published_day=?
+              AND name IN ('views','shares','likes','comments','saves','reposts')
+            ORDER BY at DESC,event_id DESC""", (card, day))
+        for name, value, at in rows:
+            result.setdefault(card, {"measuredAt": at}).setdefault(name, value)
+    return result
+
+
 def main():
     os.umask(0o077)
     request = json.load(sys.stdin)
@@ -410,6 +422,9 @@ def main():
         elif request["op"] == "monthlyFact":
             db.execute("BEGIN IMMEDIATE")
             result = save_monthly_fact(db, request)
+        elif request["op"] == "confirmedReels":
+            db.execute("BEGIN")
+            result = confirmed_reels(db, request["publications"])
         elif request["op"] == "weekOldReels":
             db.execute("BEGIN")
             result = week_old_reels(db, request["publications"])

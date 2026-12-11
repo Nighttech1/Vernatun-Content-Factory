@@ -1,0 +1,41 @@
+"use client";
+import { useEffect, useState } from "react";
+
+type Reel = {analyticsId:string; title:string; aliases:string[]; date:string; measuredAt:string;
+  views?:number; shares?:number; likes?:number; comments?:number; saves?:number; reposts?:number};
+const labels = {views:"Просмотры",shares:"Пересылки",likes:"Лайки",comments:"Комментарии",reposts:"Репосты",saves:"Сохранения"} as const;
+const date = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"long",timeZone:"Europe/Moscow"});
+const stamp = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
+export function usePublishedReels(enabled=true) {
+  const [items,setItems] = useState<Reel[]>([]);
+  useEffect(()=>{
+    if (!enabled) return;
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const response = await fetch("/api/growth-workspace/published-reels",{cache:"no-store",signal:controller.signal});
+        if (!response.ok) { if (response.status===401) setItems([]); return; }
+        const data = await response.json();
+        if (!controller.signal.aborted && Array.isArray(data)) setItems(data);
+      } catch { /* Keep the last dated observation on a transient network error. */ }
+    };
+    void refresh();
+    window.addEventListener("focus",refresh);
+    return ()=>{controller.abort();window.removeEventListener("focus",refresh);};
+  },[enabled]);
+  return enabled ? items : [];
+}
+export function matchesPublication(r:Reel,item:{id:string; title:string}) {
+  return item.id===r.analyticsId || [r.title,...r.aliases].some(t=>t.toLowerCase()===item.title.trim().toLowerCase());
+}
+export function reportHref(r:Reel) {return "/growth?module=custom-reels&month="+r.date.slice(0,7)+"#"+r.analyticsId;}
+export function ReelReceipt({reel:r,report=false}:{reel:Reel;report?:boolean}) {
+  return <article id={r.analyticsId} style={{gridColumn:"1/-1",minWidth:0,border:"1px solid #94805966",borderRadius:14,padding:"12px 16px",marginBottom:12,overflowWrap:"anywhere",lineHeight:1.6}}>
+    <small style={{color:"var(--accent-gold)"}}>Опубликовано · {date.format(new Date(r.date))} · @mosarmclub.vibe</small>
+    <div><strong>{report ? r.title : <a style={{color:"inherit"}} href={reportHref(r)}>{r.title}</a>}</strong></div>
+    <div style={{display:"flex",flexWrap:"wrap",gap:"4px 18px",fontSize:14}}>
+      {(Object.keys(labels) as (keyof typeof labels)[]).map(k=>r[k]!=null && <span key={k}>{labels[k]} <b>{r[k]?.toLocaleString("ru-RU")}</b></span>)}
+    </div>
+    <small>Последний замер · {stamp.format(new Date(r.measuredAt))} МСК</small>
+  </article>;
+}

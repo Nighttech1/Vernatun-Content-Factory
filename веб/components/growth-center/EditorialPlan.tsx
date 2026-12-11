@@ -1,4 +1,5 @@
 "use client";
+import { usePublishedReels, matchesPublication, reportHref } from "@/components/growth-center/PublishedReels";
 
 import type { StudioModule } from "../studio/modules";
 import { releaseFormatLabel, releaseModuleId } from "@/lib/growth-center/release-format";
@@ -33,6 +34,12 @@ export function EditorialPlan({ cards, plans, editorial, onOpen, canWrite, canCo
       open: () => onOpen(card.id),
     };
   });
+  for (const r of usePublishedReels()) {
+    if (rows.some(row=>matchesPublication(r,row))) continue;
+    rows.push({id:r.analyticsId,title:r.title,date:r.date,manualDate:true,editable:false,confirmed:true,
+      moduleId:"custom-reels",format:"Рилсы",status:"Опубликовано",tags:["Instagram","@mosarmclub.vibe"],
+      open:()=>window.location.assign(reportHref(r))});
+  }
   for (const item of editorial?.plan.announcements ?? []) {
     rows.push({
       id: announcementReleaseId(item), title: item.title, date: item.date,

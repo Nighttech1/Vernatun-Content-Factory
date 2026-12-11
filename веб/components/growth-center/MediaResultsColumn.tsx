@@ -1,4 +1,5 @@
 "use client";
+import { usePublishedReels, matchesPublication, ReelReceipt } from "./PublishedReels";
 
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
@@ -14,8 +15,9 @@ const metrics = [
 const number = new Intl.NumberFormat("ru-RU");
 const stamp = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export function MediaResultsColumn({ cards, onOpen }: { cards: WorkspaceCard[]; onOpen: (id: string) => void }) {
+export function MediaResultsColumn({ cards, onOpen, showConfirmed }: { showConfirmed?: boolean; cards: WorkspaceCard[]; onOpen: (id: string) => void }) {
   const published = cards.filter(card => card.publication);
+  const confirmed = usePublishedReels(Boolean(showConfirmed)).filter(r=>!published.some(c=>matchesPublication(r,c)));
   const reduced = useReducedMotion();
   const [data, setData] = useState<MediaResults | null>(null);
   const [failed, setFailed] = useState(false);
@@ -39,13 +41,14 @@ export function MediaResultsColumn({ cards, onOpen }: { cards: WorkspaceCard[]; 
     return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
   }, []);
   return <section className={styles.column} data-testid="growth-column-result" aria-label="Результат">
-    <h3>Результат<span>{published.length}</span></h3>
+    <h3>Результат<span>{published.length + confirmed.length}</span></h3>
     <div className={styles.columnBody} tabIndex={0} role="region" aria-label="Результаты публикаций">
+      {confirmed.map(r=><ReelReceipt key={r.analyticsId} reel={r}/>)}
       {failed && <p className={styles.cardMeta} role="status">Не удалось обновить результаты.</p>}
       {data?.status === "unconfigured" && <Link className={styles.publication} href="/settings#settings-insights">Подключить статистику Instagram ↗</Link>}
       {data?.status === "forbidden" && <p className={styles.cardMeta}>Instagram отклонил доступ к статистике.</p>}
       {data?.status === "unavailable" && <p className={styles.cardMeta}>Сбой обновления. Показан последний доступный замер.</p>}
-      {published.length === 0 && <p className={styles.emptyColumn}>Пока нет подтверждённых публикаций</p>}
+      {published.length === 0 && confirmed.length === 0 && <p className={styles.emptyColumn}>Пока нет подтверждённых публикаций</p>}
       {published.map(card => {
         const key = instagramPostKey(card.publication!.url);
         const record = key && data && Object.prototype.hasOwnProperty.call(data.records, key) ? data.records[key] : undefined;

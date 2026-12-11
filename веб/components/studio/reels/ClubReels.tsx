@@ -1,4 +1,5 @@
 "use client";
+import { usePublishedReels, matchesPublication, ReelReceipt } from "@/components/growth-center/PublishedReels";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Archive, Radio } from "lucide-react";
@@ -35,7 +36,8 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
       setRemoved(previous => new Set(previous).add(kind + "/" + id));
     } catch (error) { setRemoveError(errorText(error)); }
   }
-  const published = tab ? tab === "published" : loading || posts.length > 0 || drafts.length === 0;
+  const confirmed = usePublishedReels(!shorts).filter(r=>!posts.some(p=>matchesPublication(r,p)));
+  const published = tab ? tab === "published" : loading || confirmed.length > 0 || posts.length > 0 || drafts.length === 0;
   const lane = useRef<HTMLElement>(null);
   const positions = useRef({published:0, drafts:0});
   function changeTab(next: "published" | "drafts") {
@@ -52,11 +54,11 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
       tags:post.sourceMode === "live" ? reelTags(post.topicTags, post.title, post.description) : [],
       post, card:undefined,
     })),
-    drafts: drafts.filter(card => !removed.has("draft/" + card.id)).map(card => ({
+    drafts: drafts.filter(card => !confirmed.some(r=>r.analyticsId===card.id) && !removed.has("draft/" + card.id)).map(card => ({
       title:card.title, description:card.brief, author:undefined, counts:undefined,
       tags:reelTags(card.tags,card.title,card.brief), post:undefined, card,
     })),
-  }), [posts,drafts,removed]);
+  }), [posts,drafts,removed,confirmed]);
   // Captions are external historical records. Resolve their tags against the owner's current
   // names, including suppressed tags, without rewriting the original Instagram caption.
   const namesKey = JSON.stringify([...new Set([...sources.published,...sources.drafts].flatMap(item=>item.tags))]
@@ -100,6 +102,7 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
   else if (ranking === "likes" || ranking === "views") filtered.sort((a,b)=>(b.counts?.[ranking] ?? -1) - (a.counts?.[ranking] ?? -1));
   else if (ranking === "title") filtered.sort((a,b)=>a.title.localeCompare(b.title,"ru"));
   else if (ranking === "tags") filtered.sort((a,b)=>Number(!a.tags.length)-Number(!b.tags.length) || (a.tags[0] || "").localeCompare(b.tags[0] || "","ru"));
+  const receipts = published && !activeTag ? confirmed.filter(r=>[r.title,...r.aliases,"@mosarmclub.vibe"].join(" ").toLowerCase().includes(query.trim().toLowerCase())) : [];
   const visible = published ? filtered.slice(0,limit) : filtered;
   return <section ref={lane} aria-label={shorts ? "Наши Shorts" : "Наши рилсы"} data-testid="carousel-ours" tabIndex={0} className={styles.club}>
     <div data-reel-toolbar><header className={styles.heading}>
@@ -116,6 +119,7 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
     <ReelFilters ours query={query} setQuery={setQuery} tag={activeTag} setTag={setTag} tags={tags} sort={ranking} setSort={setSort} metrics={published}/></div>
     {removeError && <p role="alert">{removeError}</p>}
     <div className={styles.list} data-testid="carousel-ours-scroll">
+      {receipts.map(r=><ReelReceipt key={r.analyticsId} reel={r}/>)}
       {visible.map(({post,card,tags:cardTags}) => {
         if (card) return <ReelGalleryCard draft key={card.id} onRemove={csrf && !shorts ? () => remove("draft",card.id) : undefined} title={card.title} description={card.brief} tags={cardTags} cover={card.coverUrl} href={"?edit=" + encodeURIComponent(card.id)}/>;
         if (!post) return null;
@@ -129,7 +133,7 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
         return <ReelGalleryCard key={post.id} onRemove={csrf && !shorts ? () => remove("published",post.id) : undefined} tags={cardTags} title={post.title} description={post.description} cover={post.thumbUrl}
           onOpen={() => setPlaying(post.id)} player={player} originalUrl={active ? instagramUrl : undefined} counts={post.reelMetrics || {}}/>;
       })}
-      {!visible.length && <p role="status" className={styles.empty}>{(query.trim() || activeTag) && items.length ? "По этому фильтру рилсов нет." : published ? loading ? "Загружаем рилсы…" : shorts ? "В ленте пока нет опубликованных Shorts." : "В ленте пока нет опубликованных рилсов." : "Черновиков пока нет."}</p>}
+      {!receipts.length && !visible.length && <p role="status" className={styles.empty}>{(query.trim() || activeTag) && items.length ? "По этому фильтру рилсов нет." : published ? loading ? "Загружаем рилсы…" : shorts ? "В ленте пока нет опубликованных Shorts." : "В ленте пока нет опубликованных рилсов." : "Черновиков пока нет."}</p>}
     </div>
   </section>;
 }

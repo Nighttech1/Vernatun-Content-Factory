@@ -1,4 +1,5 @@
 "use client";
+import { usePublishedReels, ReelReceipt, reportHref } from "@/components/growth-center/PublishedReels";
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -53,6 +54,8 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
     url.searchParams.set("month",period);
     if (url.href !== window.location.href) window.history.pushState(null,"",url);
   }
+  const publications = usePublishedReels(moduleId==="custom-reels");
+  const latest = publications.slice().sort((a,b)=>b.date.localeCompare(a.date))[0];
   const priorMonth = analytics.data?.previousAvailableMonth;
   const monthIsEmpty = analytics.data && Object.values(analytics.data.counts).every(value => value == null);
   const reduce = useReducedMotion();
@@ -62,7 +65,7 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
       <div className={analyticsStyles.filters}>
         <label className={analyticsStyles.moduleField}>
           <StudioModuleIcon className={analyticsStyles.moduleIcon} moduleId={moduleId} icon={selectedFormat?.icon} size={17} />
-          <select aria-label="Модуль статистики" disabled={!hydrated} value={moduleId} onChange={event => choose(event.target.value, month)}
+          <select aria-label="Модуль статистики" disabled={!hydrated} value={moduleId} onChange={event => choose(event.target.value, requestedMonth ?? currentMonth())}
             style={{paddingInlineStart: "var(--module-inset)"}}>
             <option value="all">Общие</option>
             {formats.map(format => <option key={format.id} value={format.id}>{format.label}</option>)}
@@ -95,8 +98,10 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
         </motion.button>
       ))}
     </section>
+    {publications.filter(r=>r.date.startsWith(month)).map(r=><ReelReceipt key={r.analyticsId} reel={r} report/>)}
+    {monthIsEmpty && latest && latest.date.slice(0,7)>month && <p><a href={reportHref(latest)}>Перейти к выпуску «{latest.title}» · {displayMonth(latest.date.slice(0,7))}</a></p>}
     {monthIsEmpty && priorMonth && <button type="button" className={styles.button}
-      data-testid="growth-last-measured-month" onClick={() => choose("all", priorMonth)}>
+      data-testid="growth-last-measured-month" onClick={() => choose(moduleId, priorMonth)}>
       Последние данные · {displayMonth(priorMonth)}
     </button>}
     <GrowthDynamics data={analytics.data} month={month} stage={selected} error={analytics.error} retry={analytics.retry} />
