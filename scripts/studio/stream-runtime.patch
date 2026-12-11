@@ -31,7 +31,7 @@
 +else
 +  tar -C "$OLD_CWD" -czf "$BACKUP/previous-release.tar.gz" .
 +fi
-@@ -233,3 +255,8 @@
+@@ -233,3 +255,23 @@
 -tar -C "$RUNTIME" --exclude='*/analytics/events.sqlite3' --exclude='*/analytics/events.sqlite3-wal' \
 -  --exclude='*/analytics/events.sqlite3-shm' --exclude='*/analytics/events.sqlite3-journal' \
 -  -czf "$BACKUP/runtime-live-copy.tar.gz" .
@@ -39,11 +39,26 @@
 +  stream_encode_runtime "$RUNTIME" "$BACKUP" "$(dirname -- "$BUNDLE")/restore-runtime.sh" \
 +    "$BASE/backup-tools/xdelta3" "$stream_anchor_name" "$stream_anchor_digest" "$stream_delta_limit"
 +else
-+  tar -C "$RUNTIME" --exclude='*/analytics/events.sqlite3' --exclude='*/analytics/events.sqlite3-wal' \
++  # Ephemeral workspace locks can disappear during a live backup. Retry
++  # only tar's changed-files status. Never accept an incomplete archive.
++  for backup_attempt in 1 2 3; do
++    if tar -C "$RUNTIME" --exclude='*/analytics/events.sqlite3' --exclude='*/analytics/events.sqlite3-wal' \
 +    --exclude='*/analytics/events.sqlite3-shm' --exclude='*/analytics/events.sqlite3-journal' \
-+    -czf "$BACKUP/runtime-live-copy.tar.gz" .
++    -czf "$BACKUP/runtime-live-copy.tar.gz" .; then
++      break
++    else
++      backup_status=$?
++      if [[ "$backup_status" != 1 || "$backup_attempt" = 3 ]]; then
++        echo "RUNTIME_ARCHIVE_FAILED status=$backup_status" >&2
++        false
++      fi
++      echo "RUNTIME_ARCHIVE_CHANGED retry=$backup_attempt" >&2
++      sleep "$backup_attempt"
++    fi
++  done
++  tar -tzf "$BACKUP/runtime-live-copy.tar.gz" >/dev/null
 +fi
-@@ -252,0 +279,4 @@
+@@ -252,0 +294,4 @@
 +if [[ "$SNAPSHOT_MODE" != full ]]; then
 +  [[ "$(df -PB1 "$BASE" | awk 'NR==2 {print $4}')" -ge $((RELEASE_BYTES + stream_safety)) ]]
 +  mkdir "$RELEASE"
