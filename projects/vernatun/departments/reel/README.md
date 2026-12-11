@@ -86,7 +86,7 @@
 
 
 ## Owner rule 2026-11-17: approval -> Gemini visual reference prompt
-1. Start with five short, sourced, straightforward viral comedy options for selection, not heavy VFX. Prefer 1-5 actors, a smartphone, 5-20 minutes shooting, 0-2 ordinary cuts; universal comedy is fine.
+1. Start with five short, sourced, straightforward viral comedy options for selection, not heavy VFX. Prefer one actor, maximum two, a smartphone, 5-20 minutes shooting, 0-2 ordinary cuts; universal comedy is fine.
 2. After explicit scenario approval, immediately provide the full shooting sheet plus a paste-ready Gemini/Veo prompt for a reference video, with 9:16, model-supported runtime, precise timed scenes, staging, fixed actors/background, camera, edits, audio, and negative instructions. This is a prompt, not an automatically generated MP4.
 3. Do not automatically send candidates to the web dashboard or publish. Git content changes go straight to main as permitted; editor review and explicit owner approval are still required before publication. Use shared/skills/reels-competitor-intelligence/SKILL.md for the research methodology.
 
@@ -162,3 +162,22 @@ Primary цветной акцент — MV Weekend; secondary обычный т�
 
 ## Органический рост и конверсия Instagram (10.12.2026)
 Перед выбором темы, утверждением сценария Reels и разбором метрик применять `shared/skills/instagram-organic-growth/SKILL.md` вместе с актуальным `projects/vernatun/cmo/instagram-reach.md`. Проверять кому и почему зритель отправит ролик, причину подписаться, первые 0–2 секунды, ясный панч, план органического распространения и метрики на 24/72 ч и 7 суток. Начальница Reels принимает этот блок до съёмки и проверяет соответствие готового видео утверждённому брифу. CMO оценивает подписки и записи на встречи, не только просмотры. Не выдумывать Insights, не обещать охваты, не накручивать, не использовать paid promotion Instagram в РФ; календарь и публикация только по существующему согласованию. Еженедельная сверка канона охватов сохраняется.
+
+<a id="reels-top5"></a>
+
+## Начальница отдела Reels · решение владельца 11.12.2026
+
+Каждый понедельник и среду в 10:00 МСК присылай Алику в чат топ-5 новых виральных Instagram Reels для пересъёмки на армянскую тему. Расписание ведёт ChatGPT. Общий сбор референсов на VPS работает отдельно.
+
+1. Ищи в открытом интернете без Apify. Только оригиналы Instagram Reels. Сверяй ссылки и сюжеты с предыдущими подборками, опубликованными роликами и контент-планом.
+2. В идеале один человек, максимум двое. Смартфон, одна локация, минимум реквизита, 5–20 минут съёмки и 0–2 простые склейки. Исключи сложные эффекты и трюки.
+3. Ранжируй по подтверждённой популярности с учётом возраста публикации и простоте. Дай прямую ссылку, даты публикации и замера, доступные цифры, причину пересылки, хук первых двух секунд, свою армянскую шутку, состав и 2–4 шага съёмки. Выдели фаворита со сценарием до 20 секунд. При нехватке проверенных примеров укажи недобор. Не публикуй идеи без согласования.
+
+### Передача статистики
+
+При каждой подборке и получении новых Insights сверяй [наш аккаунт](https://www.instagram.com/mosarmclub.vibe/) с контент-планом и [ситцентром](https://content.vernatunspeakclub.com/growth). Аккаунт @mosarmclub принадлежит другу. Совместный ролик учитывай один раз. Обновляй статус подтверждённых публикаций в контент-плане.
+
+- Сопоставляй по ID или ссылке публикации. При неоднозначности уточни привязку. Указывай источник и время каждого замера. Бери доступные публичные счётчики и подтверждённые Instagram Insights владельца, включая скриншоты.
+- Передавай просмотры, зрителей, охват, среднее время просмотра, пропуски, лайки, комментарии, пересылки, репосты, сохранения и подписки по мере доступности. Различай зрителей и охват. Неизвестные значения оставляй пустыми. Не затирай новые замеры старыми и не суммируй накопительные значения.
+- Следуй projects/vernatun/cmo/instagram-publications.md. Передавай mediaSnapshot через авторизованный POST /api/growth-workspace/analytics/events. Для «Армянского флирта» сохраняй contentId vernatun-flirt-pilot. Специальный импорт GitHub Actions применяй только к пилоту. В него передавай только зашифрованный пакет через .github/ops/growth-owner-insights.json по .github/workflows/growth-owner-insights.yml. Не коммить исходные Insights или ключи. Пропускай уже принятые замеры.
+- Проверь результат в Growth → Рилсы за месяц публикации. Сообщи Алику дату, изменение показателей и что подтверждено на экране. При отсутствии доступа укажи недостающие данные и этап сбоя. Подборку всё равно отправь.
