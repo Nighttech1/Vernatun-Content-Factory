@@ -53,6 +53,26 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
   const [draft, setDraft] = useState("");
   const [partial, setPartial] = useState("");
   const [dictating,setDictating] = useState(false);
+  const [voiceKey, setVoiceKey] = useState(0);
+  const voiceActive = useRef(false);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const messageText = [draft.trimEnd(), partial].filter(Boolean).join(" ");
+  const visibleText = partial ? messageText : draft;
+  useEffect(() => {
+    const field = composer.current;
+    if (field && partial) field.scrollTop = field.scrollHeight;
+  }, [partial]);
+
+  // Editing or sending takes ownership of the visible words. Late recognition
+  // results must never mutate a corrected message or refill a cleared composer.
+  function takeText(value: string) {
+    if (voiceActive.current) {
+      voiceActive.current = false;
+      setVoiceKey(key => key + 1);
+      setPartial("");
+    }
+    setDraft(value);
+  }
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -137,6 +157,7 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
 
   async function send(message: string, previous?: Turn) {
     if (!csrfToken || posting.current || dictating || busy || pendingSource || !message.trim() || message.trim().length > (previous?.montage ? 12000 : 4000)) return;
+    if (voiceActive.current) takeText(visibleText);
     posting.current = true; followLatest.current = true; setSending(true); setError(""); ++sequence.current;
     const text = message.trim();
     const context = previous
@@ -198,17 +219,24 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
       </li>)}
     </ol>
     {error && <div className={styles.failure} role="alert">{error} <button type="button" onClick={() => void refresh()}>Обновить</button></div>}
-    <form onSubmit={e => { e.preventDefault(); void send(draft); }}>
+    <form onSubmit={e => { e.preventDefault(); void send(visibleText); }}>
       <label className={styles.srLabel} htmlFor={"ref-message-" + cardId}>Сообщение</label>
-      <textarea id={"ref-message-" + cardId} rows={5} value={[draft, partial].filter(Boolean).join(" ")} readOnly={dictating} maxLength={4000}
-        onChange={e => setDraft(e.target.value)} placeholder={review?.kind === "published" ? "Что сработало и что улучшить в следующем рилсе?" : "Напишите, что нужно сделать с рилсом…"} />
-      {draft.length > 4000 && <small role="status">Сократите сообщение до 4000 знаков перед отправкой.</small>}
+      <textarea id={"ref-message-" + cardId} rows={5} ref={composer} value={visibleText} readOnly={dictating} maxLength={4000}
+        onChange={e => takeText(e.target.value)} placeholder={review?.kind === "published" ? "Что сработало и что улучшить в следующем рилсе?" : "Напишите, что нужно сделать с рилсом…"} />
+      {visibleText.length > 4000 && <small role="status">Сократите сообщение до 4000 знаков перед отправкой.</small>}
       {pendingSource && <small role="status">Чтобы ИИ получил этот файл, нажмите «Загрузить оригинал».</small>}
       <div className={styles.actions}>
         {suggestAnalysis && !turns.length && <button type="button" disabled={disabled} onClick={() => void send(initialPrompt)}>Разобрать рилс</button>}
-        <ReelDictation cardId={cardId} csrf={csrfToken} disabled={loading || sending || !csrfToken} onBusy={setDictating}
-          onPartial={setPartial} onTranscript={text => {setPartial(""); setDraft(old => old ? old.trimEnd() + " " + text : text);}}/>
-        <button type="submit" disabled={disabled || !draft.trim() || draft.length > 4000}>Отправить</button>
+        <ReelDictation key={voiceKey} cardId={cardId} csrf={csrfToken} disabled={loading || sending || !csrfToken} onBusy={active => {
+            if (active) voiceActive.current = true;
+            setDictating(active);
+          }}
+          onPartial={text => {if (voiceActive.current) setPartial(text);}}
+          onTranscript={text => {
+            if (!voiceActive.current) return;
+            setPartial(""); setDraft(old => [old.trimEnd(),text].filter(Boolean).join(" "));
+          }}/>
+        <button type="submit" disabled={disabled || !visibleText.trim() || visibleText.length > 4000}>Отправить</button>
       </div>
     </form>
   </section>;

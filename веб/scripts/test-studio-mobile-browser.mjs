@@ -557,6 +557,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await page.evaluate(() => { window.SpeechRecognition = undefined; window.webkitSpeechRecognition = undefined; });
     // Older browsers report a MediaRecorder stream without an AudioWorklet. Its previews must be replaced by the full utterance.
     await page.route("**/audio/reel-dictation-pcm.js",route => route.abort());
+    await page.route("**/live-speech/*",route => route.abort());
     const firstPhrase = page.waitForResponse(r => r.url().includes("/dictation/") && r.request().method() === "POST");
     await mic.tap();
     await chat.getByRole("button",{name:"Остановить диктовку"}).waitFor();
@@ -577,11 +578,15 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     assert(await chat.getByRole("button",{name:"Остановить диктовку"}).isVisible(), "Фраза появилась во время записи");
     const lastPhrase = page.waitForResponse(r => r.url().includes("/dictation/") && r.request().method() === "POST");
     await mic.tap();
+    const submitVoice = chat.getByRole("button",{name:"Отправить",exact:true});
+    assert(await submitVoice.isEnabled(), "Видимые слова можно отправить до ответа сервера");
+    assert(await composer.isEditable());
     await finishDictation(await lastPhrase, spoken + " пожалуйста");
     await chat.getByLabel("Прослушать свою запись").waitFor();
     await chat.getByText("Расшифровка добавлена в сообщение").waitFor();
     assert.equal(await composer.inputValue(), spoken + " пожалуйста");
     await page.unroute("**/audio/reel-dictation-pcm.js");
+    await page.unroute("**/live-speech/*");
     // On-device interim hypotheses replace one another without duplicating the typed prefix.
     await page.evaluate(() => {
       window.SpeechRecognition = class {
@@ -601,6 +606,28 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await mic.tap();
     await chat.getByText("Расшифровка добавлена в сообщение").waitFor();
     assert.equal(await composer.inputValue(), spoken + " пожалуйста ещё чуть выше");
+    // Android may end recognition between phrases without a final result.
+    await mic.tap();
+    await page.waitForFunction(()=>window.studioSpeechTest?.onresult);
+    await page.evaluate(()=>{
+      const rec=window.studioSpeechTest;
+      rec.onresult({results:[Object.assign([{transcript:"и"}],{isFinal:false})]});
+      window.oldSpeech = rec;
+      rec.onend();
+    });
+    await page.waitForFunction(()=>window.oldSpeech!==window.studioSpeechTest);
+    await page.evaluate(()=>{
+      const rec=window.studioSpeechTest;
+      rec.onresult({results:[Object.assign([{transcript:"левее"}],{isFinal:false})]});
+      rec.stop=()=>{};
+    });
+    await mic.tap();
+    assert(await submitVoice.isEnabled());
+    assert.equal(await composer.inputValue(), spoken + " пожалуйста ещё чуть выше и левее");
+    await composer.fill("Исправлено вручную");
+    await page.waitForTimeout(400);
+    assert.equal(await composer.inputValue(),"Исправлено вручную");
+    await composer.fill(spoken + " пожалуйста ещё чуть выше");
     await tab("Исходники");
     for (const width of [320,390,1440]) {
       await page.setViewportSize({width,height:840});

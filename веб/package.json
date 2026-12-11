@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "next build --turbopack",
+    "postbuild": "python3 scripts/build-live-speech.py",
     "start": "next start",
     "lint": "eslint",
     "test:vernatun": "tsx scripts/test-vernatun-carousel-unit.ts",

@@ -1,3 +1,4 @@
+import { liveSpeech } from "./live-speech";
 import { publishedReel, reelPublication } from "./reel-publications";
 import { intelligenceRoute } from "./intelligence";
 import { designFonts, designAnimations } from "./card-design";
@@ -326,6 +327,14 @@ async function dispatch(req: Request, p: string[]) {
     if (method === "PUT") return json(await store("saveShootPlan", {cardId,...await body(req, shootPlan, 768*1024)}));
     if (method === "PATCH") return json(await store("checkShot", {cardId,...await body(req,
       z.object({shotId:z.string().uuid(),done:z.boolean()}).strict())}));
+  }
+  if (p[2] === "live-speech" && p.length === 4 && uuid.test(p[3]) && method === "POST") {
+    const offset = Number(req.headers.get("X-Speech-Offset"));
+    if (req.headers.get("Content-Type") !== "application/octet-stream" || !Number.isSafeInteger(offset) || offset < 0)
+      fail("invalid_parameters",422);
+    const key = [req.headers.get("X-Growth-CSRF"),cardId,p[3]].join(":");
+    const audio = await chunkBody(req, 32000 * 10);
+    return json(await liveSpeech(key,{audio,offset,final:req.headers.get("X-Speech-End")==="1"}));
   }
   if (p[2] === "dictation" && p.length === 4 && uuid.test(p[3])) {
     if (method === "GET") return json(await store("readDictation",{cardId,id:p[3]}));
