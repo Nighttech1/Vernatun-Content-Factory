@@ -12,6 +12,7 @@ import wave
 from uuid import UUID as UUIDValue, uuid5
 
 from drive_files import Drive, EXTENSIONS, file_name
+from public_drive import PublicDrive, source_reader
 from graphics_jobs import GRAPHICS_JOBS, execute_graphics
 from runtime import Failure, atomic_json, checked_file, checked_run, model_json, read_json, run, sha256
 from shooting_takes import SECOND, TEXT, record
@@ -140,6 +141,10 @@ def hydrate_asset(root, card, record, dest, guard):
         archived = saved["result"]["data"]["asset"]
         ext = source_extension(archived["name"], archived["mime"])
         target = file_name("source", uid, expected, ext)
+        if receipt.get("publicSource") is True:
+            if saved["type"] != "drive_asset_import" or record.get("sourceDriveId", receipt["driveId"]) != receipt["driveId"]:
+                raise Failure("invalid_job")
+            return PublicDrive(guard).get(receipt, expected, target, dest)
         return Drive.from_config(guard).get(receipt, expected, target, dest)
     # Historical sources and freshly finished uploads can still have their original.
     try:
@@ -227,7 +232,7 @@ def archive_asset(root, job, work, guard):
             records[0].get("id") != uid or records[0].get("role") not in {"footage", "reference", "voice", "music"}):
         raise Failure("invalid_job")
     record = records[0]
-    drive = Drive.from_config(guard)
+    drive = source_reader(guard) if job["type"] == "drive_asset_import" else Drive.from_config(guard)
     source = work / "inputs" / uid
     if job["type"] == "drive_asset_import":
         asset = drive.import_source(record.get("sourceDriveId"), source)
@@ -249,7 +254,10 @@ def archive_asset(root, job, work, guard):
         video_cover(work, source, work / "output/cover.jpg", guard, still=mime.startswith("image/"))
         artifacts.append(artifact("cover", "cover.jpg"))
     target = file_name("source", uid, asset["sha256"], source_extension(asset["name"], mime))
-    receipt = drive.put(source, target, asset["sha256"])
+    if isinstance(drive, PublicDrive):
+        receipt = drive.receipt(record["sourceDriveId"], asset, target)
+    else:
+        receipt = drive.put(source, target, asset["sha256"])
     return {"data": {"driveVideo": receipt, "asset": asset}, "artifacts": artifacts}
 
 
@@ -481,7 +489,7 @@ def execute(root, job, work, guard, progress):
         if job["assetIds"]:
             raise Failure("invalid_job")
         progress("drive", 25)
-        files = Drive.from_config(guard).list_source_folder(job["context"].get("folderId"))
+        files = source_reader(guard).list_source_folder(job["context"].get("folderId"))
         return {"data":{"files":files}, "artifacts":[]}
     if job["type"] == "reel_dictation":
         progress("transcribing",25)

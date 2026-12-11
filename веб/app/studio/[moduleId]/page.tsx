@@ -1,3 +1,4 @@
+import type { Viewport } from "next";
 import { sitePublications } from "@/lib/articles/site-publications";
 import Link from "next/link";
 import {ProductionPanel} from "@/components/studio/production/ProductionPanel";
@@ -15,6 +16,11 @@ type StudioModulePageProps = {
   searchParams: Promise<{edit?: string | string[]; draft?: string | string[]; publication?: string; title?: string; reference?: string; code?: string; views?: string; likes?: string; shares?: string; comments?: string; saves?: string}>;
   params: Promise<{ moduleId: string }>;
 };
+
+// Keep the composer above the Android keyboard, including editor navigation via pushState.
+export async function generateViewport({params}: StudioModulePageProps): Promise<Viewport> {
+  return usesReelEditor((await params).moduleId) ? {interactiveWidget:"resizes-content"} : {};
+}
 
 export default async function StudioModulePage({
   params,searchParams,

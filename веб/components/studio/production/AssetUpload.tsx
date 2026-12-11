@@ -164,6 +164,12 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
     } finally { controller.current = null; if (mounted.current) setWorking(false); }
   }
 
+  const linkInput = <div className={styles.actions}>
+      <label>Ссылка на файл или папку Google Диска<input type="url" data-testid={`production-drive-url-${role}`} disabled={working}
+        value={driveLink} onChange={e => setDriveLink(e.target.value)} placeholder="https://drive.google.com/file/d/…" /></label>
+      <button type="button" data-testid={`production-drive-add-${role}`} disabled={working || !driveLink.trim() || (role === "music" && !rights.trim())} onClick={attachDrive}>Прикрепить исходники</button>
+    </div>;
+
   return <div className={styles.upload}>
     <label className={onSelectFile ? styles.deskFile : undefined}>
       {onSelectFile ? <><Upload size={16} aria-hidden/><span>{file?.name || (role === "reference" ? "Выбрать файл референса" : "Выбрать исходник")}</span></> : roleLabels[role]}
@@ -175,12 +181,8 @@ export function AssetUpload({ cardId, role, csrf, assets, onComplete, onExpired,
         onSelectFile?.(next && !/\.zip$/i.test(next.name) && !next.type.includes("zip") ? next : null);
         setMessage(""); setProgress(null);
       }} /></label>
-    {role !== "background" && <div className={styles.actions}>
-      <label>Ссылка на файл или папку Google Диска<input type="url" data-testid={`production-drive-url-${role}`} disabled={working}
-        value={driveLink} onChange={e => setDriveLink(e.target.value)} placeholder="https://drive.google.com/file/d/…" /></label>
-      <button type="button" data-testid={`production-drive-add-${role}`} disabled={working || !driveLink.trim() || (role === "music" && !rights.trim())} onClick={attachDrive}>Прикрепить исходники</button>
-    </div>}
-    {role === "footage" && driveLink.trim() && <small>Можно добавить видео, фотографии JPEG, PNG и WebP и аудио. После проверки аудио появится в разделе «Голос». Там можно назначить дорожку музыкой.</small>}
+    {role !== "background" && (onSelectFile ? <details><summary data-testid={`drive-once-${role}`}>Разовая ссылка</summary>{linkInput}</details> : linkInput)}
+    {role === "footage" && driveLink.trim() && <small>Можно добавить видео, фотографии JPEG, PNG и WebP и аудио. После импорта аудио появится в разделе «Голос». Там можно назначить дорожку музыкой.</small>}
     {(file || driveLink.trim()) && role === "reference" && <label>Комментарий к референсу<input value={comment} onChange={e => setComment(e.target.value)} disabled={working || progress !== null} maxLength={2000}/></label>}
     {(file || driveLink.trim()) && role === "music" && <label>Права на музыку<input value={rights} onChange={e => setRights(e.target.value)} disabled={working || progress !== null} maxLength={2000} placeholder="Автор и лицензия или разрешение" required /></label>}
     {file && <>
@@ -204,10 +206,10 @@ function nextDriveCheck(epoch?: number) {
 
 export function DriveImports({card,role}: {card: Card; role?: Role}) {
   return <>
-    {card.driveFolders?.filter(f => !role || f.role === role).map(f => <p key={f.id} role="status"><span>Импорт папки по ссылке. </span>{f.message || "Папка ожидает проверки."}{nextDriveCheck(f.retryAfter)}</p>)}
+    {card.driveFolders?.filter(f => !role || f.role === role).map(f => <p key={f.id} role="status">{f.message || "Импорт папки в очереди."}{nextDriveCheck(f.retryAfter)}</p>)}
     {card.uploads.filter(a => a.sourceDriveId && (!role || a.role === role)).map(a => <p key={a.id} role="status">{a.name} · {a.driveMessage || (
       ["verification_failed","failed","cancelled"].includes(a.driveStatus || "") ? "Не удалось импортировать файл. Проверьте ссылку и доступ." :
-      a.driveStatus === "running" ? "Проверяем и сохраняем оригинал." : "Файл ожидает проверки.")}{nextDriveCheck(a.driveRetryAfter)}</p>)}
+      a.driveStatus === "running" ? "Загружаем оригинал." : "Файл в очереди на загрузку.")}{nextDriveCheck(a.driveRetryAfter)}</p>)}
   </>;
 }
 

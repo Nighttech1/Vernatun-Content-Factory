@@ -131,9 +131,13 @@
   display:flex;flex-direction:column;height:100dvh;min-height:0;
 }
 .editorPage:has([data-testid="reel-edit-desk"]) {
-  position:relative;display:flex;flex-direction:column;flex:1;min-height:380px;
+  position:relative;display:flex;flex-direction:column;flex:1;min-height:0;
 }
-.editorPage:has([data-testid="reel-rename"]):not(:has(>section>header)) > .deskLink {
+.editorPage:has([data-testid="reel-edit-desk"]):not(:has(>section>header)) > .deskLink {
   position:absolute;top:0;left:0;z-index:1;font-size:14px;
 }
 .editorPage:has([data-testid="reel-edit-desk"]) > .deskLink {align-self:flex-start;}
+
+@media(max-width:767px) {
+  .editorPage:has([data-testid="reel-title-input"]) > .deskLink {display:none;}
+}

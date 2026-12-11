@@ -178,7 +178,7 @@ class CustodyTest(unittest.TestCase):
             if not attempt:
                 clock = self.queue.clock
                 for error in ("disk_space", "drive_not_connected", "drive_not_connected", "drive_not_connected"):
-                    with patch("drive_files.Drive.from_config",side_effect=Failure(error)):
+                    with patch("production.source_reader",side_effect=Failure(error)):
                         self.queue.serve(once=True)
                     view = store.folder_views(db,self.card)[0]
                     self.assertEqual(view["status"],"retrying")

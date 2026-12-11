@@ -24,7 +24,7 @@ export type ProductionJob = {
 };
 export type ProductionCard = {
   design?: CardDesign;
-  driveFolders?: {id: string; role?: ProductionRole; status: string; message?: string; count?: number; ready?: number; retryAfter?: number}[];
+  driveFolders?: {id: string; url?: string; role?: ProductionRole; status: string; message?: string; count?: number; ready?: number; retryAfter?: number}[];
   tags?: string[];
   prototype?: {id: string; title: string; url: string} | null;
   id: string; format: string; title: string; brief: string; links: ProductionLink[];

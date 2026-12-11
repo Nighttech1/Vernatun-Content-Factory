@@ -156,6 +156,7 @@ async function importDriveSource({page, base, cardId, storage, original}) {
   await revealUploads(page);
   // The source lives only in the private test transport, outside the Studio data root.
   await copyFile(original, path.join(storage, "..", "stub-drive", "incoming-fixture.mp4"));
+  if (!await page.getByTestId("production-drive-url-footage").isVisible()) await page.getByTestId("drive-once-footage").click();
   await page.getByTestId("production-drive-url-footage").fill("https://drive.google.com/file/d/import_fixture_01/view");
   const request = page.waitForResponse(res => res.url() === base + "/drive-assets" && res.request().method() === "POST");
   await page.getByTestId("production-drive-add-footage").click();

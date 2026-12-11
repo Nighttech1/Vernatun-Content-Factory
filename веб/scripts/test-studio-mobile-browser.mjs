@@ -263,8 +263,21 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     const desk = page.getByTestId("reel-edit-desk");
     const chat = desk.getByRole("region", {name: "Монтажный чат"});
     await chat.waitFor();
+    assert.equal(await chat.getByRole("combobox",{name:"Вопрос руководителю"}).count(),0);
+    const beforeRename = await chat.getByRole("textbox",{name:"Сообщение"}).boundingBox();
     await page.getByTestId("reel-rename").tap();
     const name = page.getByTestId("reel-title-input");
+    assert.equal(await name.inputValue(),"Новый рилс");
+    const titleInput = await withinScreen(name,"Поле названия рилса");
+    for (const id of ["reel-save-title","reel-cancel-title"]) {
+      const box = await withinScreen(page.getByTestId(id),id);
+      assert(box.x >= titleInput.x + titleInput.width && Math.abs(box.y-titleInput.y)<4,"Редактирование названия в одну строку");
+    }
+    const editingMessage = await chat.getByRole("textbox",{name:"Сообщение"}).boundingBox();
+    assert(Math.abs(editingMessage.y-beforeRename.y)<4,"Переименование не должно сдвигать чат");
+    await name.fill("Не сохранять");
+    await page.getByTestId("reel-cancel-title").tap();
+    await page.getByTestId("reel-rename").tap();
     assert.equal(await name.inputValue(),"Новый рилс");
     await name.fill(title);
     const savedTitle = page.waitForResponse(r => r.url().includes("/api/studio-production/cards/") && r.request().method() === "PATCH");
@@ -535,6 +548,8 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     await withinScreen(uploads,"Добавление исходников");
     assert.equal(await chat.isVisible(),false);
     await uploads.click();
+    await desk.getByTestId("reel-folder-import").waitFor();
+    await desk.getByTestId("drive-once-footage").click();
     await desk.getByTestId("production-drive-url-footage").waitFor();
     await tab("Чат");
     const mic = chat.getByTestId("reel-dictation");
@@ -691,6 +706,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     const sources = (await afterArchive.json()).assets;
     assert.equal(sources.find(asset=>asset.name==="архивный-дубль.mp4")?.sha256,createHash("sha256").update(binary).digest("hex"));
     assert(!sources.some(asset=>asset.name==="readme.txt"));
+    if (!await desk.getByTestId("production-drive-url-footage").isVisible()) await desk.getByTestId("drive-once-footage").click();
     await desk.getByTestId("production-drive-url-footage").fill("https://drive.google.com/drive/folders/qa_video_source_folder");
     const [scan] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith("/drive-assets") && r.request().method() === "POST"),
@@ -698,7 +714,7 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     ]);
     assert(scan.ok(),"Прикрепление папки Drive: HTTP " + scan.status());
     const scanId = scan.request().postDataJSON().requestId;
-    await desk.getByText("Папка ожидает проверки.").waitFor();
+    await desk.getByText("Импорт папки в очереди.").waitFor();
     const running = path.join(storage,"running",scanId + ".json");
     await mkdir(path.dirname(running),{recursive:true});
     const problem = "Google Диск студии не подключён. После подключения проверка продолжится автоматически.";

@@ -12,6 +12,7 @@ import {
 import { BrandPanel } from "@/components/settings/BrandPanel";
 import { LandscapesPanel } from "@/components/settings/LandscapesPanel";
 import { ReelsIntelligenceSettings } from "./ReelsIntelligenceSettings";
+import { ReelFolderSetting } from "./ReelFolderSetting";
 import { ReelRetentionSetting } from "./ReelRetentionSetting";
 import { GrowthInsightsSettings } from "./GrowthInsightsSettings";
 import { PlatformsPanel } from "@/components/settings/PlatformsPanel";
@@ -82,6 +83,7 @@ export function SettingsShell() {
           </h2>
         </div>
 
+        <ReelFolderSetting />
         <ReelRetentionSetting />
 
         {!hydrated ? (

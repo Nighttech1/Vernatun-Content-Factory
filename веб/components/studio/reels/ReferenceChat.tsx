@@ -21,11 +21,6 @@ const labels = {views:"Просмотры",likes:"Лайки",comments:"Комм
 type Review = {kind:"published"|"reference"; url?:string; publishedAt?:string; measuredAt?:string; metricsObservedAt?:string}
   & Partial<Record<keyof typeof labels,number|null>>;
 type Page = {turns:Turn[]; hasOlder?:boolean; review?:Review};
-const questions = {
-  "Итоги":"Разбери результаты этой публикации по доступным показателям. Что сработало, что стоит проверить и что изменить в следующем рилсе?",
-  "До выхода":"Что подготовить перед публикацией этого рилса? Предложи обложку, подпись, призыв к действию и чек-лист выкладки.",
-  "После выхода":"Какие действия мне предпринять после выхода этого рилса? Когда снять показатели и как понять, стоит ли повторить формат?",
-};
 type Props = {latestBuildId?: string; cardId: string; csrfToken: string; onReplyReady: (turnId: string) => void;
   sourceContext: () => SourceContext; pendingSource: boolean; suggestAnalysis: boolean};
 const initialPrompt = "Разбери хук, идею, типографику, анимацию, монтаж и звук. Предложи сценарий похожего Reels для Вернатуна.";
@@ -71,6 +66,15 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
     const list = history.current;
     if (list && followLatest.current) list.scrollTop = list.scrollHeight;
   }, [last?.id, last?.status, last?.reply]);
+  useEffect(() => {
+    const list = history.current;
+    if (!list) return;
+    const observer = new ResizeObserver(() => {
+      if (followLatest.current) list.scrollTop = list.scrollHeight;
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     if (last?.status === "succeeded") onReplyReady(last.id);
   }, [last?.status, last?.id, onReplyReady]);
@@ -120,6 +124,17 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
     return () => clearInterval(timer);
   }, [busy, sending, refresh]);
 
+  async function cancelCut(id:string) {
+    setSending(true);
+    try {
+      await productionRequest("/cards/"+encodeURIComponent(cardId)+"/jobs/"+id, {
+        method:"POST", body:JSON.stringify({action:"cancel",requestId:crypto.randomUUID()}),
+      },csrfToken);
+      await refresh();
+    } catch(e) { setError(errorText(e)); }
+    finally { setSending(false); }
+  }
+
   async function send(message: string, previous?: Turn) {
     if (!csrfToken || posting.current || dictating || busy || pendingSource || !message.trim() || message.trim().length > (previous?.montage ? 12000 : 4000)) return;
     posting.current = true; followLatest.current = true; setSending(true); setError(""); ++sequence.current;
@@ -143,11 +158,6 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
   const disabled = loading || busy || sending || !csrfToken || !!pendingSource || dictating;
   return <section className={styles.chat + " " + styles.montage} aria-label="Монтажный чат">
     <header><h3>Руководитель Reels</h3>
-      <select aria-label="Вопрос руководителю" value="" disabled={disabled || !!draft.trim()}
-        onChange={e=>{setDraft(e.currentTarget.value); document.getElementById("ref-message-"+cardId)?.focus();}}>
-        <option value="" disabled>Обсудить…</option>
-        {Object.entries(questions).map(([label,text])=><option key={label} value={text}>{label}</option>)}
-      </select>
       {review && <div className={styles.review} data-testid="reel-review">
         <small>{review.kind === "published" ? "Опубликовано" : "Референс"}
           {review.publishedAt && " · "+review.publishedAt.slice(0,10).split("-").reverse().join(".")}
@@ -157,7 +167,6 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
       </div>}
     </header>
     {loading && <p role="status">Открываем историю…</p>}
-    {error && <div role="alert">{error} <button type="button" onClick={() => void refresh()}>Обновить</button></div>}
     <ol className={styles.history} aria-live="polite" ref={history} onScroll={e => {
       const list = e.currentTarget;
       followLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
@@ -182,14 +191,17 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
           {turn.error || (turn.montage && active(turn) ? (turn.status === "queued" ? "Монтаж в очереди" : "Собираю первую версию") : statusLabel[turn.status]) || turn.status}
           {turn.errorCode && ["auth_required", "astra_unavailable"].includes(turn.errorCode) &&
             <a href={enrollment} target="_blank" rel="noreferrer">Подключить подписку ChatGPT</a>}
+          {turn.montage && active(turn) && <button type="button" disabled={sending || !csrfToken}
+            onClick={() => void cancelCut(turn.id)}>Отменить монтаж</button>}
           {turn.error && !active(turn) && <button type="button" disabled={disabled} onClick={() => void send(turn.message, turn)}>Повторить</button>}
         </div>}
       </li>)}
     </ol>
+    {error && <div className={styles.failure} role="alert">{error} <button type="button" onClick={() => void refresh()}>Обновить</button></div>}
     <form onSubmit={e => { e.preventDefault(); void send(draft); }}>
       <label className={styles.srLabel} htmlFor={"ref-message-" + cardId}>Сообщение</label>
       <textarea id={"ref-message-" + cardId} rows={5} value={[draft, partial].filter(Boolean).join(" ")} readOnly={dictating} maxLength={4000}
-        onChange={e => setDraft(e.target.value)} placeholder={review?.kind === "published" ? "Что сработало и что улучшить в следующем рилсе?" : "Где укоротить паузу или добавить титр?"} />
+        onChange={e => setDraft(e.target.value)} placeholder={review?.kind === "published" ? "Что сработало и что улучшить в следующем рилсе?" : "Напишите, что нужно сделать с рилсом…"} />
       {draft.length > 4000 && <small role="status">Сократите сообщение до 4000 знаков перед отправкой.</small>}
       {pendingSource && <small role="status">Чтобы ИИ получил этот файл, нажмите «Загрузить оригинал».</small>}
       <div className={styles.actions}>

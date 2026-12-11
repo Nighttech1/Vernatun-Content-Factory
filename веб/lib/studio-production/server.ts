@@ -117,7 +117,11 @@ const messages: Record<string, string> = {
   offset_conflict: "Позиция загрузки изменилась. Продолжите с подтверждённого байта.", invalid_media: "Файл не распознан как поддерживаемое видео, аудио или изображение.",
   probe_unavailable: "ffprobe на сервере недоступен.", job_not_ready: "Сначала завершите предыдущий этап и согласование.",
   music_rights_required: "Укажите разрешение на использование музыки.",
+  invalid_reel_folder: "Вставьте ссылку на папку Google Диска. Ссылка на отдельный файл сюда не подходит.",
+  reel_folder_missing: "Выберите папку в настройках рилсов.",
+  reel_folder_conflict: "Папка уже изменена в другом окне. Обновите настройки.",
   invalid_drive_source: "Вставьте ссылку Google Диска на аудио, видео или папку с исходниками.",
+  waiting_material: "Добавьте видео или фото в «Исходники» либо укажите папку Google Диска в настройках Reels.",
   drive_import_pending: "Дождитесь проверки исходников с Google Диска.",
   engine_unavailable: "Для этого этапа монтажный движок ещё не подключён.", job_already_active: "У карточки уже есть активное задание.",
   master_not_approved: "Скачивание мастера откроется после утверждения проверенной версии.",
@@ -262,6 +266,16 @@ async function dispatch(req: Request, p: string[]) {
   }
   if (p.length === 1 && p[0] === "catalog" && method === "GET") return json(await store("catalog"));
   if (method === "GET" && p.length === 2 && p[0] === "analytics" && slug.test(p[1])) return json(await store("formatAnalytics", {format: p[1]}));
+  if (p.length === 1 && p[0] === "reel-folder" && (method === "GET" || method === "PATCH")) {
+    let data;
+    if (method === "PATCH") {
+      const {url,revision} = await body(req,z.object({url:z.string().trim().max(2000), revision:z.number().int().nonnegative()}).strict());
+      const source = driveSource(url);
+      if (url && !source?.folder) fail("invalid_reel_folder",422);
+      data = await store("saveReelFolder",{folder:source?.id ?? null, revision});
+    } else data = await store("readReelFolder");
+    return json({url:data.folder ? "https://drive.google.com/drive/folders/" + data.folder : "", revision:data.revision});
+  }
   if (p.length === 2 && p[0] === "own-reels" && p[1] === "tags" && method === "GET")
     return json(await store("galleryTags"));
   if (p.length === 3 && p[0] === "own-reels" && method === "PATCH") {
@@ -341,6 +355,10 @@ async function dispatch(req: Request, p: string[]) {
     }
   }
   if (p[2] === "uploads" && p.length === 3 && method === "POST") return json(await store("upload", { cardId, ...await body(req, upload) }));
+  if (p[2] === "reel-folder" && p.length === 3 && method === "POST") {
+    const input = await body(req,z.object({requestId:z.string().uuid()}).strict());
+    return json(await store("importDefaultReelFolder",{cardId,...input}));
+  }
   if (p[2] === "drive-assets" && p.length === 3 && method === "POST") {
     const {url, ...input} = await body(req, driveInput);
     const source = driveSource(url);

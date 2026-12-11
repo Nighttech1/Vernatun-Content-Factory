@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Pencil } from "lucide-react";
+import { Check, Pencil, X } from "lucide-react";
 import { usesReelEditor } from "../modules";
 import { ReelEditDesk } from "../reels/ReelEditDesk";
 import { AssetUpload, DriveImports } from "./AssetUpload";
@@ -237,12 +237,14 @@ export function ProductionCard({id, initialCard, format, csrf, onExpired}: Props
         requestAnimationFrame(() => renameButton.current?.focus());
       }
     }}>
-      <label>Название рилса<input type="text" autoFocus required maxLength={200} data-testid="reel-title-input"
-        disabled={busy} value={rename} onChange={e => setRename(e.currentTarget.value)}/></label>
-      <button type="submit" data-testid="reel-save-title" disabled={busy || !rename.trim()}>Сохранить</button>
-      <button type="button" disabled={busy} onClick={() => {
+      <input aria-label="Название рилса" type="text" autoFocus required maxLength={200} data-testid="reel-title-input"
+        disabled={busy} value={rename} onChange={e => setRename(e.currentTarget.value)}/>
+      <button type="submit" data-testid="reel-save-title" aria-label="Сохранить" title="Сохранить" disabled={busy || !rename.trim()}>
+        <Check size={18} aria-hidden/><span>Сохранить</span>
+      </button>
+      <button type="button" data-testid="reel-cancel-title" aria-label="Отмена" title="Отмена" disabled={busy} onClick={() => {
         setRename(null); requestAnimationFrame(() => renameButton.current?.focus());
-      }}>Отмена</button>
+      }}><X size={18} aria-hidden/><span>Отмена</span></button>
     </form> : <div className={styles.titleRow}>
       <h2 className={styles.cardTitle} title={card.title}>{card.title}</h2>
       {isReel && <button type="button" data-testid="reel-rename" ref={renameButton} aria-label="Изменить название рилса"

@@ -87,6 +87,7 @@ def db_open():
     CREATE TABLE IF NOT EXISTS playback(review TEXT PRIMARY KEY, render TEXT NOT NULL, sha TEXT NOT NULL, recorded TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, format TEXT NOT NULL, title TEXT NOT NULL, brief TEXT NOT NULL, links TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, card TEXT NOT NULL, info TEXT NOT NULL, size INTEGER NOT NULL, uploaded INTEGER NOT NULL DEFAULT 0, digest TEXT, metadata TEXT, touched REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS reel_input_folder(singleton INTEGER PRIMARY KEY CHECK(singleton=1), folder TEXT, revision INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS drive_transfers(asset TEXT PRIMARY KEY, receipt TEXT, cleaned INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS upload_chunks(asset TEXT, offset INTEGER, size INTEGER, sha TEXT NOT NULL, PRIMARY KEY(asset,offset));
     CREATE TABLE IF NOT EXISTS card_design(card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE, styles TEXT NOT NULL, guide TEXT);
@@ -366,6 +367,10 @@ def status(job):
         base["parentJobId"] = job["parent"]
     if job["type"] == "full":
         return {**base, **json.loads(job["state"])}
+    if job["type"] == "reel_rough_cut" and job["state"]:
+        waiting = json.loads(job["state"]).get("importStatus")
+        if waiting:
+            return {**base, **waiting}
     for folder in ("results", "failed", "running"):
         packet = regular_json(ROOT / folder / (job["id"] + ".json"))
         if packet is None:
@@ -482,6 +487,51 @@ def card_design(db, card_id):
 
 
 
+def drive_dependencies(db, card, roles):
+    slots = ",".join("?" for _ in roles)
+    params = (card, *roles)
+    pending = db.execute(f"""SELECT j.* FROM assets a JOIN jobs j ON j.id=a.id WHERE a.card=? AND a.digest IS NULL
+            AND json_extract(a.info,'$.role') IN ({slots}) AND json_extract(a.info,'$.sourceDriveId') IS NOT NULL
+            AND COALESCE(json_extract(a.info,'$.driveStatus'),'queued') IN ('queued','retrying','running')""", params).fetchall()
+    folders = db.execute(f"""SELECT * FROM jobs WHERE card=? AND type='drive_folder_scan'
+            AND json_extract(payload,'$.context.role') IN ({slots}) AND json_extract(state,'$.folder') IS NULL""", params).fetchall()
+    return pending, folders
+
+
+def has_picture(assets):
+    return any(a["role"] == "footage" and a["mime"].startswith(("video/","image/")) for a in assets)
+
+
+def resume_montages(db, card):
+    # A durable job exists from the moment the message is accepted. Only the
+    # ready snapshot is released to the normal outbox, under the same job ID.
+    sql = """SELECT * FROM jobs WHERE type='reel_rough_cut' AND json_extract(state,'$.awaitingDrive')=1"""
+    for row in db.execute(sql + (" AND card=?" if card else ""), (card,) if card else ()).fetchall():
+        cid, jid = row["card"], row["id"]
+        if (ROOT/"cancel"/(jid+".json")).exists():
+            state = {"status":"cancelled"}
+        else:
+            pending, folders = drive_dependencies(db,cid,["footage","voice","music"])
+            assets = [asset_view(r) for r in db.execute("SELECT * FROM assets WHERE card=? AND digest IS NOT NULL ORDER BY rowid",(cid,))]
+            local = any(a["role"]=="footage" and not a.get("driveVideo") and not a.get("sourceDriveId") for a in assets)
+            if any(not local or status(j).get("errorCode") != "drive_not_connected" for j in [*pending,*folders]):
+                continue
+            if not has_picture(assets):
+                failed = next((f for f in folder_views(db,cid) if f["status"] in TERMINAL - {"succeeded"}),{})
+                state = {"status":"waiting_material","message":failed.get("message") or
+                         "Нет доступного видео или фото. Добавьте исходники и повторите монтаж."}
+            else:
+                payload = json.loads(row["payload"])
+                payload["assetIds"] = [a["id"] for a in assets]
+                payload["context"]["assets"] = [{k:v for k,v in a.items() if k != "url"} for a in assets]
+                body = encoded(payload)
+                if len(body.encode()) <= 1_800_000:
+                    db.execute("UPDATE jobs SET payload=?,state=NULL WHERE id=?",(body,jid))
+                    continue
+                state = {"status":"failed","message":"Слишком много данных для монтажа. Сократите набор исходников."}
+        db.execute("UPDATE jobs SET state=? WHERE id=?",(encoded({"importStatus":state}),jid))
+
+
 def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None, chat_build=None):
     managed = story.source(db,c["id"])
     if managed and chat_build is None:
@@ -504,6 +554,7 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None, ch
         master = master_for(all_jobs, review)
     assets = [asset_view(r) for r in db.execute("SELECT * FROM assets WHERE card=? AND digest IS NOT NULL ORDER BY rowid", (c["id"],))]
     id = str(uuid4())
+    waiting = False
     if snapshot is not None:
         payload = json.loads(snapshot)
         ctx = payload["context"]
@@ -513,17 +564,14 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None, ch
             roles = ["reference"] if kind == "reel_reference_analysis" else ["footage","voice"]
             if kind not in {"reel_reference_analysis","reel_transcription"}:
                 roles.append("music")
-            slots = ",".join("?" for _ in roles)
-            params = (c["id"], *roles)
-            pending = db.execute(f"""SELECT j.* FROM assets a JOIN jobs j ON j.id=a.id WHERE a.card=? AND a.digest IS NULL
-                    AND json_extract(a.info,'$.role') IN ({slots}) AND json_extract(a.info,'$.sourceDriveId') IS NOT NULL
-                    AND COALESCE(json_extract(a.info,'$.driveStatus'),'queued') IN ('queued','retrying','running')""", params).fetchall()
-            folders = db.execute(f"""SELECT * FROM jobs WHERE card=? AND type='drive_folder_scan'
-                    AND json_extract(payload,'$.context.role') IN ({slots}) AND json_extract(state,'$.folder') IS NULL""", params).fetchall()
+            pending, folders = drive_dependencies(db,c["id"],roles)
             expected_role = "reference" if kind == "reel_reference_analysis" else "footage"
             can_use_local = any(a["role"] == expected_role and not a.get("driveVideo") and not a.get("sourceDriveId") for a in assets)
-            require(all(can_use_local and status(job).get("errorCode") == "drive_not_connected"
-                        for job in [*pending, *folders]), "drive_import_pending",409)
+            waiting = any(not can_use_local or status(job).get("errorCode") != "drive_not_connected"
+                          for job in [*pending, *folders])
+            require(not waiting or chat_build is not None, "drive_import_pending",409)
+            if chat_build is not None and not waiting and not has_picture(assets) and c["format"] == "custom-reels":
+                waiting = bool(import_default_reel_folder(db,c["id"]))
         ctx = {"formatId": c["format"], "title": c["title"], "brief": c["brief"], "links": json.loads(c["links"]),
                "notes": notes, "assets": [{k:v for k,v in a.items() if k != "url"} for a in assets],
                "previousJobIds": [j["id"] for j in all_jobs if j["type"] != "full" and j["status"] == "succeeded"],
@@ -543,7 +591,7 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None, ch
             ctx["shootingPlan"] = get_shoot_plan(db,c["id"])
         payload = {"assetIds": [a["id"] for a in assets], "context": ctx}
     if chat_build is not None:
-        require(kind == "reel_rough_cut" and any(a["role"] == "footage" and a["mime"].startswith(("video/","image/")) for a in assets), "waiting_material",409)
+        require(kind == "reel_rough_cut" and (waiting or has_picture(assets)), "waiting_material",409)
         ctx["chatBuild"] = chat_build
     if managed and chat_build is None:
         require(ctx.get("storyRevision",signing) == signing,"job_not_ready",409)
@@ -559,6 +607,9 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None, ch
     require(len(encoded(payload).encode()) <= 1_800_000, "limit_reached", 413)
     db.execute("INSERT INTO jobs(id,card,type,notes,created,payload,parent) VALUES(?,?,?,?,?,?,?)",
                (id,c["id"],kind,notes,at,encoded(payload),parent))
+    if waiting:
+        db.execute("UPDATE jobs SET state=? WHERE id=?", (encoded({"awaitingDrive":True,
+            "importStatus":{"message":"Загружаю исходники. Монтаж начнётся автоматически."}}),id))
     return id
 
 
@@ -667,6 +718,19 @@ def set_audio_role(db, card, p):
     db.execute("UPDATE assets SET info=? WHERE card=? AND id=?",(encoded(info),card,p["id"]))
 
 
+def reel_folder_setting(db):
+    row = db.execute("SELECT folder,revision FROM reel_input_folder WHERE singleton=1").fetchone()
+    return {"folder":row["folder"],"revision":row["revision"]} if row else {"folder":None,"revision":0}
+
+
+def import_default_reel_folder(db, card_id, request_id=None):
+    folder = reel_folder_setting(db)["folder"]
+    if not folder:
+        return None
+    return import_folder(db, card_id, {"sourceDriveId":folder, "role":"footage", "comment":"",
+                                       "requestId":request_id or str(uuid4())})
+
+
 def import_folder(db, card, p):
     uid = p["requestId"]
     context = {"folderId":p["sourceDriveId"], "role":p["role"], "comment":p["comment"]}
@@ -732,7 +796,7 @@ def folder_views(db, card):
         context = json.loads(row["payload"])["context"]
         if not summary:
             view = status(row)
-            summary = {"status":view["status"], "message":view.get("message") or ("Папка ожидает проверки." if view["status"]=="queued" else "Проверяем содержимое папки Google Диска…"), "retryAfter":view.get("retryAfter")}
+            summary = {"status":view["status"], "message":view.get("message") or ("Импорт папки в очереди." if view["status"]=="queued" else "Получаем список файлов с Google Диска…"), "retryAfter":view.get("retryAfter")}
         elif summary["status"] == "succeeded":
             ids = summary.get("assetIds")
             if ids is None:
@@ -754,7 +818,8 @@ def folder_views(db, card):
                            "message":message + (" " + blocked["driveMessage"] if blocked else ""),"retryAfter":blocked.get("driveRetryAfter")}
             else:
                 summary = {"status":"failed","count":summary["count"],"message":"Список исходников папки недоступен. Проверьте импортированные материалы карточки."}
-        views.append({"id":row["id"], "role":context["role"], **summary})
+        views.append({"id":row["id"], "role":context["role"],
+                      "url":"https://drive.google.com/drive/folders/" + context["folderId"], **summary})
     return views
 
 
@@ -900,6 +965,7 @@ def pump(db, card_id=None):
     sync_chat_plans(db,card_id)
     sync_drive_folders(db,card_id)
     sync_video_transfers(db,card_id)
+    resume_montages(db,card_id)
     # Reconcile after process restart: committed job payload is the outbox. Never recreate an acknowledged job.
     query = "SELECT * FROM jobs WHERE type='full' AND json_extract(state,'$.status') IN ('running','waiting_approval')"
     where, args = (" AND card=?", (card_id,)) if card_id else ("", ())
@@ -1676,6 +1742,18 @@ def run(p):
             return {"cards": cards, "assets": assets, "stages": [
                 {"id": stage["id"], "label": stage["label"], "count": stages.get(stage["id"], 0)}
                 for stage in spec["stages"]]}
+        if op == "readReelFolder":
+            return reel_folder_setting(db)
+        if op == "saveReelFolder":
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                saved = reel_folder_setting(db)
+                folder = p["folder"]
+                require(folder is None or DRIVE_ID.fullmatch(folder), "invalid_reel_folder",422)
+                if saved["folder"] != folder:
+                    require(saved["revision"] == p["revision"], "reel_folder_conflict",409)
+                    db.execute("INSERT OR REPLACE INTO reel_input_folder VALUES(1,?,?)", (folder,saved["revision"]+1))
+                return reel_folder_setting(db)
         if op == "galleryTags":
             from studio_prototypes import ensure_tag_catalog
             with db:
@@ -1822,6 +1900,12 @@ def run(p):
             db.execute("UPDATE cards SET title=?,brief=?,links=? WHERE id=?", (
                 fields.get("title",c["title"]), fields.get("brief",c["brief"]), encoded(fields.get("links",json.loads(c["links"]))),c["id"]))
             c = card_row(db,c["id"])
+        elif op == "importDefaultReelFolder":
+            require(c["format"] == "custom-reels", "invalid_format",422)
+            id = import_default_reel_folder(db,c["id"],p["requestId"])
+            require(id, "reel_folder_missing",422)
+            pump(db,c["id"])
+            return {"id":id}
         elif op in {"importDrive","importDriveFolder"}:
             id = import_folder(db,c["id"],p) if op == "importDriveFolder" else import_video(db,c["id"],p)
             pump(db,c["id"])

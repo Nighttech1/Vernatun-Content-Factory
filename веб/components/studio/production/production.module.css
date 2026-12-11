@@ -89,8 +89,20 @@
 .titleForm,.titleRow {display:flex;gap:8px;align-items:center;min-width:0;}
 .titleRow h2 {min-width:0;overflow-wrap:anywhere;}
 .titleRow button {flex:none;}
-.titleForm {align-items:flex-end;flex-wrap:wrap;}
-.titleForm label {flex:1 1 230px;}
+.reelShell .titleForm {min-height:44px;justify-content:flex-end;flex-wrap:nowrap;}
+.reelShell .titleForm input {flex:1 1 auto;max-width:36rem;font-size:16px;height:44px;}
+.reelShell .titleForm button {flex:none;min-height:44px;}
+.reelShell .titleForm button[type=submit] {background:var(--accent-gold,#f7c84f);color:#181410;}
+.titleForm button svg {display:none;}
+@media (min-width:768px) {
+  .reelShell:not(:has(>header)) .titleForm {padding-inline-start:145px;}
+}
+@media (max-width:767px) {
+  .reelShell .titleForm {gap:5px;}
+  .reelShell .titleForm button {width:44px;padding:0;}
+  .titleForm button svg {display:block;}
+  .titleForm button span {display:none;}
+}
 .navigation button[aria-pressed=true] {color:var(--accent-blue-bright,#edbd63);border-color:currentColor}
 
 .editorLoading {min-height:min(55dvh,480px);border:1px solid var(--border-glass);border-radius:16px;background:var(--bg-card);}

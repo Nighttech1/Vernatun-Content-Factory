@@ -14,30 +14,37 @@
 .chat button { min-height:40px; border:1px solid var(--border-glass,#50545a); border-radius:8px; padding:6px 12px; color:inherit; cursor:pointer; }
 .chat button:disabled { opacity:.5; cursor:default; }
 .chat.montage {display:flex; flex-direction:column; min-height:0; height:100%; overflow:hidden; gap:8px;}
-.montage header {padding-bottom:8px; border-bottom:1px solid var(--desk-line);}
+.montage header {flex:none;max-height:30%;overflow:auto;padding-bottom:8px;border-bottom:1px solid var(--desk-line);scrollbar-width:thin;}
 .montage .history {flex:1 1 0; min-height:0; max-height:none; align-content:start; overscroll-behavior:contain; scrollbar-width:thin;}
 .montage .history:empty {display:block;}
-.montage form {flex:none; margin-top:auto;}
+.montage form {flex:0 0 auto;margin-top:auto;background:var(--bg-card,#141820);border:1px solid var(--desk-line);border-radius:16px;}
 .montage .actions {justify-content:flex-end;}
 .montage .user {margin-inline-start:clamp(0px,2vw,20px);}
 .srLabel {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;}
 .montage .history {grid-auto-rows:max-content;overflow-y:auto;overflow-x:hidden;}
 .montage .history li {align-content:start;}
-.montage textarea {max-height:min(24dvh,160px);}
+.montage .failure {max-height:min(15%,6rem);overflow:auto;scrollbar-width:thin;color:#ffc0ad;font-size:14px;}
 .montage form {position:relative;grid-template-columns:minmax(0,1fr);padding:5px 4px 4px;}
-.chat.montage form textarea {box-sizing:border-box;min-width:0;max-width:100%;border-radius:10px;}
-.chat.montage form textarea:focus-visible {outline:2px solid var(--desk-gold);outline-offset:-2px;}
+.chat.montage form textarea {box-sizing:border-box;min-width:0;max-width:100%;border:0;background:transparent;resize:none;border-radius:10px;}
+.chat.montage form:focus-within {border-color:var(--desk-gold);}
+.chat.montage form textarea:focus-visible {outline:none;}
 .montage .actions {flex-wrap:wrap;gap:4px;}
-.montage .actions button {padding-inline:8px;}
+.montage .actions button {padding-inline:8px;border-radius:12px;}
+.montage .actions button[type=submit]:enabled {background:var(--desk-gold);color:#181410;}
 .chat.montage .history :is(.user,.reply,.reply p),.chat.montage form textarea {color:#fff;}
 
 .montage .actions audio {max-width:100%;min-width:0;}
 
-.montage header select { background: var(--bg-card,#141820); color: var(--desk-gold); padding: 7px; border-radius: 8px; border: 1px solid var(--desk-line); max-width: 100%; }
 .review { display:grid; gap:4px; width:100%; line-height:1.4; }
 .chat.montage form textarea {height:clamp(100px,15dvh,175px);max-height:28dvh;line-height:1.4;}
 .montage .actions button[aria-pressed=true] {color:var(--desk-gold);}
 .montage form {max-height:70%;overflow:auto;scrollbar-width:thin;}
 @media(max-height:600px) {
   .chat.montage form textarea {height:76px;}
+}
+@media(max-height:480px) {
+  .chat.montage {gap:4px;}
+  .chat.montage form {max-height:80%;gap:3px;padding-block:2px;}
+  .chat.montage form textarea {height:clamp(44px,14dvh,68px);padding-block:5px;}
+  .chat.montage header {max-height:16%;padding-bottom:2px;}
 }

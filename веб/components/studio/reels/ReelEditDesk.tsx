@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Film, Paperclip } from "lucide-react";
 import { useSearchParams } from "next/navigation";
+import { ReelFolderImport } from "./ReelFolderImport";
 import { AssetUpload, DriveImports } from "../production/AssetUpload";
 import { driveUrl, privateMediaUrl, type Card, type Job } from "../production/client";
 import { ShootPlanEditor } from "./ShootPlanEditor";
@@ -173,7 +174,10 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
           onReplyReady={onReplyReady}/>
       </div>
       <div className={styles.right}>
-        <div hidden={Boolean(documentTab) || mode !== "source"}>{attachments}<DriveImports card={card}/></div>
+        <div hidden={Boolean(documentTab) || mode !== "source"}>
+          {card.format === "custom-reels" && <ReelFolderImport card={card} csrf={csrf} refresh={refresh} onExpired={onExpired}/>}
+          {attachments}<DriveImports card={card}/>
+        </div>
         <div hidden={!scriptOpen}><ShootPlanEditor cardId={card.id} csrf={csrf} visible={scriptOpen && !showChatOnly} revisionKey={latestReply + (scriptStage?.id || "")}/>{scriptOpen && scriptApprovals}</div>
         {designOpen && designPanel}
         <div className={styles.mediaPane} hidden={Boolean(documentTab)}>
