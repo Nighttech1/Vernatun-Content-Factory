@@ -36,7 +36,8 @@ export function ClubReels({ posts, drafts, loading, limit, shorts = false, csrf 
       setRemoved(previous => new Set(previous).add(kind + "/" + id));
     } catch (error) { setRemoveError(errorText(error)); }
   }
-  const confirmed = usePublishedReels(!shorts).filter(r=>!posts.some(p=>matchesPublication(r,p)));
+  const releases = usePublishedReels(!shorts);
+  const confirmed = useMemo(()=>releases.filter(r=>!posts.some(p=>matchesPublication(r,p))),[releases,posts]);
   const published = tab ? tab === "published" : loading || confirmed.length > 0 || posts.length > 0 || drafts.length === 0;
   const lane = useRef<HTMLElement>(null);
   const positions = useRef({published:0, drafts:0});

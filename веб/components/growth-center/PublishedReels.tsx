@@ -1,7 +1,8 @@
 "use client";
+import { instagramPostKey } from "@/lib/growth-center/media-results";
 import { useEffect, useState } from "react";
 
-type Reel = {analyticsId:string; title:string; aliases:string[]; date:string; measuredAt:string;
+type Reel = {analyticsId:string; code?:string; url?:string; title:string; aliases:string[]; date:string; measuredAt:string;
   views?:number; shares?:number; likes?:number; comments?:number; saves?:number; reposts?:number};
 const labels = {views:"Просмотры",shares:"Пересылки",likes:"Лайки",comments:"Комментарии",reposts:"Репосты",saves:"Сохранения"} as const;
 const date = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"long",timeZone:"Europe/Moscow"});
@@ -25,8 +26,11 @@ export function usePublishedReels(enabled=true) {
   },[enabled]);
   return enabled ? items : [];
 }
-export function matchesPublication(r:Reel,item:{id:string; title:string}) {
-  return item.id===r.analyticsId || [r.title,...r.aliases].some(t=>t.toLowerCase()===item.title.trim().toLowerCase());
+export function matchesPublication(r:Reel,item:{id:string; title:string; permalink?:string; publication?:{url:string}|null}) {
+  const key = instagramPostKey(item.permalink || item.publication?.url || "");
+  if (item.id===r.analyticsId || (r.code && item.id===r.code)) return true;
+  if (key && r.code) return key===r.code;
+  return [r.title,...r.aliases].some(t=>t.toLowerCase()===item.title.trim().toLowerCase());
 }
 export function reportHref(r:Reel) {return "/growth?module=custom-reels&month="+r.date.slice(0,7)+"#"+r.analyticsId;}
 export function ReelReceipt({reel:r,report=false}:{reel:Reel;report?:boolean}) {
@@ -37,5 +41,8 @@ export function ReelReceipt({reel:r,report=false}:{reel:Reel;report?:boolean}) {
       {(Object.keys(labels) as (keyof typeof labels)[]).map(k=>r[k]!=null && <span key={k}>{labels[k]} <b>{r[k]?.toLocaleString("ru-RU")}</b></span>)}
     </div>
     <small>Последний замер · {stamp.format(new Date(r.measuredAt))} МСК</small>
+    {r.url && r.code && instagramPostKey(r.url)===r.code && <div>
+      <a style={{color:"var(--accent-gold)",textDecoration:"underline"}} href={r.url} target="_blank" rel="noopener noreferrer">Смотреть в Instagram ↗</a>
+    </div>}
   </article>;
 }

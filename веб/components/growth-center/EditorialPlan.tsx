@@ -34,8 +34,9 @@ export function EditorialPlan({ cards, plans, editorial, onOpen, canWrite, canCo
       open: () => onOpen(card.id),
     };
   });
-  for (const r of usePublishedReels()) {
-    if (rows.some(row=>matchesPublication(r,row))) continue;
+  const confirmed = usePublishedReels();
+  for (const r of confirmed) {
+    if (cards.some(card=>matchesPublication(r,card))) continue;
     rows.push({id:r.analyticsId,title:r.title,date:r.date,manualDate:true,editable:false,confirmed:true,
       moduleId:"custom-reels",format:"Рилсы",status:"Опубликовано",tags:["Instagram","@mosarmclub.vibe"],
       open:()=>window.location.assign(reportHref(r))});
