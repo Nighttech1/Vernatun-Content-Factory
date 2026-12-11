@@ -17,7 +17,8 @@ const stamp = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day:
 
 export function MediaResultsColumn({ cards, onOpen, showConfirmed }: { showConfirmed?: boolean; cards: WorkspaceCard[]; onOpen: (id: string) => void }) {
   const published = cards.filter(card => card.publication);
-  const confirmed = usePublishedReels(Boolean(showConfirmed)).filter(r=>!published.some(c=>matchesPublication(r,c)));
+  const measurements = usePublishedReels();
+  const confirmed = !showConfirmed ? [] : measurements.filter(r=>!published.some(c=>matchesPublication(r,c)));
   const reduced = useReducedMotion();
   const [data, setData] = useState<MediaResults | null>(null);
   const [failed, setFailed] = useState(false);
@@ -51,7 +52,9 @@ export function MediaResultsColumn({ cards, onOpen, showConfirmed }: { showConfi
       {published.length === 0 && confirmed.length === 0 && <p className={styles.emptyColumn}>Пока нет подтверждённых публикаций</p>}
       {published.map(card => {
         const key = instagramPostKey(card.publication!.url);
-        const record = key && data && Object.prototype.hasOwnProperty.call(data.records, key) ? data.records[key] : undefined;
+        const live = key && data && Object.prototype.hasOwnProperty.call(data.records, key) ? data.records[key] : undefined;
+        const saved = measurements.find(r=>matchesPublication(r,card));
+        const record = live && saved ? (live.measuredAt >= saved.measuredAt ? live : saved) : live ?? saved;
         return <motion.article key={card.id} className={styles.card} data-testid={`growth-result-${card.id}`}
           initial={false} animate={{ opacity: 1 }} layout={reduced ? false : "position"} transition={{ duration: reduced ? 0 : .2 }}>
           <button type="button" className={styles.cardTitle} onClick={() => onOpen(card.id)}>{card.title}</button>

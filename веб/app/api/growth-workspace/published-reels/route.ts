@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import registry from "@/lib/growth-center/confirmed-reels.json";
+import { confirmedClubReels } from "@/lib/growth-center/publication-register";
 import { readConfirmedReels } from "@/lib/growth-center/analytics-store";
 import { getWorkspaceAuth } from "@/lib/growth-center/workspace-auth";
 
@@ -10,6 +10,7 @@ export async function GET(request: Request) {
     const auth = await getWorkspaceAuth(request);
     if (!auth.authenticated && !(auth.configured && process.env.VERNATUN_PUBLIC_DEVELOPMENT === "1"))
       return NextResponse.json({}, {status:401, headers});
+    const registry = confirmedClubReels();
     const metrics = await readConfirmedReels(Object.fromEntries(registry.map(r => [r.analyticsId, r.date])));
     return NextResponse.json(registry.filter(r => Object.hasOwn(metrics, r.analyticsId))
       .map(r => ({...r, ...metrics[r.analyticsId]})), {headers});

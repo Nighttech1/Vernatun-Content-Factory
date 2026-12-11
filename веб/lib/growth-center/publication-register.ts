@@ -6,6 +6,8 @@ const counter = z.number().int().nonnegative().nullish();
 const entry = z.object({
   title: z.string().trim().min(1).max(1000),
   format: z.string(),
+  accounts: z.array(z.string()).nullish(),
+  aliases: z.array(z.string()).nullish(),
   date: z.iso.date().nullable(),
   code: z.string().regex(/^[\w-]{1,64}$/).nullish(),
   analyticsId: z.string().regex(/^[\w-]{1,120}$/).nullish(),
@@ -38,5 +40,23 @@ export function publicationRegister() {
     return [{id, moduleId, code:post.code ?? undefined, title:post.title, date:post.date, metrics:{
       views:post.snapshot?.videoPlayCount, likes:post.snapshot?.likesCount, comments:post.snapshot?.commentsCount,
     }}];
+  });
+}
+
+
+// Reuse the same validated registry as the dashboard. Only the club's account
+// is eligible for the Studio lane, even when the partner owns the Collab.
+export function confirmedClubReels() {
+  publicationRegister();
+  const seen = new Set<string>();
+  return current.posts.flatMap(post => {
+    const analyticsId = post.analyticsId || post.code;
+    if (post.format !== "REL" || post.status !== "published" || !post.date || !analyticsId ||
+        !post.accounts?.includes("mosarmclub.vibe") || seen.has(analyticsId) ||
+        (post.code && seen.has(post.code))) return [];
+    seen.add(analyticsId);
+    if (post.code) seen.add(post.code);
+    return [{analyticsId, date:post.date, title:post.title, aliases:post.aliases ?? [],
+      code:post.code ?? undefined, url:post.code ? "https://www.instagram.com/mosarmclub.vibe/reel/"+post.code+"/" : undefined}];
   });
 }

@@ -36,7 +36,13 @@ export function EditorialPlan({ cards, plans, editorial, onOpen, canWrite, canCo
   });
   const confirmed = usePublishedReels();
   for (const r of confirmed) {
-    if (cards.some(card=>matchesPublication(r,card))) continue;
+    const index = cards.findIndex(card=>matchesPublication(r,card));
+    if (index >= 0) {
+      const row = rows[index];
+      Object.assign(row, {date:r.date, title:r.title, manualDate:true, editable:false, status:"Опубликовано",
+        confirmed:true, tags:Array.from(new Set([...row.tags,"Instagram","@mosarmclub.vibe"]))});
+      continue;
+    }
     rows.push({id:r.analyticsId,title:r.title,date:r.date,manualDate:true,editable:false,confirmed:true,
       moduleId:"custom-reels",format:"Рилсы",status:"Опубликовано",tags:["Instagram","@mosarmclub.vibe"],
       open:()=>window.location.assign(reportHref(r))});
