@@ -372,6 +372,9 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
       await page.setViewportSize({width,height:800});
       const chatBox = await withinScreen(chat, "Чат");
       const messageField = chat.getByRole("textbox",{name:"Сообщение"});
+      const inputBox = await messageField.boundingBox();
+      assert(inputBox.height >= 90 && inputBox.y+inputBox.height > chatBox.y+chatBox.height-100, "Большое поле сообщения внизу чата");
+      assert.equal(await chat.locator("form details").count(),0);
       await messageField.focus();
       const margins = await messageField.evaluate(el => {
         const box = el.getBoundingClientRect(), pane = el.closest("form").getBoundingClientRect();
@@ -387,7 +390,8 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
         assert.equal(await desk.getByTestId("reel-source-monitor").isVisible(),false);
         assert.equal(await modes.getByRole("button",{name:"Чат"}).getAttribute("aria-pressed"),"true");
       } else {
-        const videoBox = await withinScreen(desk.getByTestId("reel-source-monitor"), "Монитор");
+        const videoBox = await withinScreen(desk.getByTestId("reel-edit-uploads"), "Загрузка");
+        assert.equal(await desk.getByTestId("reel-source-monitor").count(),0);
         assert(chatBox.x + chatBox.width <= videoBox.x + 1,"Монитор должен быть справа от чата");
       }
     }

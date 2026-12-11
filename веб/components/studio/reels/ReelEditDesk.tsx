@@ -185,8 +185,8 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
           </button>)}</div>
         </section>}
         {versionPicker}
-        {!documentTab && !showChatOnly && <SourceMonitor key={mode + "-" + (selected?.native || selected?.embed || selected?.key || "empty")}
-          source={selected} emptyLabel={mode === "result" ? "Готовой версии пока нет" : "Добавьте исходник"}
+        {!documentTab && !showChatOnly && (selected || mode === "result") && <SourceMonitor key={mode + "-" + (selected?.native || selected?.embed || selected?.key || "empty")}
+          source={selected} emptyLabel="Готовой версии пока нет"
           initialTime={position() || 0}
           onTime={t => { if (nativeUrl) positions.current.set(nativeUrl, Math.round(t * 100) / 100); }}/>}
         {selected && <small className={styles.currentVersion}>{selected.title}</small>}

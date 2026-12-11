@@ -244,7 +244,7 @@ export function ProductionCard({id, initialCard, format, csrf, onExpired}: Props
         setRename(null); requestAnimationFrame(() => renameButton.current?.focus());
       }}>Отмена</button>
     </form> : <div className={styles.titleRow}>
-      <h2 className={styles.cardTitle}>{card.title}</h2>
+      <h2 className={styles.cardTitle} title={card.title}>{card.title}</h2>
       {isReel && <button type="button" data-testid="reel-rename" ref={renameButton} aria-label="Изменить название рилса"
         onClick={() => setRename(card.title)}><Pencil size={16} aria-hidden/></button>}
     </div>}

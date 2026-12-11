@@ -35,3 +35,9 @@
 
 .montage header select { background: var(--bg-card,#141820); color: var(--desk-gold); padding: 7px; border-radius: 8px; border: 1px solid var(--desk-line); max-width: 100%; }
 .review { display:grid; gap:4px; width:100%; line-height:1.4; }
+.chat.montage form textarea {height:clamp(100px,15dvh,175px);max-height:28dvh;line-height:1.4;}
+.montage .actions button[aria-pressed=true] {color:var(--desk-gold);}
+.montage form {max-height:70%;overflow:auto;scrollbar-width:thin;}
+@media(max-height:600px) {
+  .chat.montage form textarea {height:76px;}
+}

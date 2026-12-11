@@ -39,7 +39,8 @@ async function nameOpenReel(page, origin, title) {
   const id = new URL(page.url()).searchParams.get("edit");
   const desk = page.getByTestId("reel-edit-desk");
   await desk.getByRole("region",{name:"Монтажный чат"}).waitFor();
-  await desk.getByTestId("reel-source-monitor").waitFor();
+  await desk.getByTestId("reel-edit-uploads").waitFor();
+  assert.equal(await desk.getByTestId("reel-source-monitor").count(),0);
   assert.equal(await page.getByTestId("production-create").count(),0);
   await page.getByTestId("reel-rename").click();
   const input = page.getByTestId("reel-title-input");

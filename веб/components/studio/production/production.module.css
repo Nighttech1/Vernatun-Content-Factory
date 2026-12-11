@@ -94,3 +94,11 @@
 .navigation button[aria-pressed=true] {color:var(--accent-blue-bright,#edbd63);border-color:currentColor}
 
 .editorLoading {min-height:min(55dvh,480px);border:1px solid var(--border-glass);border-radius:16px;background:var(--bg-card);}
+
+.reelShell:has([data-testid="reel-edit-desk"]), .reelShell .card:has([data-testid="reel-edit-desk"]) {
+  min-height:0;flex:1;display:flex;flex-direction:column;
+}
+.reelShell .titleRow {min-height:44px;justify-content:flex-end;}
+.reelShell:not(:has(>header)) .titleRow {padding-inline-start:clamp(118px,30vw,145px);}
+.reelShell .titleRow h2 {font-size:clamp(16px,1.5vw,22px);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;}
+.reelShell .titleRow button {padding-inline:10px;}

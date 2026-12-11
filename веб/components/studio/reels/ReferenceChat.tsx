@@ -188,7 +188,7 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
     </ol>
     <form onSubmit={e => { e.preventDefault(); void send(draft); }}>
       <label className={styles.srLabel} htmlFor={"ref-message-" + cardId}>Сообщение</label>
-      <textarea id={"ref-message-" + cardId} rows={2} value={[draft, partial].filter(Boolean).join(" ")} readOnly={dictating} maxLength={4000}
+      <textarea id={"ref-message-" + cardId} rows={5} value={[draft, partial].filter(Boolean).join(" ")} readOnly={dictating} maxLength={4000}
         onChange={e => setDraft(e.target.value)} placeholder={review?.kind === "published" ? "Что сработало и что улучшить в следующем рилсе?" : "Где укоротить паузу или добавить титр?"} />
       {draft.length > 4000 && <small role="status">Сократите сообщение до 4000 знаков перед отправкой.</small>}
       {pendingSource && <small role="status">Чтобы ИИ получил этот файл, нажмите «Загрузить оригинал».</small>}

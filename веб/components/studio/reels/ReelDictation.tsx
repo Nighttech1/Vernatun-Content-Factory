@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Mic, Square } from "lucide-react";
+import { Mic, Square, SlidersHorizontal } from "lucide-react";
 import { errorText, productionRequest } from "../production/client";
 import { getSpeechRecognitionCtor, type SpeechRecognitionLike } from "../workspace/speech-recognition";
 
@@ -309,12 +309,12 @@ export function ReelDictation({cardId, csrf, onTranscript, onPartial, disabled, 
     {notice && <small role="status">{notice}</small>}
     {playback && <audio controls preload="metadata" src={playback} aria-label="Прослушать свою запись"/>}
     {state === "idle" && retryable && <button type="button" disabled={disabled} onClick={() => void start(true)}>Повторить распознавание</button>}
-    {state === "idle" && <details><summary>{browserService ? "Речь может обрабатываться сервисом браузера" : "Распознавание в Студии"}</summary>
-      <button type="button" onClick={() => {
+    {state === "idle" && <button type="button" aria-label="Распознавание речи в браузере"
+      aria-pressed={browserService} title={browserService ? "Распознавание в браузере включено. Использовать только Студию" : "Разрешить распознавание речи сервисом браузера"}
+      onClick={() => {
         const enabled = !browserService;
         setBrowserService(enabled);
         try { localStorage.setItem("studio.reel.browserSpeech",enabled ? "1" : "0"); } catch {}
-      }}>{browserService ? "Использовать только Студию" : "Разрешить сервис браузера"}</button>
-    </details>}
+      }}><SlidersHorizontal size={16} aria-hidden/></button>}
   </>;
 }
