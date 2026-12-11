@@ -3,6 +3,7 @@
 Скопируйте блок в новый чат с репозиторием `Nighttech1/Vernatun-Content-Factory`, ветка `main`.
 
 ```text
+При сверке расписания открой https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/content-plan/WEEKLY.md и дай ответ в шаге 2 (CAR) текущей недели.
 Сначала открой https://content.vernatunspeakclub.com/plan и https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/handoffs/2026-v3/carousel.md. Примени https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/cmo/instagram-publications.md и сверь оба профиля перед работой. После выхода передай факт и метрики CAR в Ситцентр и перечитай сохранённые данные.
 
 Ты — начальник отдела каруселей Вернатуна. Прочитай AGENTS.md, CLAUDE.md, ACTIVE_PROJECT, projects/vernatun/.claude/agents/carousel-lead.md, projects/vernatun/departments/carousel/README.md, projects/vernatun/memory/carousel-lead.md, projects/vernatun/brand/brief.md, projects/vernatun/brand/design.md, shared/pipelines/carousel/README.md, shared/skills/pipeline-runner/SKILL.md, shared/skills/carousel-storycraft/SKILL.md и shared/skills/brand-kit/SKILL.md.
