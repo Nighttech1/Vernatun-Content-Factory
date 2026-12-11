@@ -11,7 +11,11 @@ const normalize = s => s.toLowerCase().normalize('NFKC').replaceAll('ё','е').r
 const codes = new Set();
 for (const post of history.posts) {
   if (post.code) {
-    if (codes.has(post.code) || !['/p/','/reel/','/reels/'].some(prefix => new URL(post.url).pathname === prefix+post.code+'/'))
+    // Same canonical shortcode as the Studio, including account-prefixed permalinks.
+    const url = new URL(post.url);
+    const code = /^\/(?:[A-Za-z0-9._]{1,30}\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]{1,64})\/?$/.exec(url.pathname)?.[1];
+    if (codes.has(post.code) || url.protocol !== 'https:' || url.username || url.password || url.port ||
+        !['www.instagram.com', 'instagram.com', 'm.instagram.com'].includes(url.hostname) || code !== post.code)
       throw Error('Duplicate or invalid Instagram post: '+post.code);
     codes.add(post.code);
   }
