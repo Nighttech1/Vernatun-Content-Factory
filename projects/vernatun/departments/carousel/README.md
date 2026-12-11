@@ -1,5 +1,12 @@
 # Отдел каруселей
 
+## Задания и факты Instagram · 11.12.2026
+
+Перед подбором и выпуском проверь [Контент-план](https://content.vernatunspeakclub.com/plan), [реестр выходов](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/instagram-published.json) и оба профиля Instagram. @mosarmclub.vibe ведёт Алик, @mosarmclub — его друг. Учитывай общий Collab один раз. Сверяй и переименованные сюжеты. Действует [порядок учёта и передачи результатов](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/cmo/instagram-publications.md).
+
+Ты как руководитель каруселей открываешь [задачи CAR](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/handoffs/2026-v3/carousel.md) и сверяешь их по ID с действующей редакцией в codex/director-chatgpt-transfer. Бриф бери по brief_path из этой ветки. При отсутствии брифа в рамках согласованного объёма подготовь его по правилам отдела. После выхода внеси в Ситцентр ссылку, дату и результаты по своему формату. Проверь сохранение, сообщи директору ID, ссылку, время замера и пробелы. После любой правки сверь раздел «Контент-план» с обеими очередями.
+
+
 > Актуальный порядок для carousel-чата: `shared/pipelines/carousel/OPERATOR-RUNBOOK.md` (решения владельца 2026-11-14). Он уточняет старые отступы, стрелки, нумерацию этапов и границы preview/production. Внутри порученного этапа исправлять и перепроверять автономно; не просить согласования каждой внутренней правки.
 
 Код и команды запуска: `shared/pipelines/carousel/bake/README.md`. Тип 1: 3×3 строки на middle, канонический логотип с отступами 54/54, стрелки B/W. Шаг 5 после бейка — финальная арт-проверка + редактор + внутренняя дизайн-приёмка, без публикации.

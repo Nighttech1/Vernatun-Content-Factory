@@ -1,5 +1,12 @@
 # Ответственность за контент Вернатуна
 
+## Instagram и раздел «Контент-план» · решение Алика от 11.12.2026
+
+Перед подбором и выпуском проверь [Контент-план](https://content.vernatunspeakclub.com/plan), [реестр выходов](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/instagram-published.json) и оба профиля Instagram. @mosarmclub.vibe ведёт Алик, @mosarmclub — его друг. Учитывай общий Collab один раз. Сверяй и переименованные сюжеты. Действует [порядок учёта и передачи результатов](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/cmo/instagram-publications.md). После каждой правки обнови рабочую ветку, месячный план, брифы, списки отделов и экспорт. Сверь редакцию в API, затем календарь и доску в самом разделе «Контент-план» по ID, датам, названиям и статусам. Устаревшее расписание, несогласованные изменения и дубли означают, что работа ещё не завершена.
+
+[Брифы Reels](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/handoffs/2026-v3/reel.md) · [Брифы каруселей](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/handoffs/2026-v3/carousel.md) · [Текущий экспорт](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/exports/publication-plan-2026-v3.json)
+
+
 Решение владельца от 16.11.2026. Версия 1.
 
 ## Область действия
