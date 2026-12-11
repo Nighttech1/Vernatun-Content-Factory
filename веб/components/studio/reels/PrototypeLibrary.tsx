@@ -6,6 +6,7 @@ import { Play, ArrowUpRight, Bookmark, Film, RefreshCw, Search, Plus, Tag, Trash
 import { errorText, ProductionError, productionRequest, type CardSummary } from "../production/client";
 import { embedUrl } from "./embed";
 import { ReelFilters, matchesReel, uniqueTags, type ReelSort } from "./ReelFilters";
+import { ReelPoster } from "./ReelPoster";
 import { ReelGalleryCard } from "./ReelGalleryCard";
 import { ProductionVideoPicker } from "./ProductionVideoPicker";
 import { FindReels, type Runs } from "./FindReels";
@@ -302,7 +303,6 @@ function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis
   const instagram = src?.startsWith("https://www.instagram.com/");
   const [showEmbed,setShowEmbed] = useState(false);
   const [failedVideo,setFailedVideo] = useState("");
-  const [failedCover,setFailedCover] = useState("");
   const directVideo = item.mediaUrl && item.mediaUrl !== failedVideo ? item.mediaUrl : null;
   const evidence = objects(item.intelligence?.evidence);
   const publisher = [...evidence.map(row => row.source_url), ...strings(item.intelligence?.source_urls)]
@@ -320,10 +320,9 @@ function PrototypeDetail({item, catalog, busy, error, save, remove, openAnalysis
     <div className={styles.detail}><div className={styles.media}>
       {item.author && <strong>@{item.author.replace(/^@/,"")}</strong>}
       {directVideo ? <video key={directVideo} src={directVideo} poster={item.coverUrl} controls playsInline preload="metadata" aria-label={item.title} onError={() => setFailedVideo(directVideo)}/> :
-        instagram && !showEmbed ? <button type="button" className={item.coverUrl && item.coverUrl !== failedCover ? styles.coverPlay : undefined} aria-label="Показать плеер Instagram" onClick={() => setShowEmbed(true)}>
-          {item.coverUrl && item.coverUrl !== failedCover ? <>
-            <img src={item.coverUrl} alt="" referrerPolicy="no-referrer" onError={() => setFailedCover(item.coverUrl || "")}/>
-            <span><Play size={24} fill="currentColor" aria-hidden/></span></> : "Показать плеер Instagram"}
+        instagram && !showEmbed ? <button type="button" className={styles.coverPlay} aria-label="Показать плеер Instagram" onClick={() => setShowEmbed(true)}>
+          <ReelPoster cover={item.coverUrl} permalink={item.url}/>
+          <span><Play size={24} fill="currentColor" aria-hidden/></span>
         </button> : src && <iframe src={src} title={`Просмотр рилса «${item.title}»`} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>}
       {publisher && <a href={publisher} target="_blank" rel="noopener noreferrer">Источник · {new URL(publisher).hostname.replace(/^www\./,"")} <ArrowUpRight size={15}/></a>}
       {isDrive && <small>Для просмотра нужен доступ к файлу на Диске.</small>}</div>

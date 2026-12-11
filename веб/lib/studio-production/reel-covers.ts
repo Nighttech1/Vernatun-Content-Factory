@@ -1,3 +1,5 @@
+import thumbnails from "@/data/growth/reel-thumbnails.json";
+
 // Gallery covers come from public posts only. Never forward credentials, accept
 // arbitrary fetch URLs, or cache originals. Bound memory and concurrent downloads.
 const limit = 2 * 1024 * 1024;
@@ -61,6 +63,12 @@ async function fetchPoster(code:string) {
 export async function reelCover(code:string) {
   const missing = () => new Response(null,{status:404,headers:{"Cache-Control":"private, no-store"}});
   if (!/^[A-Za-z0-9_-]{5,32}$/.test(code)) return missing();
+  // Keep the current gallery usable even when Instagram declines requests from the VPS.
+  // Only the requested thumbnail leaves this server via the Studio session.
+  if (Object.hasOwn(thumbnails,code)) {
+    const bytes = Buffer.from(thumbnails[code as keyof typeof thumbnails],"base64");
+    return new Response(bytes, {headers:{"Content-Type":"image/webp","Cache-Control":"private, max-age=3600","X-Content-Type-Options":"nosniff"}});
+  }
   const hit = cache.get(code);
   let poster = hit?.poster;
   if (!hit || hit.expires < Date.now()) {

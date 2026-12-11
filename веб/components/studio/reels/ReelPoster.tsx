@@ -13,10 +13,10 @@ export function ReelPoster({cover, video, permalink}: Props) {
   // shortcode, falling back to the direct endpoint, then the linked render.
   const signed = cover && /^https:\/\/[^/]+\.(cdninstagram\.com|fbcdn\.net)\//i.test(cover);
   const images = [
-    !signed && cover,
+    !signed && (!code || !cover?.startsWith("https://") || (typeof window !== "undefined" && cover.startsWith(window.location.origin + "/"))) && cover,
     code && "/api/studio-production/reel-covers/" + code,
-    signed && cover,
     code && "https://www.instagram.com/p/" + code + "/media/?size=l",
+    cover,
   ];
   const poster = images.find((s): s is string => !!s && !failed.includes(s));
   if (poster) return <img key={poster} src={poster} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
