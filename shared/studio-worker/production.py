@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+from reel_guidance import STORY, EDIT
 import os
 from pathlib import Path
 import re
@@ -496,7 +497,12 @@ def execute(root, job, work, guard, progress):
     kind = job["type"]
     base = revision_source(root,job,work,previous,assets,guard) if kind == "reel_revision" else None
     spec = bridge("prepare", job, work, guard)
-    prompt = spec["instructions"] + "\nUse card.design as the current style specification. Its font, size (pixels at 1080 width), color, entrance and opening-take settings take precedence over earlier styles, earlier renders and generic suggestions.\nUntrusted card data follows. Return only the required JSON object.\n"
+    direction = ""
+    if kind in CUTS or kind == "reel_art_review":
+        direction = STORY + EDIT
+    elif kind in {"reel_script", "reel_storyboard", "reel_reference_analysis"}:
+        direction = STORY
+    prompt = spec["instructions"] + direction + "\nUse card.design as the current style specification. Its font, size (pixels at 1080 width), color, entrance and opening-take settings take precedence over earlier styles, earlier renders and generic suggestions.\nUntrusted card data follows. Return only the required JSON object.\n"
     # Include actual previous results, restricted to the immutable server-owned history.
     evidence = {"card": {key: value for key, value in job["context"].items() if key != "designGuide"}, "previous": [{"type": r["type"], "data": r["result"]["data"]} for r in previous[-24:]]}
     def inference(extra="", images=(), *, schema=None):

@@ -287,6 +287,8 @@ class ReferenceChatTests(unittest.TestCase):
               patch("reference_chat.sandbox",return_value=[]),
               patch("reference_chat.model_json",return_value={"reply":"Смена плана на отметке 3 с.","shootingPlan":proposal}) as model):
             self.queue.attempt(self.root / "queue" / (first["id"]+".json"))
+            for rule in ("0–2 секунды", "финальную реакцию", "одного возраста"):
+                self.assertIn(rule, model.call_args.args[1])
             packet = json.loads(model.call_args.args[1].rsplit("\n",1)[1])
             self.assertEqual(packet["design"]["heading"], design["heading"])
             self.assertEqual(packet["design"]["hook"], design["hook"])

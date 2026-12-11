@@ -53,6 +53,7 @@ class ReelStoryTests(unittest.TestCase):
         with patch("reel_story.model_json",return_value=result) as model:
             self.queue.attempt(self.root/"queue"/(job["id"]+".json"))
         self.assertEqual(model.call_count,1)
+        self.assertIn("зачем подписаться", model.call_args.args[1])
         return self.call("readStory")
 
     def test_actions_and_camera_are_required_through_the_final_second(self):
@@ -80,8 +81,9 @@ class ReelStoryTests(unittest.TestCase):
         job={"type":"reel_storyboard","assetIds":[],"context":{"title":"Встреча в клубе"}}
         with (patch("production.stage_assets",return_value=[]),patch("production.previous_jobs",return_value=[]),
               patch("production.bridge",side_effect=[{"instructions":"Напиши раскадровку"},{"ok":True}]),
-              patch("production.model_json",return_value={"shots":[take],"geminiPrompt":"Свет из окна"})):
+              patch("production.model_json",return_value={"shots":[take],"geminiPrompt":"Свет из окна"}) as model):
             board=production.execute(self.root,job,self.root,lambda:None,lambda *args:None)
+        self.assertIn("0–2 секунды", model.call_args.args[1])
         row=board["data"]["storyboard"][0]
         self.assertEqual(row["time"],"00:00–00:10")
         self.assertEqual(row["dialogue"],"Уже ухожу!")
@@ -154,3 +156,23 @@ class ReelStoryTests(unittest.TestCase):
             execute_story({"type":"intel_director","context":{"reference":{},"prompt":"План"}} ,None,lambda:None,lambda *args:None)
         with (patch("reel_story.model_json",return_value={"script":"текст","durationSeconds":21,"actors":1,"crew":1,"cuts":0,"memeInserts":0}), self.assertRaises(Failure)):
             execute_story({"type":"intel_script","context":{"reference":{},"prompt":"Сценарий"}},None,lambda:None,lambda *args:None)
+
+
+class MontageGuidanceTests(unittest.TestCase):
+    def test_cut_prompts_before_render(self):
+        import production
+        class StopBeforeRender(Exception):
+            pass
+        for kind in production.CUTS:
+            job = {"type":kind, "context":{"notes":"Сохрани взгляд"}}
+            with (self.subTest(kind=kind), tempfile.TemporaryDirectory() as work,
+                  patch("production.stage_assets", return_value=[{"id":"take","role":"video"}]),
+                  patch("production.previous_jobs", return_value=[]),
+                  patch("production.revision_source", return_value={"edit":{}}),
+                  patch("production.bridge", return_value={"instructions":"Монтаж"}),
+                  patch("production.model_json", side_effect=StopBeforeRender) as model):
+                with self.assertRaises(StopBeforeRender):
+                    production.execute(Path(work),job,Path(work),lambda:None,lambda *args:None)
+                prompt = model.call_args.args[1]
+                for phrase in ("Сохрани взгляд", "финальную реакцию", "0–2 секунды", "границы слов"):
+                    self.assertIn(phrase,prompt)
