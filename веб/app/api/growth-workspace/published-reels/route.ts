@@ -12,7 +12,8 @@ export async function GET(request: Request) {
       return NextResponse.json({}, {status:401, headers});
     const registry = confirmedClubReels();
     const metrics = await readConfirmedReels(Object.fromEntries(registry.map(r => [r.analyticsId, r.date])));
-    return NextResponse.json(registry.filter(r => Object.hasOwn(metrics, r.analyticsId))
+    const gallery = new URL(request.url).searchParams.has("gallery") && process.env.GROWTH_EDITORIAL_SYNC !== "0";
+    return NextResponse.json(registry.filter(r => gallery || Object.hasOwn(metrics, r.analyticsId))
       .map(r => ({...r, ...metrics[r.analyticsId]})), {headers});
   } catch {
     return NextResponse.json({}, {status:503, headers});

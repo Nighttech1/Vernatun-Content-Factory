@@ -1,3 +1,4 @@
+import { teamJournal } from "./team-journal";
 import { analyticsReport, AnalyticsError } from "./analytics-store";
 import { displayFormats } from "../studio-production/display-catalog";
 import { instagramPostKey } from "./media-results";
@@ -54,7 +55,7 @@ export async function dashboardReport(month: string, moduleId: string, latestClu
   const read = async (period: string) => {
     const data = await analyticsReport(period, undefined, moduleId, formats.cards, formats.aliases);
     const publications = buildPublications(data, formats.snapshot, formats.cards, publicationRegister());
-    return {...data, publications};
+    return {...data, publications, journal:teamJournal(period, moduleId)};
   };
   const report = await read(month);
   if (latestClub && moduleId === "all" && report.previousAvailableMonth && !report.publications.length &&

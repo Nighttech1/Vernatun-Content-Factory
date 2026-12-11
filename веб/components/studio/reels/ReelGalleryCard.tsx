@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Eye, Heart, Pin, Play, Send, Trash2 } from "lucide-react";
+import { ReelPoster } from "./ReelPoster";
+import { ReelTagButton, type TagEditor } from "./ReelTagButton";
+import { Info, Eye, Heart, Pin, Play, Send, Trash2 } from "lucide-react";
 import styles from "./reel-gallery-card.module.css";
 
 const metricIcons = [
@@ -17,6 +19,10 @@ type Props = {
   title: string;
   description?: string | null;
   cover?: string | null;
+  video?: string | null;
+  permalink?: string | null;
+  editor?: TagEditor;
+  details?: () => void;
   onOpen?: () => void;
   href?: string;
   counts?: ReelCounts;
@@ -29,16 +35,14 @@ type Props = {
   onRemove?: () => Promise<void>;
 };
 
-export function ReelGalleryCard({title, description, cover, onOpen, href, counts, pinned, draft, tags, byline, player, originalUrl, onRemove}: Props) {
+export function ReelGalleryCard({title, description, cover, video, permalink, editor, details, onOpen, href, counts, pinned, draft, tags, byline, player, originalUrl, onRemove}: Props) {
   const [removing, setRemoving] = useState(false);
-  const [failedCover, setFailedCover] = useState<string | null>(null);
-  const hasCover = Boolean(cover && cover !== failedCover);
   const fullCaption = description?.trim() || "";
   const titlePrefix = title.replace(/…$/, "");
   const subtitle = fullCaption.startsWith(titlePrefix) ? fullCaption.slice(titlePrefix.length).trim() : fullCaption;
   const face = (<>
-      {hasCover && cover && <img src={cover} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailedCover(cover)}/>}
-      <span className={styles.top}>{!draft && <span className={styles.play}><Play size={13} fill="currentColor" aria-hidden/></span>}
+      <ReelPoster cover={cover} video={video} permalink={permalink}/>
+      <span className={styles.top}>{!draft && !details && <span className={styles.play}><Play size={13} fill="currentColor" aria-hidden/></span>}
         {pinned && <Pin size={14} aria-label="Закреплён"/>}</span>
       <span className={styles.caption}>
         {byline && <small>{byline}</small>}
@@ -56,6 +60,8 @@ export function ReelGalleryCard({title, description, cover, onOpen, href, counts
         }}>{face}</a>
       : <button type="button" aria-label={title} className={styles.surface} onClick={onOpen}>{face}</button>)}
     {originalUrl && <a className={styles.original} href={originalUrl} target="_blank" rel="noopener noreferrer">Открыть в Instagram</a>}
+    {details && <button type="button" className={styles.info} aria-label="Сведения о референсе" title="Сведения о референсе" onClick={details}><Info size={16}/></button>}
+    {editor && <ReelTagButton title={title} tags={tags ?? []} editor={editor}/>}
     {onRemove && <button type="button" className={styles.remove} aria-label="Удалить из галереи" title="Удалить из галереи" disabled={removing}
       onClick={async () => {
         if (!window.confirm(`Удалить «${title}» из этой галереи?`)) return;
@@ -66,7 +72,7 @@ export function ReelGalleryCard({title, description, cover, onOpen, href, counts
       {metricIcons.map(({key, label, Icon}) => {
         const n = counts[key];
         const known = typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
-        return <div key={key} onClick={onOpen} title={label + " · " + (known ? n.toLocaleString("ru") : "нет данных")}>
+        return <div key={key} onClick={onOpen ?? (href ? ()=>window.location.assign(href) : undefined)} title={label + " · " + (known ? n.toLocaleString("ru") : "нет данных")}>
           <dt><Icon aria-hidden size={14}/><span className={styles.sr}>{label}</span></dt>
           <dd aria-label={known ? n.toLocaleString("ru") : "Нет данных"}>{known ? compact.format(n).replace(/\s*тыс\./u, "к").replace(/\s+млн/u, "млн") : "—"}</dd>
         </div>;

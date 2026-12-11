@@ -56,7 +56,7 @@ export function confirmedClubReels() {
         (post.code && seen.has(post.code))) return [];
     seen.add(analyticsId);
     if (post.code) seen.add(post.code);
-    return [{analyticsId, date:post.date, title:post.title, aliases:post.aliases ?? [],
+    return [{analyticsId, views:post.snapshot?.videoPlayCount ?? undefined, likes:post.snapshot?.likesCount ?? undefined, comments:post.snapshot?.commentsCount ?? undefined, date:post.date, title:post.title, aliases:post.aliases ?? [],
       code:post.code ?? undefined, url:post.code ? "https://www.instagram.com/mosarmclub.vibe/reel/"+post.code+"/" : undefined}];
   });
 }

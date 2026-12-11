@@ -1,3 +1,4 @@
+import type { JournalEntry } from "./team-journal";
 import type { Counts } from "./workspace-model";
 
 export type AnalyticsSource = "site" | "instagram" | "bot" | "telegram" | "youtube";
@@ -21,6 +22,7 @@ export type PublishedContent = {
 
 export type GrowthAnalytics = {
   publications?: PublishedContent[];
+  journal?: JournalEntry[];
   publishedDays?: Record<string, string>;
   previousAvailableMonth?: string | null;
   reportedFact?: ReportedMonth | null;

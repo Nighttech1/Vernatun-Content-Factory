@@ -129,7 +129,7 @@ def catalog_tags(db, tags):
 
 def update_assigned_tags(db, transform):
     # Production drafts and references store display names. Preserve assignment order.
-    for table, pk in (("reel_prototypes", "id"), ("reel_card_tags", "card")):
+    for table, pk in (("reel_prototypes", "id"), ("reel_card_tags", "card"), ("reel_post_tags", "id")):
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
             continue
         for row in db.execute(f"SELECT {pk},tags FROM {table} ORDER BY rowid"):
@@ -495,11 +495,16 @@ def run(db, p, require, now=None, cancel_chat=None, job_status=None):
             else:
                 require(card["format"] == "custom-reels", "id_conflict", 409)
                 title = card["title"]
-            db.execute("DELETE FROM reel_gallery_removed WHERE kind='draft' AND id=?", (card_id,))
+            if not p.get("analysis"):
+                db.execute("DELETE FROM reel_gallery_removed WHERE kind='draft' AND id=?", (card_id,))
+            elif not card:
+                # Reviewing a competitor should not schedule it as a new release.
+                db.execute("INSERT OR IGNORE INTO reel_gallery_removed VALUES('draft',?)", (card_id,))
             db.execute("INSERT OR IGNORE INTO reel_card_tags(card,tags) VALUES(?,?)", (card_id,row["tags"]))
             db.execute("INSERT OR REPLACE INTO reel_draft_sources(card,ref,title,url) VALUES(?,?,?,?)",
                        (card_id,row["id"],row["title"],row["url"]))
-            db.execute("UPDATE reel_prototypes SET pinned=1 WHERE id=?", (row["id"],))
+            if not p.get("analysis"):
+                db.execute("UPDATE reel_prototypes SET pinned=1 WHERE id=?", (row["id"],))
             intel = db.execute("SELECT payload FROM reel_reference_intel WHERE ref=?", (row["id"],)).fetchone()
             if intel:
                 from studio_reel_story import attach

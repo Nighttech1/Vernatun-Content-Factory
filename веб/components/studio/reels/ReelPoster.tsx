@@ -1,0 +1,44 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { instagramPostKey } from "@/lib/growth-center/media-results";
+
+type Props = { cover?: string | null; video?: string | null; permalink?: string | null };
+
+export function ReelPoster({cover, video, permalink}: Props) {
+  const code = permalink && instagramPostKey(permalink);
+  const [failed, setFailed] = useState<string[]>([]);
+  const reject = (url: string) => setFailed(list => list.includes(url) ? list : [...list, url]);
+  // Instagram CDN signatures expire. Resolve a fresh title image from the verified
+  // shortcode, falling back to the direct endpoint, then the linked render.
+  const signed = cover && /^https:\/\/[^/]+\.(cdninstagram\.com|fbcdn\.net)\//i.test(cover);
+  const images = [
+    !signed && cover,
+    code && "/api/studio-production/reel-covers/" + code,
+    signed && cover,
+    code && "https://www.instagram.com/p/" + code + "/media/?size=l",
+  ];
+  const poster = images.find((s): s is string => !!s && !failed.includes(s));
+  if (poster) return <img key={poster} src={poster} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+    onError={() => reject(poster)}/>;
+  if (video && !failed.includes(video)) return <VideoStill key={video} url={video} onFailure={() => reject(video)}/>;
+  return null;
+}
+
+// The video fallback only runs for visible cards and never starts playback.
+function VideoStill({url,onFailure}: {url:string;onFailure:()=>void}) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const load = () => {node.src = url.split("#")[0] + "#t=0.04";};
+    if (!window.IntersectionObserver) {load();return;}
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {observer.disconnect();load();}
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [url]);
+  return <video ref={ref} muted playsInline aria-hidden preload="metadata" onError={onFailure}
+    style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover",pointerEvents:"none"}}/>;
+}

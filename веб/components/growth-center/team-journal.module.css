@@ -1,0 +1,21 @@
+.subtitle { color: var(--text-muted); font-size: 14px; }
+.scroll { margin-top: 14px; max-height: 500px; overflow: auto; }
+.scroll table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; text-align: left; }
+.scroll :is(th,td) { padding: 14px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border-glass); font-weight: 400; }
+.scroll thead { position: sticky; top: 0; background: var(--bg-card); color: var(--text-muted); font-size: 13px; }
+.scroll td { width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.scroll tbody th { overflow-wrap: anywhere; }
+.scroll tbody div { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--text-muted); font-size: 12px; }
+.scroll a { color: var(--accent-gold); }
+.scroll p { margin: 5px 0 8px; }
+.scroll [data-kind="rule"] { color: var(--accent-gold); }
+.scroll [data-kind="skill"] { color: #81b7fc; }
+.scroll [data-kind="note"] { color: #75c6b7; }
+@media (max-width: 700px) {
+  .scroll thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .scroll :is(table,tbody) { display: block; }
+  .scroll tbody tr { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; border-top: 1px solid var(--border-glass); padding: 14px 0; }
+  .scroll tbody :is(th,td) { border: none; padding: 0; }
+  .scroll td { font-size: 12px; }
+  .scroll tbody th { grid-column: 1 / -1; min-width: 0; }
+}

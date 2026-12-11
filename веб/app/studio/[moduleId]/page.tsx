@@ -12,7 +12,7 @@ import { displayFormats, formatTile } from "@/lib/studio-production/display-cata
 export const dynamic = "force-dynamic";
 
 type StudioModulePageProps = {
-  searchParams: Promise<{edit?: string | string[]; draft?: string | string[]; publication?: string; title?: string}>;
+  searchParams: Promise<{edit?: string | string[]; draft?: string | string[]; publication?: string; title?: string; reference?: string; code?: string; views?: string; likes?: string; shares?: string; comments?: string; saves?: string}>;
   params: Promise<{ moduleId: string }>;
 };
 
@@ -27,19 +27,24 @@ export default async function StudioModulePage({
 
   const formats = await displayFormats().catch(() => null);
   const format = formats?.find(f => f.id === moduleId || f.moduleIds.includes(moduleId));
-  const {edit, draft, publication, title} = await searchParams;
+  const {edit, draft, publication, title, reference, code, views, likes, shares, comments, saves} = await searchParams;
+  const count = (n?:string) => typeof n === "string" && /^\d{1,15}$/.test(n) ? Number(n) : undefined;
+  const referenceId = moduleId === "custom-reels" && typeof reference === "string" && /^[a-f0-9-]{36}$/.test(reference) ? reference : undefined;
   const reel = usesReelEditor(moduleId);
   const target = typeof edit === "string" && edit && (reel || edit !== "new") ? edit : null;
   const external = !target && typeof publication === "string" && publication.trim() ? {
     id: "pub-" + createHash("sha256").update(JSON.stringify([format?.id ?? moduleId, publication])).digest("hex").slice(0, 32),
+    origin:moduleId === "custom-reels" ? publication : undefined,
+    code:typeof code === "string" && /^[\w-]{1,64}$/.test(code) ? code : undefined,
+    views:count(views), likes:count(likes), shares:count(shares), comments:count(comments), saves:count(saves),
     title: typeof title === "string" ? title.trim().slice(0, 200) : "",
   } : null;
-  if (target || external) {
+  if (target || external || referenceId) {
     const draftId = target === "new" && typeof draft === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(draft) ? draft : undefined;
     if (target === "new" && !draftId) redirect(`/studio/${moduleId}?edit=new&draft=${randomUUID()}`);
     return <div data-testid="studio-module-page" data-module-id={moduleId} className={gallery.editorPage}>
       <Link href={`/studio/${moduleId}`} className={gallery.deskLink}>{reel ? (moduleId === "youtube-shorts" ? "← К Shorts" : "← К рилсам") : "← К модулю"}</Link>
-      {format ? <ProductionPanel key={moduleId+"-"+(draftId ?? target ?? external?.id)} format={format} publication={external} editTarget={target} draftId={draftId}/> : <p role="alert">Не удалось загрузить каталог производства.</p>}
+      {format ? <ProductionPanel key={moduleId+"-"+(draftId ?? target ?? referenceId ?? external?.id)} format={format} publication={external} referenceId={referenceId} editTarget={target} draftId={draftId}/> : <p role="alert">Не удалось загрузить каталог производства.</p>}
     </div>;
   }
   const publications = moduleId === "site-articles" ? await sitePublications() : undefined;

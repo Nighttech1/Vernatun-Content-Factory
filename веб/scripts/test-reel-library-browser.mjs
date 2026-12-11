@@ -69,7 +69,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     await library.getByRole("button",{name:title,exact:true}).waitFor();
     assert.equal(await library.getByText(/Частичная подборка · Новых/).count(),0);
     assert.equal(await library.locator("article button").first().getAttribute("aria-label"),title);
-    await library.getByRole("button",{name:title,exact:true}).click();
+    await library.getByRole("button",{name:title,exact:true}).locator("..").getByRole("button",{name:"Сведения о референсе"}).click();
     const proof=page.getByRole("dialog",{name:title});
     const publication = proof.getByRole("link",{name:"Источник · publisher.example"});
     await publication.waitFor();
@@ -119,7 +119,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     assert.equal(await found.count(),1);
     for (const row of rejected) assert.equal(await library.getByText(row.title).count(),0);
     await library.getByLabel("Сортировка").selectOption("likes");
-    await found.first().click();
+    await found.first().locator("..").getByRole("button",{name:"Сведения о референсе"}).click();
     const statsDialog = page.getByRole("dialog",{name:sample[2].title});
     const stats = statsDialog.getByRole("region",{name:"Показатели рилса"});
     assert.equal(await stats.getByRole("link",{name:"PicMany"}).getAttribute("href"),"https://picmany.com/fixture");
@@ -192,7 +192,7 @@ export async function acceptReelLibrary({ browser, origin, secret, storage, publ
     assert.equal(await library.getByRole("button",{name:/QA · армянский рилс/}).count(),0);
     await library.getByLabel("Тег",{exact:true}).selectOption("QA-жанр");
     await library.getByLabel("Сортировка").selectOption("tags");
-    await library.getByRole("button",{name:new RegExp(name)}).click();
+    await library.getByRole("button",{name:new RegExp(name)}).locator("..").getByRole("button",{name:"Сведения о референсе"}).click();
     await dialog.getByRole("button",{name:"Разобрать в чате"}).click();
     await chat.getByText(/Разбери хук/).first().waitFor();
     assert.equal(new URL(page.url()).searchParams.get("edit"),editing.searchParams.get("edit"));

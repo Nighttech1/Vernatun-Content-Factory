@@ -291,6 +291,9 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     for (const width of [320, 360, 390, 1440]) {
       await page.setViewportSize({width, height: 880});
       const left = await withinScreen(ours, "Наши");
+      const createBox = await ours.getByTestId("workspace-create-btn").boundingBox();
+      const headingBox = await ours.getByRole("heading",{name:"Наши"}).boundingBox();
+      assert(createBox && headingBox && createBox.x >= headingBox.x + headingBox.width - 1 && Math.abs(createBox.y - headingBox.y)<20, "Плюс в заголовке Наши");
       const right = await withinScreen(references, "Референсы");
       const tab = label => ours.getByRole("button",{name:label,exact:true});
       for (const label of ["Опубликовано","Черновики"]) {

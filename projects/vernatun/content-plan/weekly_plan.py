@@ -1,5 +1,5 @@
 """Weekly editorial request over the same workspace interface as /plan. Python 3.10+."""
-import argparse, datetime as dt, hashlib, http.cookiejar, json, urllib.error, urllib.request, uuid
+import argparse, datetime as dt, hashlib, http.cookiejar, json, re, urllib.error, urllib.request, uuid
 from pathlib import Path
 
 SITE = "https://content.vernatunspeakclub.com"
@@ -8,6 +8,8 @@ KEY = "vernatun-weekly-plan"
 DEPTS = dict(REL="Рилсы", CAR="Карусели", ART="Статьи", YTB="YouTube", TGP="Telegram и анонсы",
              IMG="Изображения", SCT="Разведка", ANA="Аналитика", EDT="Редактура")
 PENDING = "Ждём ответ"
+REVIEW = "\n\nПоступило уточнение. Директору проверить изменения перед следующей сводкой."
+CLOSED = re.compile(r"\n\nСверка завершена · 9 из 9 · расписание №([0-9]+) · [0-9a-f]{12}\Z")
 def check(ok, message):
     if not ok:
         raise SystemExit(message)
@@ -59,7 +61,9 @@ def submit(c,cycle,dept,value):
     rows[list(DEPTS).index(dept)]['spoken']=value.strip()
     patch=dict(shots=rows)
     if "Сверка завершена" in c['script']:
-        patch['script']=c['script'].split("\n\nСверка завершена")[0]+"\n\nПоступило уточнение. Директору проверить изменения перед следующей сводкой."
+        marker=CLOSED.search(c["script"])
+        check(marker,"Сверьте нестандартную отметку о закрытии вручную.")
+        patch["script"]=c["script"][:marker.start()]+REVIEW
     return patch
 def close(c,view,cycle,sha,sequence):
     e=view["editorial"]
@@ -69,9 +73,15 @@ def close(c,view,cycle,sha,sequence):
     check(proof.get("cycle")==cycle and proof.get("responses_sha256")==sha, "Ответы не соответствуют расписанию.")
     check(e["status"]=="synced" and not e["conflicts"] and e["plan"]["sequence"]==sequence,"Дождитесь синхронизации расписания.")
     message=f"Сверка завершена · 9 из 9 · расписание №{sequence} · {sha[:12]}"
-    if message in c['script']:return {}
-    check("Сверка завершена" not in c['script'],"В закрытой сводке есть изменения. Пересмотрите их вручную.")
-    return dict(script=c["script"]+"\n\n"+message)
+    # Manual changes in /plan update shots but leave the previous closing stamp intact.
+    body=c["script"].removesuffix(REVIEW)
+    marker=CLOSED.search(body)
+    if marker:
+        if marker.group(0)=="\n\n"+message:return {}
+        check(int(marker.group(1))<sequence,"Нужна новая версия расписания после уточнения.")
+        body=body[:marker.start()]
+    check("Сверка завершена" not in body,"Сверьте нестандартную отметку о закрытии вручную.")
+    return dict(script=body+"\n\n"+message)
 def main():
     p=argparse.ArgumentParser()
     sub=p.add_subparsers(dest="cmd",required=True)
@@ -110,10 +120,11 @@ def main():
             if e.code!=409:raise
             v=api()
     else:raise SystemExit("Карточка занята. Перечитайте её перед повтором.")
-    current=extract(card(api()))
+    latest=api()
+    current=extract(card(latest))
     check(current['cycle']==args.cycle,"Период изменился.")
     if args.cmd=="reply": check(current["answers"][args.dept]==args.response.strip(),"Ответ изменился.")
-    if args.cmd=="close": check(current['sha256']==args.sha and "Сверка завершена" in current['request'],"Проверьте итог.")
+    if args.cmd=="close": check(not close(card(latest), latest, args.cycle, args.sha, args.sequence),"Проверьте итог.")
     print(current['cycle'],args.cmd,"Ожидаются",current["missing"],current["sha256"])
 if __name__=="__main__":
     main()

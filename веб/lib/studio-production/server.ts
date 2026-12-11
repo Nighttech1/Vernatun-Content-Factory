@@ -1,3 +1,4 @@
+import { publishedReel, reelPublication } from "./reel-publications";
 import { intelligenceRoute } from "./intelligence";
 import { designFonts, designAnimations } from "./card-design";
 import { spawn } from "node:child_process";
@@ -227,6 +228,10 @@ async function chunkBody(req: Request, limit = CHUNK) {
 
 async function dispatch(req: Request, p: string[]) {
   const method = req.method;
+  if (p.length === 2 && p[0] === "reel-covers" && method === "GET") {
+    const { reelCover } = await import("./reel-covers");
+    return reelCover(p[1]);
+  }
   if (p.length === 2 && p[0] === "design-samples" && method === "GET") {
     const font = z.enum(designFonts).safeParse(p[1]);
     if (!font.success) fail("not_found",404);
@@ -238,6 +243,12 @@ async function dispatch(req: Request, p: string[]) {
   if (p.length === 2 && p[0] === "intelligence" && p[1] === "outcomes") {
     const {outcomeRoute}=await import("./intelligence-outcomes");
     return json(await outcomeRoute(req,store));
+  }
+  if (p.length === 1 && p[0] === "reel-publication" && method === "POST") {
+    const input = await body(req, publishedReel);
+    const data = await reelPublication(input, true);
+    if (!data) fail("not_found", 404);
+    return json(await store("openReelPublication",data));
   }
   if (p[0] === "intelligence") return json(await intelligenceRoute(req, p, store));
   if (p[0] === "prototypes") return json(await prototypeRoute(req, p, store));
@@ -251,6 +262,15 @@ async function dispatch(req: Request, p: string[]) {
   }
   if (p.length === 1 && p[0] === "catalog" && method === "GET") return json(await store("catalog"));
   if (method === "GET" && p.length === 2 && p[0] === "analytics" && slug.test(p[1])) return json(await store("formatAnalytics", {format: p[1]}));
+  if (p.length === 2 && p[0] === "own-reels" && p[1] === "tags" && method === "GET")
+    return json(await store("galleryTags"));
+  if (p.length === 3 && p[0] === "own-reels" && method === "PATCH") {
+    const [,kind,id] = p;
+    if (kind === "draft" && slug.test(id) || kind === "published" && /^ig-ours-[A-Za-z0-9_-]{1,160}$/.test(id)) {
+      const fields = await body(req,z.object({tags:z.array(z.string().trim().min(1).max(40)).max(16)}).strict());
+      return json(await store("tagOwnReel",{kind,id,...fields}));
+    }
+  }
   if (p.length === 3 && p[0] === "own-reels" && method === "DELETE") {
     const [,kind,id] = p;
     if (kind === "draft" && slug.test(id) || kind === "published" && /^ig-ours-[A-Za-z0-9_-]{1,160}$/.test(id))
@@ -308,7 +328,7 @@ async function dispatch(req: Request, p: string[]) {
     if (method === "GET") {
       const before = new URL(req.url).searchParams.get("before");
       if (before && !uuid.test(before)) fail("invalid_parameters",422);
-      return json(await store("readEditChat", {cardId,before}));
+      return json(await store("readEditChat", {cardId,before,publication:(await reelPublication({id:cardId}))?.publication}));
     }
     if (method === "POST") {
       const turn = await body(req, z.object({
@@ -317,7 +337,7 @@ async function dispatch(req: Request, p: string[]) {
         time: z.number().finite().nonnegative().optional(), activeSource: z.enum(["source","result"]).optional(),
       }).strict().refine(value => !(value.assetId && value.referenceId))
         .refine(value => value.intent === "render" || value.message.length <= 4000));
-      return json(await store("sendEditChat", { cardId, ...turn }));
+      return json(await store("sendEditChat", { cardId, ...turn, publication:(await reelPublication({id:cardId}))?.publication }));
     }
   }
   if (p[2] === "uploads" && p.length === 3 && method === "POST") return json(await store("upload", { cardId, ...await body(req, upload) }));
@@ -348,6 +368,11 @@ async function dispatch(req: Request, p: string[]) {
     const isAsset = p[2] === "assets" && p.length === 4;
     const isArtifact = p[2] === "jobs" && p[4] === "artifacts" && p.length === 6 && fileLabel.safeParse(p[5]).success;
     if (isAsset || isArtifact) {
+      if (new URL(req.url).searchParams.get("poster") === "1") {
+        const frame = await store("galleryPoster", {cardId, id, name:isAsset ? null : p[5]});
+        return new Response(method === "HEAD" ? null : new Uint8Array(Buffer.from(String(frame.jpeg),"base64")),
+          {headers:{"Content-Type":"image/jpeg","Cache-Control":"private, max-age=3600","X-Content-Type-Options":"nosniff"}});
+      }
       const info = await store("file", { cardId, id, name: isAsset ? null : p[5], download: new URL(req.url).searchParams.has("download") });
       return sendFile(req, info);
     }

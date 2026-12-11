@@ -119,3 +119,10 @@
   .galleryPage>header>p {display:none;}
   .galleryPage>header {gap:2px;padding-block:0;}
 }
+.heading .createLink {width:38px;min-height:38px;padding:0;}
+@container(max-width:235px){
+  .heading {flex-wrap:wrap;}
+  .heading .tabs {width:100%;justify-content:space-around;}
+  .heading .tabs button {flex:1;}
+  .heading .createLink {width:32px;min-height:32px;}
+}

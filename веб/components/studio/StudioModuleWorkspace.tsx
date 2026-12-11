@@ -103,14 +103,14 @@ function newDraftId(): string {
 function CreateReelButton({moduleId}: {moduleId: string}) {
   const router = useRouter();
   const intent = useRef("");
-  return <form method="get" action={`/studio/${moduleId}`} onSubmit={event => {
+  return <form data-inline-create={moduleId === "custom-reels" ? "true" : undefined} method="get" action={`/studio/${moduleId}`} onSubmit={event => {
     event.preventDefault();
     intent.current ||= crypto.randomUUID();
     router.push(`/studio/${moduleId}?edit=new&draft=${intent.current}`);
   }}>
     <input type="hidden" name="edit" value="new"/>
-    <button type="submit" data-testid="workspace-create-btn" className={gallery.createLink}>
-      <Plus aria-hidden size={17}/>{moduleId === "youtube-shorts" ? "Создать Shorts" : "Создать рилс"}
+    <button type="submit" data-testid="workspace-create-btn" className={gallery.createLink} title={moduleId === "youtube-shorts" ? "Создать Shorts" : "Создать рилс"} aria-label={moduleId === "youtube-shorts" ? "Создать Shorts" : "Создать рилс"}>
+      <Plus aria-hidden size={17}/>{moduleId === "youtube-shorts" && "Создать Shorts"}
     </button>
   </form>;
 }
@@ -483,7 +483,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
             <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] md:text-4xl">
               {mod?.label ?? moduleId}
             </h1>
-            {mod && reelEditor && format && <CreateReelButton moduleId={moduleId}/>}
+            {mod && reelEditor && !isCustomReels && format && <CreateReelButton moduleId={moduleId}/>}
             {mod ? (
               <div
                 data-testid="module-top-nav"
@@ -553,7 +553,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                 data-testid="workspace-dual-carousels"
                 className={isCustomReels || isReels ? gallery.lanes : "grid min-h-[28rem] grid-cols-1 gap-3 lg:grid-cols-2 lg:h-[calc(100dvh-11rem)] lg:min-h-0 lg:items-stretch"}
               >
-                {isCustomReels ? <ClubReels csrf={ownerCsrf} posts={ours} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading}/> : <VerticalPostCarousel
+                {isCustomReels ? <ClubReels create={<CreateReelButton moduleId={moduleId}/>} csrf={ownerCsrf} posts={ours} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading}/> : <VerticalPostCarousel
                   title="Наши"
                   tone="ours"
                   moduleId={moduleId}

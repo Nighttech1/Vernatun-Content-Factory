@@ -9,10 +9,10 @@ import styles from "./production.module.css";
 
 
 type Session = {configured: boolean; authenticated: boolean; publicDevelopment?: boolean; csrfToken?: string | null};
-type Publication = {id: string; title: string};
+type Publication = {id: string; title: string; origin?:string; code?:string; views?:number; likes?:number; shares?:number; comments?:number; saves?:number};
 const emptySession: Session = {configured: true, authenticated: false};
 
-export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onCards, publication}: {format: Format; publication?: Publication | null; onOwnerAccess?: (csrf: string | null | undefined) => void; editTarget?: string | null; draftId?:string; onCards?: (cards: CardSummary[]) => void}) {
+export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onCards, publication, referenceId}: {format: Format; referenceId?: string; publication?: Publication | null; onOwnerAccess?: (csrf: string | null | undefined) => void; editTarget?: string | null; draftId?:string; onCards?: (cards: CardSummary[]) => void}) {
   const reel = usesReelEditor(format.id);
   const editorId = editTarget && editTarget !== "new" ? editTarget : null;
   const opening = useRef<{id:string; result:Promise<{card:Card; session:Session}>} | null>(null);
@@ -92,7 +92,7 @@ export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onC
       {session?.authenticated && !session.publicDevelopment && <button type="button" disabled={busy} onClick={() => authenticate(true)}>Выйти</button>}
     </header>}
     {error && <p className={styles.error} role="alert">{error}</p>}
-    {!session && (error ? <button onClick={() => {setError(""); setSessionAttempt(n => n + 1);}}>Повторить подключение</button> : editTarget ? <div aria-label="Загрузка монтажной" aria-busy="true" className={styles.editorLoading}/> : <p role="status">Проверяем доступ…</p>)}
+    {!session && (error ? <button onClick={() => {setError(""); setSessionAttempt(n => n + 1);}}>Повторить подключение</button> : editTarget || referenceId || publication?.origin ? <div aria-label="Загрузка монтажной" aria-busy="true" className={styles.editorLoading}/> : <p role="status">Проверяем доступ…</p>)}
     {session && !session.configured && <p role="status">Доступ владельца ещё не настроен на сервере.</p>}
     {session?.configured && !session.authenticated && !session.publicDevelopment && <form className={styles.login} onSubmit={e => {e.preventDefault(); void authenticate(false);}}>
       <LockKeyhole size={18} aria-hidden="true" /><label>Пароль владельца<input autoComplete="current-password" type="password" id="production-create-entry" value={secret} data-testid="production-secret" onChange={e => setSecret(e.target.value)} required /></label>
@@ -101,9 +101,51 @@ export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onC
     {session?.authenticated && session.csrfToken && (reel && editTarget === "new" && draftId
       ? <NewReelDraft format={format} id={draftId} csrf={session.csrfToken} onExpired={expired}/>
       : editorId ? <ProductionCard key={editorId} id={editorId} initialCard={initialCard} format={format} csrf={session.csrfToken} onExpired={expired}/>
+      : referenceId || publication?.origin ? <ReelReview format={format} csrf={session.csrfToken} onExpired={expired} publication={publication} referenceId={referenceId}/>
       : <CardLibrary key={format.id} publication={publication} format={format} csrf={session.csrfToken} onExpired={expired} onCards={onCards}/>)}
 
   </section>;
+}
+
+function ReelReview({format,csrf,onExpired,publication,referenceId}: {
+  format:Format; csrf:string; onExpired:()=>void; publication?:Publication|null; referenceId?:string;
+}) {
+  const [card,setCard] = useState<Card>();
+  const [error,setError] = useState("");
+  const [attempt,retry] = useState(0);
+  useEffect(() => {
+    const ac = new AbortController();
+    const signal = ac.signal;
+    async function open() {
+      try {
+        setError("");
+        let result:Card;
+        if (referenceId) {
+          const linked = await productionRequest<CardSummary>("/prototypes/"+encodeURIComponent(referenceId)+"/draft",
+            {method:"POST", body:JSON.stringify({analysis:true}), signal}, csrf);
+          result = await productionRequest<Card>("/cards/"+encodeURIComponent(linked.id),{signal});
+        } else if (publication?.origin) {
+          const {origin,title,code,views,likes,shares,comments,saves} = publication;
+          result = await productionRequest<Card>("/reel-publication",
+            {method:"POST", body:JSON.stringify({id:origin,title,code,views,likes,shares,comments,saves}), signal}, csrf);
+        } else return;
+        if (signal.aborted) return;
+        if (result.format !== format.id) throw new Error("Эта карточка относится к другому модулю.");
+        setCard(result);
+      } catch (e) {
+        if (signal.aborted) return;
+        if (e instanceof ProductionError && e.status === 401) onExpired();
+        else setError(errorText(e));
+      }
+    }
+    if ((document as Document & {prerendering?:boolean}).prerendering)
+      document.addEventListener("prerenderingchange",open,{once:true});
+    else void open();
+    return () => { ac.abort(); document.removeEventListener("prerenderingchange",open); };
+  },[format.id,csrf,referenceId,publication,onExpired,attempt]);
+  if (card) return <ProductionCard id={card.id} initialCard={card} format={format} csrf={csrf} onExpired={onExpired}/>;
+  return error ? <div role="alert">{error} <button type="button" onClick={()=>retry(n=>n+1)}>Повторить</button></div>
+    : <div aria-label="Загрузка монтажной" aria-busy="true" className={styles.editorLoading}/>;
 }
 
 function NewReelDraft({format, id, csrf, onExpired}: {format:Format; id:string; csrf:string; onExpired:() => void}) {

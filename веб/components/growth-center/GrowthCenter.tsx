@@ -14,6 +14,7 @@ import { useGrowthWorkspace } from "./useGrowthWorkspace";
 import { motion, useReducedMotion } from "framer-motion";
 import { MonthSelector } from "./MonthSelector";
 import { MeetingRegistrations } from "./MeetingRegistrations";
+import { TeamJournal } from "./TeamJournal";
 import { PublishedTable } from "./PublishedTable";
 import { GrowthDynamics } from "./GrowthDynamics";
 import { useGrowthAnalytics } from "./useGrowthAnalytics";
@@ -118,6 +119,7 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
     </button>}
     <GrowthDynamics data={analytics.data} month={month} stage={selected} error={analytics.error} retry={analytics.retry} />
     <PublishedTable rows={publications} modules={moduleNames} month={month} loading={!analytics.data} error={analytics.error} />
+    <TeamJournal rows={analytics.data?.journal} month={month} moduleLabel={selectedFormat?.label} error={analytics.error} />
     {moduleId === "all" && <MeetingRegistrations />}
     <ClubReviews />
     <Link className={styles.button} href={`/plan?stage=${selectedStage}`}>Контент этого этапа в плане</Link>

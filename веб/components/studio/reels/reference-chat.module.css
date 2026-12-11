@@ -32,3 +32,6 @@
 .chat.montage .history :is(.user,.reply,.reply p),.chat.montage form textarea {color:#fff;}
 
 .montage .actions audio {max-width:100%;min-width:0;}
+
+.montage header select { background: var(--bg-card,#141820); color: var(--desk-gold); padding: 7px; border-radius: 8px; border: 1px solid var(--desk-line); max-width: 100%; }
+.review { display:grid; gap:4px; width:100%; line-height:1.4; }

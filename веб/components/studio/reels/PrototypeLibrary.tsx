@@ -232,10 +232,12 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
       const driveId = row.sourceUrl?.match(/^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/preview$/)?.[1];
       const cover = row.coverUrl || (driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w480` : undefined);
       return <ReelGalleryCard key={row.id} title={row.title} description={row.caption} cover={cover}
-        onRemove={() => remove(row)}
+        onRemove={() => remove(row)} video={row.mediaUrl} permalink={row.url}
+        editor={{catalog:tags,save:values=>save(row.id,{tags:values})}}
+        details={() => {setError(""); setSelected(row.id);}}
         pinned={row.pinned} tags={row.tags} byline={[row.intelligence && intelSummary(row.intelligence), row.intelligence && row.publishedAt && date.format(new Date(row.publishedAt)), row.author && "@" + row.author.replace(/^@/, ""), row.comparison && liftLabel(row)].filter(Boolean).join(" · ")}
         counts={driveId ? undefined : {likes: row.likes, views: row.views, sends: row.sends}}
-        onOpen={() => {setError(""); setSelected(row.id);}}/>;
+        onOpen={() => window.location.assign("?reference="+encodeURIComponent(row.id))}/>;
     })}
     {!rows.length && <p className={styles.empty}>{!data ? (error ? "Список недоступен" : "Загрузка прототипов…") : all.length ? "По этому фильтру рилсов пока нет." : "Добавьте ссылку на первый рилс. Здесь же появятся рекомендации для клуба."}</p>}</div>
     {detail && <PrototypeDetail key={detail.id} catalog={tags} item={detail} busy={busy} error={error} save={fields => save(detail.id,fields)}

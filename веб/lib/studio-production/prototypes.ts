@@ -46,8 +46,8 @@ export async function prototypeRoute(req: Request, parts: string[], store: Store
     return store("prototypeDetail", {id,review:true});
   }
   if (parts.length === 3 && parts[2] === "draft" && req.method === "POST" && z.string().uuid().safeParse(id).success) {
-    await read(req, z.object({}).strict());
-    return store("prototypeOpenDraft", { id });
+    const {analysis} = await read(req, z.object({analysis:z.boolean().optional()}).strict());
+    return store("prototypeOpenDraft", { id,analysis });
   }
   if (parts.length === 3 && parts[2] === "brief" && req.method === "POST" && z.string().uuid().safeParse(id).success) {
     const { reply } = await read(req, z.object({reply: z.string().trim().min(1).max(12000)}).strict());

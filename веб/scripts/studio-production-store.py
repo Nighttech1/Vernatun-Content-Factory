@@ -90,8 +90,10 @@ def db_open():
     CREATE TABLE IF NOT EXISTS drive_transfers(asset TEXT PRIMARY KEY, receipt TEXT, cleaned INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS upload_chunks(asset TEXT, offset INTEGER, size INTEGER, sha TEXT NOT NULL, PRIMARY KEY(asset,offset));
     CREATE TABLE IF NOT EXISTS card_design(card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE, styles TEXT NOT NULL, guide TEXT);
+    CREATE TABLE IF NOT EXISTS reel_post_tags(id TEXT PRIMARY KEY,tags TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reel_card_tags(card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,tags TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reel_gallery_removed(kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(kind,id));
+    CREATE TABLE IF NOT EXISTS reel_publication_reviews(card TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE, payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reel_draft_sources(card TEXT PRIMARY KEY,ref TEXT NOT NULL,title TEXT NOT NULL,url TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reel_shoot_plans(card TEXT PRIMARY KEY, revision INTEGER NOT NULL, script TEXT NOT NULL, shots TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS reel_draft_chat_archive(card TEXT NOT NULL,id TEXT NOT NULL,turn TEXT NOT NULL,PRIMARY KEY(card,id));
@@ -1358,6 +1360,16 @@ def requests_rough_cut(message):
 def edit_chat(db, c, p):
     require(c["format"] in REEL_EDITOR_FORMATS, "not_found", 404)
     linked = linked_prototype(db, c)
+    review = p.get("publication")
+    if not review and db.execute("SELECT 1 FROM sqlite_master WHERE name='reel_publication_reviews'").fetchone():
+        saved = db.execute("SELECT payload FROM reel_publication_reviews WHERE card=?", (c["id"],)).fetchone()
+        if saved:
+            review = json.loads(saved[0])
+    if not review and linked and db.execute("SELECT 1 FROM sqlite_master WHERE name='reel_prototype_metrics'").fetchone():
+        from studio_prototypes import READ_PROTOTYPES, metric_view
+        row = db.execute(READ_PROTOTYPES + " WHERE p.id=?", (linked["id"],)).fetchone()
+        if row:
+            review = {"kind":"reference", "url":row["url"], "author":row["author"], **metric_view(row)}
     def turns():
         ref_card = "ref-" + linked["id"] if linked and c["id"] == "prototype-" + linked["id"] else None
         live = chat_turns(db.execute("""SELECT * FROM jobs WHERE (card=? AND (type='reel_edit_chat' OR (type='reel_rough_cut' AND json_type(payload,'$.context.chatBuild')='array')))
@@ -1376,13 +1388,13 @@ def edit_chat(db, c, p):
                 break
             size += next_size
             start -= 1
-        return {"turns":history[start:end],"hasOlder":start > 0}
+        return {"turns":history[start:end],"hasOlder":start > 0,"review":review}
 
     history = turns()
     if p["op"] == "readEditChat":
         return page(history)
 
-    signature = hashlib.sha256(encoded({k:v for k,v in sorted(p.items()) if k != "requestId"}).encode()).hexdigest()
+    signature = hashlib.sha256(encoded({k:v for k,v in sorted(p.items()) if k not in ("requestId","publication")}).encode()).hexdigest()
     replay = db.execute("SELECT signature FROM requests WHERE card=? AND id=?", (c["id"], p["requestId"])).fetchone()
     if replay:
         require(replay["signature"] == signature, "id_conflict", 409)
@@ -1454,6 +1466,8 @@ def edit_chat(db, c, p):
         if reference:
             ctx["intelReference"] = json.loads(reference["context"])
             ctx["approvedStoryRevision"] = story.approved_version(db,c["id"])
+        if review:
+            ctx["metrics"] = review
         ctx["applyShootingPlan"] = True
         ctx["shootingPlan"] = get_shoot_plan(db,c["id"])
         payload = {"jobId":jid, "type":"reel_edit_chat", "cardId":c["id"],
@@ -1526,8 +1540,71 @@ def reference_chat(db, p):
     return {"turns":turns()} if p["op"] == "sendReferenceChat" else {"turns":history}
 
 
+def gallery_summary(db, row):
+    summary = {**dict(row), "tags":json.loads(row["tags"] or "[]")}
+    del summary["links"]
+    if row["format"] not in REEL_EDITOR_FORMATS:
+        return summary
+    # Resolve only the latest successful render, not every job or chat transcript.
+    renders = db.execute("""SELECT id, card, type, created, approved, parent, '' AS notes FROM jobs
+        WHERE card=? AND type IN ('reel_rough_cut','reel_motion','reel_revision','reel_render')
+        ORDER BY created DESC, id DESC""", (row["id"],))
+    for render in renders:
+        with contextlib.suppress(Problem, OSError, ValueError):
+            if not (ROOT/"results"/(render["id"]+".json")).is_file():
+                continue
+            view = status(render)
+            if view["status"] != "succeeded":
+                continue
+            if view.get("coverUrl"):
+                return {**summary,"coverUrl":view["coverUrl"]}
+            if view.get("playbackUrl") and (ROOT/"jobs"/render["id"]/"output"/"master.mp4").is_file():
+                return {**summary, "previewUrl":view["playbackUrl"], "coverUrl":view["playbackUrl"]+"?poster=1"}
+    if summary.get("coverUrl"):
+        return summary
+    source = db.execute("""SELECT id, json_extract(info,'$.mime') AS mime FROM assets
+        WHERE card=? AND digest IS NOT NULL AND json_extract(info,'$.driveVideo') IS NULL
+        AND json_extract(info,'$.role') IN ('footage','reference')
+        AND (json_extract(info,'$.mime') LIKE 'video/%' OR json_extract(info,'$.mime') LIKE 'image/%')
+        ORDER BY json_extract(info,'$.role')='footage' DESC, touched ASC LIMIT 1""", (row["id"],)).fetchone()
+    if source:
+        url = f'/api/studio-production/cards/{row["id"]}/assets/{source["id"]}'
+        summary["coverUrl"] = url + "?poster=1"
+        if source["mime"].startswith("video/"):
+            summary["previewUrl"] = url
+    else:
+        reference = linked_prototype(db,row)
+        if reference:
+            summary["previewPermalink"] = reference["url"]
+        elif row["id"].startswith("pub-") and json.loads(row["links"]):
+            summary["previewPermalink"] = json.loads(row["links"])[0].get("url")
+    return summary
+
+
+def gallery_poster(info):
+    # Reuse the normal per-card file lookup. No generated images remain on disk.
+    source = ROOT/info["relative"]
+    require(info["mime"].startswith(("image/","video/")) and ROOT in source.parents
+            and source.resolve() == source and source.is_file() and source.stat().st_nlink == 1, "not_found",404)
+    args = ["ffmpeg","-nostdin","-v","error","-max_streams","64",
+            "-format_whitelist","mov,matroska,webm,avi,jpeg_pipe,png_pipe,webp_pipe",
+            "-protocol_whitelist","file","-threads","1","-i",str(source),
+            "-an","-sn","-dn","-map","0:v:0","-frames:v","1","-filter_threads","1",
+            "-vf","scale=480:854:force_original_aspect_ratio=decrease","-threads","1",
+            "-c:v","mjpeg","-q:v","4","-f","image2pipe","pipe:1"]
+    try:
+        proc = subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                              timeout=8,preexec_fn=probe_limits)
+    except (OSError, subprocess.TimeoutExpired):
+        raise Problem("not_found",404)
+    require(proc.returncode == 0 and 0 < len(proc.stdout) <= 1024**2,"not_found",404)
+    return {"jpeg":base64.b64encode(proc.stdout).decode("ascii")}
+
+
 def run(p):
     op = p["op"]
+    if op == "galleryPoster":
+        return gallery_poster(run({**p, "op":"file","download":False}))
     if op in {"intelligenceReadSettings", "intelligenceSaveSettings", "intelligenceReadRuns", "intelligenceReadEdition", "intelligenceStart"}:
         sys.path.insert(0, str(REPO / "shared/studio-production"))
         from intelligence_config import config_operation, ConfigError
@@ -1599,6 +1676,28 @@ def run(p):
             return {"cards": cards, "assets": assets, "stages": [
                 {"id": stage["id"], "label": stage["label"], "count": stages.get(stage["id"], 0)}
                 for stage in spec["stages"]]}
+        if op == "galleryTags":
+            from studio_prototypes import ensure_tag_catalog
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                ensure_tag_catalog(db)
+                return {"posts": {r[0]: json.loads(r[1]) for r in db.execute("SELECT id,tags FROM reel_post_tags")},
+                        "catalog": [r[0] for r in db.execute("SELECT name FROM reel_tags ORDER BY name")],
+                        "hidden": [r[0] for r in db.execute("SELECT id FROM reel_gallery_removed WHERE kind='published'")]}
+        if op == "tagOwnReel":
+            from studio_prototypes import ensure_tag_catalog, clean_tags, catalog_tags
+            tags = clean_tags(p["tags"])
+            require(tags is not None, "invalid_parameters", 422)
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                ensure_tag_catalog(db)
+                tags = catalog_tags(db, tags)
+                if p["kind"] == "draft":
+                    require(card_row(db, p["id"])["format"] in REEL_EDITOR_FORMATS, "not_found", 404)
+                    db.execute("INSERT OR REPLACE INTO reel_card_tags(card,tags) VALUES(?,?)", (p["id"], encoded(tags)))
+                else:
+                    db.execute("INSERT OR REPLACE INTO reel_post_tags(id,tags) VALUES(?,?)", (p["id"], encoded(tags)))
+            return {"tags": tags}
         if op == "removeOwnReel":
             kind, item_id = p["kind"], p["id"]
             with db:
@@ -1619,8 +1718,8 @@ def run(p):
             return {"cards": [{**dict(row), "tags": json.loads(row["tags"] or "[]")} for row in rows]}
         if op == "cards":
             f = format_spec(p["format"])["id"] if p.get("format") else None
-            return {"cards": [{**dict(row), "tags": json.loads(row["tags"] or "[]")} for row in db.execute("""
-                SELECT c.id, c.title, c.format, t.tags, substr(c.brief, 1, 600) AS brief,
+            return {"cards": [gallery_summary(db,row) for row in db.execute("""
+                SELECT c.id, c.title, c.format, c.links, t.tags, substr(c.brief, 1, 600) AS brief,
                   (SELECT json_extract(a.info, '$.coverUrl') FROM assets a
                    WHERE a.card = c.id AND a.digest IS NOT NULL
                      AND json_extract(a.info, '$.role') = 'footage'
@@ -1630,6 +1729,24 @@ def run(p):
                 AND NOT EXISTS (SELECT 1 FROM reel_gallery_removed h WHERE h.kind='draft' AND h.id=c.id)
                 ORDER BY c.rowid DESC
             """, (f, f))]}
+        if op == "openReelPublication":
+            id = p["id"]
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if p.get("preferredId") and db.execute("SELECT 1 FROM cards WHERE id=? AND format='custom-reels'",(p["preferredId"],)).fetchone():
+                    id = p["preferredId"]
+                existing = db.execute("SELECT format FROM cards WHERE id=?", (id,)).fetchone()
+                if not existing:
+                    require(re.fullmatch(r"pub-[a-f0-9]{32}",id), "not_found",404)
+                    require(db.execute("SELECT COUNT(*) FROM cards").fetchone()[0] < 2000,"limit_reached",409)
+                    url = p["publication"].get("url")
+                    links = [{"url":url,"comment":"Наша публикация в Instagram"}] if url else []
+                    db.execute("INSERT INTO cards VALUES(?,?,?,?,?)", (id,"custom-reels",p["title"],"",encoded(links)))
+                    db.execute("INSERT OR IGNORE INTO reel_gallery_removed VALUES('draft',?)", (id,))
+                else:
+                    require(existing["format"] == "custom-reels", "id_conflict",409)
+                db.execute("INSERT OR REPLACE INTO reel_publication_reviews VALUES(?,?)", (id, encoded(p["publication"])))
+            return card_view(db,card_row(db,id))
         if op == "create":
             id = p.get("id") or str(uuid4())
             with db:

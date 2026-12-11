@@ -102,7 +102,12 @@ export function ReelEditDesk({designPanel, card, csrf, onExpired, refresh, onBui
   const originating: MonitorSource | undefined = ref ? {
     key:"ref-"+ref.id, title:ref.title, referenceId:ref.id, original:ref.url, embed:embedUrl(ref.url) || undefined,
   } : undefined;
-  const materials = originating ? [originating,...own] : own;
+  const original = card.id.startsWith("pub-") ? card.links.find(link => embedUrl(link.url))?.url : undefined;
+  const published: MonitorSource | undefined = original ? {
+    key:"pub-"+card.id, title:card.title, original, embed:embedUrl(original) || undefined,
+  } : undefined;
+  const primary = published ?? originating;
+  const materials = primary ? [primary,...own] : own;
   const source = materials.find(item => item.key === sourceKey) || materials[0];
   const result = results.find(s => s.key === resultKey) || results[0];
   const selectedMaster = card.jobs.find(j => j.id === result?.jobId && ["reel_render","reel_revision"].includes(j.type));

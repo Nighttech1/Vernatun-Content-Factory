@@ -7,14 +7,14 @@ type Reel = {analyticsId:string; code?:string; url?:string; title:string; aliase
 const labels = {views:"Просмотры",shares:"Пересылки",likes:"Лайки",comments:"Комментарии",reposts:"Репосты",saves:"Сохранения"} as const;
 const date = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"long",timeZone:"Europe/Moscow"});
 const stamp = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
-export function usePublishedReels(enabled=true) {
+export function usePublishedReels(enabled=true,gallery=false) {
   const [items,setItems] = useState<Reel[]>([]);
   useEffect(()=>{
     if (!enabled) return;
     const controller = new AbortController();
     const refresh = async () => {
       try {
-        const response = await fetch("/api/growth-workspace/published-reels",{cache:"no-store",signal:controller.signal});
+        const response = await fetch("/api/growth-workspace/published-reels"+(gallery?"?gallery=1":""),{cache:"no-store",signal:controller.signal});
         if (!response.ok) { if (response.status===401) setItems([]); return; }
         const data = await response.json();
         if (!controller.signal.aborted && Array.isArray(data)) setItems(data);
@@ -23,7 +23,7 @@ export function usePublishedReels(enabled=true) {
     void refresh();
     window.addEventListener("focus",refresh);
     return ()=>{controller.abort();window.removeEventListener("focus",refresh);};
-  },[enabled]);
+  },[enabled,gallery]);
   return enabled ? items : [];
 }
 export function matchesPublication(r:Reel,item:{id:string; title:string; permalink?:string; publication?:{url:string}|null}) {
