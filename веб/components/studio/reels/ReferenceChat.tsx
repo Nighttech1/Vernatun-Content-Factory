@@ -188,7 +188,7 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
           {turn.planStatus === "conflict" && <small>Сценарий уже изменился. Попросите внести правку ещё раз.</small>}
           {turn.planStatus === "invalid" && <small>Не удалось применить правки сценария.</small>}
         </div> : <div className={styles.status}>
-          {turn.error || (turn.montage && active(turn) ? (turn.status === "queued" ? "Монтаж в очереди" : "Собираю первую версию") : statusLabel[turn.status]) || turn.status}
+          <span role="status">{turn.error || (turn.montage && active(turn) ? (turn.status === "queued" ? "Монтаж в очереди" : "Собираю первую версию") : statusLabel[turn.status]) || turn.status}</span>
           {turn.errorCode && ["auth_required", "astra_unavailable"].includes(turn.errorCode) &&
             <a href={enrollment} target="_blank" rel="noreferrer">Подключить подписку ChatGPT</a>}
           {turn.montage && active(turn) && <button type="button" disabled={sending || !csrfToken}
