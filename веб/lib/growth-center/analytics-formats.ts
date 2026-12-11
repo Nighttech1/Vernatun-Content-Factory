@@ -2,6 +2,8 @@ import { analyticsReport, AnalyticsError } from "./analytics-store";
 import { displayFormats } from "../studio-production/display-catalog";
 import { instagramPostKey } from "./media-results";
 import { getWorkspaceStore } from "./workspace-store";
+import { publicationRegister } from "./publication-register";
+import { buildPublications } from "./published-content";
 import { releaseModuleId } from "./release-format";
 
 async function readWorkspaceCards() {
@@ -30,7 +32,7 @@ async function readFormats() {
     if (shortcode && !aliases.has(shortcode)) { cards.set(shortcode, group); aliases.set(shortcode, card.id); }
     if (shortcode) aliases.set(card.id, aliases.get(shortcode)!);
   }
-  return { ids, cards: Object.fromEntries(cards), aliases: Object.fromEntries(aliases) };
+  return { ids, snapshot, cards: Object.fromEntries(cards), aliases: Object.fromEntries(aliases) };
 }
 
 // A fast-changing dashboard should not reopen the shared workspace once per viewer.
@@ -49,9 +51,13 @@ export function analyticsFormats() {
 export async function dashboardReport(month: string, moduleId: string, latestClub = false) {
   const formats = await analyticsFormats();
   if (moduleId !== "all" && !formats.ids.has(moduleId)) throw new AnalyticsError("invalid_module");
-  const read = (period: string) => analyticsReport(period, undefined, moduleId, formats.cards, formats.aliases);
+  const read = async (period: string) => {
+    const data = await analyticsReport(period, undefined, moduleId, formats.cards, formats.aliases);
+    const publications = buildPublications(data, formats.snapshot, formats.cards, publicationRegister());
+    return {...data, publications};
+  };
   const report = await read(month);
-  if (latestClub && moduleId === "all" && report.previousAvailableMonth &&
+  if (latestClub && moduleId === "all" && report.previousAvailableMonth && !report.publications.length &&
       Object.values(report.counts).every(value => value === null)) {
     return read(report.previousAvailableMonth);
   }

@@ -6,7 +6,22 @@ export type MediaFunnelMetrics = Record<"views" | "likes" | "shares" | "saves" |
 type ReportedMonth = { revision: number; recordedAt: string };
 export type AnalyticsPeriod = { key: string; reportedFact?: ReportedMonth; metrics?: MediaFunnelMetrics; counts: Counts; reach: ReachBreakdown };
 
+export type PublishedContent = {
+  id: string;
+  title: string;
+  date: string;
+  moduleId: string;
+  editorId?: string;
+  code?: string;
+  measuredAt?: string;
+  reposts?: number;
+  metrics: Partial<MediaFunnelMetrics>;
+  counts?: Counts;
+};
+
 export type GrowthAnalytics = {
+  publications?: PublishedContent[];
+  publishedDays?: Record<string, string>;
   previousAvailableMonth?: string | null;
   reportedFact?: ReportedMonth | null;
   module?: string;

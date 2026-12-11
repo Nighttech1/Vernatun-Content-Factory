@@ -9,11 +9,12 @@ import styles from "./production.module.css";
 
 
 type Session = {configured: boolean; authenticated: boolean; publicDevelopment?: boolean; csrfToken?: string | null};
+type Publication = {id: string; title: string};
 const emptySession: Session = {configured: true, authenticated: false};
 
-export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onCards}: {format: Format; onOwnerAccess?: (csrf: string | null | undefined) => void; editTarget?: string | null; draftId?:string; onCards?: (cards: CardSummary[]) => void}) {
+export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onCards, publication}: {format: Format; publication?: Publication | null; onOwnerAccess?: (csrf: string | null | undefined) => void; editTarget?: string | null; draftId?:string; onCards?: (cards: CardSummary[]) => void}) {
   const reel = usesReelEditor(format.id);
-  const editorId = reel && editTarget && editTarget !== "new" ? editTarget : null;
+  const editorId = editTarget && editTarget !== "new" ? editTarget : null;
   const opening = useRef<{id:string; result:Promise<{card:Card; session:Session}>} | null>(null);
   const [initialCard,setInitialCard] = useState<Card | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -26,7 +27,7 @@ export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onC
     const controller = new AbortController();
     async function connect() {
       const signal = controller.signal;
-      if (editorId) {
+      if (editorId && reel) {
         try {
           if (opening.current?.id !== editorId) {
             const result = productionRequest<{card:Card; session:Session}>("/reel-editor/"+encodeURIComponent(editorId));
@@ -50,7 +51,7 @@ export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onC
     }
     connect().catch(err => { if (!controller.signal.aborted) setError(errorText(err)); });
     return () => controller.abort();
-  }, [sessionAttempt,editorId,format.id]);
+  }, [sessionAttempt,editorId,format.id,reel]);
 
   const expired = useCallback(() => {
     setSecret("");
@@ -100,7 +101,7 @@ export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onC
     {session?.authenticated && session.csrfToken && (reel && editTarget === "new" && draftId
       ? <NewReelDraft format={format} id={draftId} csrf={session.csrfToken} onExpired={expired}/>
       : editorId ? <ProductionCard key={editorId} id={editorId} initialCard={initialCard} format={format} csrf={session.csrfToken} onExpired={expired}/>
-      : <CardLibrary key={format.id} format={format} csrf={session.csrfToken} onExpired={expired} onCards={onCards}/>)}
+      : <CardLibrary key={format.id} publication={publication} format={format} csrf={session.csrfToken} onExpired={expired} onCards={onCards}/>)}
 
   </section>;
 }
@@ -138,11 +139,11 @@ function NewReelDraft({format, id, csrf, onExpired}: {format:Format; id:string; 
     : <div aria-label="Создание черновика" aria-busy="true" className={styles.editorLoading}/>;
 }
 
-function CardLibrary({format, csrf, onExpired, onCards}: {format: Format; csrf: string; onExpired: () => void; onCards?: (cards: CardSummary[]) => void}) {
+function CardLibrary({format, csrf, onExpired, onCards, publication}: {format: Format; publication?: Publication | null; csrf: string; onExpired: () => void; onCards?: (cards: CardSummary[]) => void}) {
   const [cards, setCards] = useState<CardSummary[]>([]);
   useEffect(() => {onCards?.(cards);}, [cards, onCards]);
   const [id, setId] = useState("");
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(publication?.title ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -156,21 +157,27 @@ function CardLibrary({format, csrf, onExpired, onCards}: {format: Format; csrf: 
     productionRequest<{cards: CardSummary[]}>(`/cards?format=${encodeURIComponent(format.id)}`, {signal: controller.signal})
       .then(({cards: rows}) => {
         if (controller.signal.aborted) return;
-        setCards(rows); setId(prev => rows.some(card => card.id === prev) ? prev : rows[0]?.id || ""); setError("");
+        setCards(rows);
+        setId(prev => {
+          const requested = publication?.id ?? prev;
+          if (rows.some(card => card.id === requested)) return requested;
+          return publication ? "" : rows[0]?.id || "";
+        });
+        setError("");
       }).catch(err => {
         if (controller.signal.aborted) return;
         if (err instanceof ProductionError && err.status === 401) onExpired();
         else setError(errorText(err));
       }).finally(() => {if (!controller.signal.aborted) setLoading(false);});
     return () => controller.abort();
-  }, [format.id, onExpired, attempt]);
+  }, [format.id, onExpired, attempt, publication?.id]);
 
   async function createCard() {
     const name = title.trim();
     if (!name || createLock.current) return;
     createLock.current = true; setBusy(true); setError("");
     try {
-      if (requestId.current?.title !== name) requestId.current = {title: name, id: crypto.randomUUID()};
+      if (requestId.current?.title !== name) requestId.current = {title: name, id: publication?.id ?? crypto.randomUUID()};
       const newId = requestId.current.id;
       let row: CardSummary;
       try {
@@ -192,17 +199,17 @@ function CardLibrary({format, csrf, onExpired, onCards}: {format: Format; csrf: 
 
   const reel = usesReelEditor(format.id);
   return <>
-    {!reel && <div className={styles.library}>
-      <label>Карточка производства<select id="production-card-select" data-testid="production-card-select" value={id} disabled={loading || !cards.length || busy} onChange={e => setId(e.target.value)}>
+    {(publication ? !id && !loading : !reel) && <div className={styles.library}>
+      {!publication && <label>Карточка производства<select id="production-card-select" data-testid="production-card-select" value={id} disabled={loading || !cards.length || busy} onChange={e => setId(e.target.value)}>
         {!cards.length && <option value="">{loading ? "Загрузка карточек…" : "Карточек пока нет"}</option>}
         {cards.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-      </select></label>
+      </select></label>}
       <form onSubmit={e => {e.preventDefault(); void createCard();}}>
         <label>Название новой карточки<input id="production-create-entry" data-testid="production-card-title" value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required/></label>
         <button type="submit" className={styles.primary} data-testid="production-create" disabled={loading || busy || !title.trim()}>Создать карточку</button>
       </form>
     </div>}
     {error && <div role="alert" className={styles.error}>{error} <button onClick={() => setAttempt(n => n + 1)}>Обновить список</button></div>}
-    {!reel && id && <ProductionCard key={id} id={id} format={format} csrf={csrf} onExpired={onExpired}/>}
+    {(!reel || publication) && id && <ProductionCard key={id} id={id} format={format} csrf={csrf} onExpired={onExpired}/>}
   </>;
 }

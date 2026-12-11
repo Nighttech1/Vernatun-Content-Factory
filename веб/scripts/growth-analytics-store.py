@@ -352,6 +352,11 @@ def report(db, month, module, formats, aliases):
     media_periods(db, "day", days, module)
     media_periods(db, "week", weeks, module)
     impact_metrics = media_periods(db, "month", months, module, month)
+    published_days = dict(db.execute("""
+        SELECT f.owner, MIN(m.published_day) FROM media_observations m
+        JOIN card_formats f USING(card)
+        WHERE m.published_day IS NOT NULL AND (?='all' OR f.format=?)
+        GROUP BY f.owner""", (module, module)))
     comparison = {}
     monthly = format_stages("month")
     for fmt, stage, count in db.execute(monthly + """
@@ -371,7 +376,7 @@ def report(db, month, module, formats, aliases):
     reported_fact = months[-1].get("reportedFact")
     if reported_fact:
         latest_updates.append(reported_fact["recordedAt"])
-    return {"previousAvailableMonth": previous_available, "reportedFact": reported_fact, "module": module, "metrics": months[-1]["metrics"], "impactMetrics": impact_metrics, "comparison": comparison, "month": month, "counts": months[-1]["counts"], "reach": months[-1]["reach"],
+    return {"publishedDays": published_days, "previousAvailableMonth": previous_available, "reportedFact": reported_fact, "module": module, "metrics": months[-1]["metrics"], "impactMetrics": impact_metrics, "comparison": comparison, "month": month, "counts": months[-1]["counts"], "reach": months[-1]["reach"],
             "months": months, "weeks": weeks, "days": days, "impact": impact, "sources": sources,
             "updatedAt": max(latest_updates, default=None)}
 

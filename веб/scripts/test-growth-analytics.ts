@@ -30,6 +30,8 @@ async function testAnalyticsWhilePlanLocked(directory: string) {
   // before any state.json exists and legacy format/publication resolution.
   const workspaceDir = path.join(directory, "locked-plan");
   await mkdir(workspaceDir);
+  const originalSync = process.env.GROWTH_EDITORIAL_SYNC;
+  process.env.GROWTH_EDITORIAL_SYNC = "0";
   const originalRoot = process.env.STUDIO_REPO_ROOT;
   const originalDirectory = process.env.GROWTH_WORKSPACE_DATA_DIR;
   process.env.GROWTH_WORKSPACE_DATA_DIR = workspaceDir;
@@ -69,7 +71,21 @@ async function testAnalyticsWhilePlanLocked(directory: string) {
     const result = await get();
     assert.equal(result.status, 200, await result.clone().text());
     assert.deepEqual((await result.json()).counts, counts);
-    const latest = await dashboardReport("2026-09", "all", true);
+    const populated = await dashboardReport("2026-09", "all", true);
+    assert.equal(populated.month, "2026-09");
+    assert.equal(populated.publications[0].id, published.id);
+    const {buildPublications} = await import("../lib/growth-center/published-content");
+    const {averageMetric} = await import("../components/growth-center/funnel-display");
+    const post = {id:"FixtureLocked1",code:"FixtureLocked1",moduleId:"custom-reels",title:"Fixture",date:"2026-09-01",metrics:{views:10,likes:0}};
+    const register = [post,{...post,id:"CAR",code:"CAR",moduleId:"carousel-engine",metrics:{views:20}},
+      {...post,id:"old",code:"old",date:"2026-08-01"}];
+    const rows = buildPublications(populated,[published],{[published.id]:post.moduleId},register);
+    assert.equal(rows.length,2);
+    assert.equal(averageMetric(rows,"views"),15);
+    assert.equal(averageMetric(rows,"likes"),0);
+    assert.equal(averageMetric(rows,"shares"),null);
+    assert.equal(buildPublications({...populated,module:"custom-reels"},[],{},register).length,1);
+    const latest = await dashboardReport("2026-10", "all", true);
     assert.equal(latest.month, "2026-08", "The first dashboard view shows the last recorded club month");
     assert.deepEqual(latest.counts, counts);
     const explicitMonth = await dashboardReport("2026-09", "all");
@@ -97,6 +113,8 @@ async function testAnalyticsWhilePlanLocked(directory: string) {
     assert.equal(noStorage.status, 503);
     assert.deepEqual(await noStorage.json(), { error: "analytics_storage_unavailable" });
   } finally {
+    if (originalSync === undefined) delete process.env.GROWTH_EDITORIAL_SYNC;
+    else process.env.GROWTH_EDITORIAL_SYNC = originalSync;
     if (originalRoot === undefined) delete process.env.STUDIO_REPO_ROOT;
     else process.env.STUDIO_REPO_ROOT = originalRoot;
     if (originalDirectory === undefined) delete process.env.GROWTH_WORKSPACE_DATA_DIR;

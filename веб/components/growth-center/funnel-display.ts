@@ -104,3 +104,8 @@ export function analyticsModuleId(moduleId: string | null | undefined) {
   if (!moduleId || moduleId === "posters" || moduleId === "word-cards") return "all";
   return moduleId;
 }
+
+export function averageMetric(rows: Values[], id: FunnelMetricId) {
+  const values = rows.map(row => metricValue(row,id)).filter(value => value !== null);
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+}
