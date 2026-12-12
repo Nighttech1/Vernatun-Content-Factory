@@ -5,6 +5,8 @@ description: Runs the complete Reels department in one owner request using named
 
 # Reels department runbook
 
+Для Reels «Вернатуна» с идеи до проверки после выхода применяй [регламент проверки рисков](../../../projects/vernatun/departments/reel/SAFETY.md) на каждом этапе, включая срочные изменения. Фиксируй результат по версии. Открытый риск требует правки или остановки выпуска до повторной проверки. Не обещай защиты от жалоб.
+
 ## Hard operating rule
 
 The `reel-lead` is the department head and quality owner. For every assignment it invokes each specialist role below as a separate named subagent if the host supports actual subagents. If actual subagents are unavailable, it may wear the masks sequentially, but must disclose that these were role passes rather than independent agents. Never claim a tool/render was run when it was not.
