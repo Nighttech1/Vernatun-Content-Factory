@@ -1,3 +1,4 @@
+import { queueResponse } from "@/lib/articles/queue";
 import { liveSpeech } from "./live-speech";
 import { publishedReel, reelPublication } from "./reel-publications";
 import { intelligenceRoute } from "./intelligence";
@@ -135,6 +136,10 @@ export async function handleStudio(request: Request, parts: string[]) {
     if (request.method === "GET" || request.method === "HEAD") {
       const auth = await getWorkspaceAuth(authRequest(request), studioEnv(), sessionStore);
       if (!auth.authenticated) fail(auth.configured ? "authentication_required" : "workspace_auth_not_configured", auth.configured ? 401 : 503);
+      if (parts[0] === "articles") {
+        if ("developmentSession" in auth) fail("authentication_required", 401);
+        return await queueResponse(parts.slice(1));
+      }
       if (parts[0] === "reel-editor" && parts.length === 2 && slug.test(parts[1])) {
         return json({card:await store("card", {cardId:parts[1]}), session:{
           configured:auth.configured, authenticated:auth.authenticated, csrfToken:auth.csrfToken,

@@ -522,7 +522,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
         </header>
 
         {catalogUnavailable && <p role="status">Производственная карточка недоступна. Серверу нужен каталог форматов из STUDIO_REPO_ROOT.</p>}
-        {moduleId === "site-articles" && <ArticleChannels publications={articlePublications}/>}
+        {(moduleId === "site-articles" || moduleId === "tg-articles") && <ArticleChannels session={format ? ownerCsrf : null} publications={articlePublications}/>}
         {!reelEditor && productionPanel}
         {isShorts && <ClubReels csrf={ownerCsrf} posts={[]} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={false} shorts/>}
 

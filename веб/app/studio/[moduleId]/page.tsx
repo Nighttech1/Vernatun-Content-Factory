@@ -53,6 +53,6 @@ export default async function StudioModulePage({
       {format ? <ProductionPanel key={moduleId+"-"+(draftId ?? target ?? referenceId ?? external?.id)} format={format} publication={external} referenceId={referenceId} editTarget={target} draftId={draftId}/> : <p role="alert">Не удалось загрузить каталог производства.</p>}
     </div>;
   }
-  const publications = moduleId === "site-articles" ? await sitePublications() : undefined;
+  const publications = (moduleId === "site-articles" || moduleId === "tg-articles") ? await sitePublications() : undefined;
   return <StudioModulePageClient articlePublications={publications} moduleId={moduleId} catalogUnavailable={!formats} format={format} fallback={format && formatTile(format)} />;
 }

@@ -1,6 +1,7 @@
+import { ArticleQueue } from "./ArticleQueue";
 import { articlePlan, siteArticles, type SitePublications } from "@/lib/articles/site-publications";
 
-export function ArticleChannels({ publications }: { publications?: SitePublications }) {
+export function ArticleChannels({ publications,session }: { publications?: SitePublications;session?:string|null }) {
   const links = "underline decoration-current/50 underline-offset-4";
   return <section aria-label="Публикация статей" className="grid gap-3 rounded-xl border border-[var(--border-glass)] p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -10,6 +11,7 @@ export function ArticleChannels({ publications }: { publications?: SitePublicati
         <a className={links} href={siteArticles} target="_blank" rel="noreferrer">Статьи на сайте</a>
       </nav>
     </div>
+    <ArticleQueue session={session}/>
     {publications?.available ? <>
       <p><a className={links} href={siteArticles + "/rss.xml"} target="_blank" rel="noreferrer">Полнотекстовая RSS-лента для подключения в Дзене</a>.</p>
       {publications.articles.length > 0 ? <ul className="grid gap-1">{publications.articles.map(article =>
