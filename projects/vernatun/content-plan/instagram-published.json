@@ -1,11 +1,40 @@
 {
-  "asOf": "2026-12-11",
+  "asOf": "2026-12-14",
   "coverage": "Частичный реестр. Сверять обе страницы, Ситцентр и отчёты отделов перед каждым изменением. Пустое поле означает отсутствие данных.",
   "profiles": {
     "primary": "mosarmclub.vibe",
     "partner": "mosarmclub"
   },
   "posts": [
+    {
+      "title": "Армянские корни Кати",
+      "date": "2026-12-12",
+      "code": "Dg1-pMUJ0Nq",
+      "accounts": [
+        "mosarmclub.vibe"
+      ],
+      "format": "REL",
+      "url": "https://www.instagram.com/mosarmclub.vibe/reel/Dg1-pMUJ0Nq/",
+      "status": "published",
+      "aliases": [
+        "Мама одобрит?)",
+        "Русские корни Кати",
+        "Мы нашли у Кати армянские корни",
+        "Нашли у Кати армянские корни"
+      ],
+      "source": "Публичный профиль @mosarmclub.vibe и встраиваемая публикация, 14.12.2026.",
+      "snapshot": {
+        "at": "2026-12-14T20:50:23.826Z",
+        "likesCount": 1450,
+        "commentsCount": 86,
+        "publicViews": 60136,
+        "measuredAtByField": {
+          "publicViews": "2026-12-14T20:50:23.826Z",
+          "likesCount": "2026-12-14T20:50:19.835Z",
+          "commentsCount": "2026-12-14T20:50:19.835Z"
+        }
+      }
+    },
     {
       "title": "Когда понимаешь по-армянски всё, кроме одного слова",
       "format": "REL",
@@ -39,7 +68,18 @@
       "analyticsId": "vernatun-flirt-pilot",
       "aliases": [
         "Как понять, что нравишься армянину"
-      ]
+      ],
+      "snapshot": {
+        "at": "2026-12-14T20:50:28.029Z",
+        "likesCount": 30,
+        "commentsCount": 1,
+        "publicViews": 1187,
+        "measuredAtByField": {
+          "publicViews": "2026-12-14T20:50:28.029Z",
+          "likesCount": "2026-12-14T20:50:19.835Z",
+          "commentsCount": "2026-12-14T20:50:19.835Z"
+        }
+      }
     },
     {
       "title": "падаем и снова прыгаем, волейбол",
