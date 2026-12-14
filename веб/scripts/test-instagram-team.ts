@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { parseVibe, publicViews } from "../lib/growth-center/vibe-public";
+import { instagramTeam } from "../lib/growth-center/instagram-team";
+const html=(data:unknown)=>JSON.stringify({contextJSON:JSON.stringify(data)});
+const post={shortcode:"A123",taken_at_timestamp:1797100000,__typename:"GraphVideo",edge_liked_by:{count:0},video_view_count:42};
+const at="2026-12-14T20:03:02.000Z";
+const context={username:"mosarmclub.vibe",graphql_media:[{shortcode_media:post}]};
+assert.throws(()=>parseVibe(html({context:{...context,username:"mosarmclub"}}),at));
+const feed=parseVibe(html({context}),at);
+assert.equal(feed.posts[0].likes,0);
+assert.equal(feed.posts[0].comments,null);
+const reel=html({gql_data:{shortcode_media:post}});
+assert.equal(publicViews(reel,"A123"),42);
+assert.equal(publicViews(reel,"B123"),null);
+process.env.GROWTH_EDITORIAL_SYNC="0";
+instagramTeam().then(summary=>{
+  assert.equal(summary.account,"mosarmclub.vibe");
+  assert.equal(new Set(summary.posts.map(p=>p.code)).size,summary.posts.length);
+  assert(summary.posts.every(p=>p.url.startsWith("https://www.instagram.com/mosarmclub.vibe/")));
+  assert(summary.posts.some(p=>p.code==="Dg1-pMUJ0Nq" && p.publicViews===59950));
+  console.log("Instagram team summary OK");
+});

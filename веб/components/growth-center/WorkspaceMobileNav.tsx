@@ -14,7 +14,7 @@ export function WorkspaceMobileNav({ current }: { current: "/growth" | "/plan" |
   return (
     <nav className={compact ? styles.studioNav : styles.nav} aria-label="Разделы фабрики">
       {sections.map(({ href, label, shortLabel, Icon }) => (
-        <Link key={href} href={href} aria-label={label} aria-current={href === current ? "page" : undefined}>
+        <Link prefetch={false} key={href} href={href} aria-label={label} aria-current={href === current ? "page" : undefined}>
           <Icon aria-hidden size={18} strokeWidth={1.75} />
           {shortLabel ?? label}
         </Link>

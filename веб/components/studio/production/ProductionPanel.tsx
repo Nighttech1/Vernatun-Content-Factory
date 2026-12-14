@@ -3,10 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clapperboard, LockKeyhole } from "lucide-react";
 import { usesReelEditor } from "../modules";
-import {ProductionCard} from "./ProductionCard";
+import dynamic from "next/dynamic";
 import { ensureReelDraft, openProductionSession, productionRequest, errorText, ProductionError, type Card, type CardSummary, type Format } from "./client";
 import styles from "./production.module.css";
 
+
+// Keep the editing desk, uploaders and media tooling out of the gallery bundle.
+const ProductionCard = dynamic(() => import("./ProductionCard").then(m => m.ProductionCard), {
+  loading: () => <div aria-label="Загрузка монтажной" aria-busy="true" className={styles.editorLoading}/>,
+});
 
 type Session = {configured: boolean; authenticated: boolean; publicDevelopment?: boolean; csrfToken?: string | null};
 type Publication = {id: string; title: string; origin?:string; code?:string; views?:number; likes?:number; shares?:number; comments?:number; saves?:number};

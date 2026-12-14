@@ -16,6 +16,7 @@ import { MonthSelector } from "./MonthSelector";
 import { MeetingRegistrations } from "./MeetingRegistrations";
 import { TeamJournal } from "./TeamJournal";
 import { PublishedTable } from "./PublishedTable";
+import { InstagramTeam } from "./InstagramTeam";
 import { GrowthDynamics } from "./GrowthDynamics";
 import { useGrowthAnalytics } from "./useGrowthAnalytics";
 import { averageMetric, analyticsModuleId, currentMonth, displayMonth, displayValue, funnelStages, metricValue, stageColors } from "./funnel-display";
@@ -118,6 +119,7 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
       Последние данные · {displayMonth(priorMonth)}
     </button>}
     <GrowthDynamics data={analytics.data} month={month} stage={selected} error={analytics.error} retry={analytics.retry} />
+    <InstagramTeam />
     <PublishedTable rows={publications} modules={moduleNames} month={month} loading={!analytics.data} error={analytics.error} />
     <TeamJournal rows={analytics.data?.journal} month={month} moduleLabel={selectedFormat?.label} error={analytics.error} />
     {moduleId === "all" && <MeetingRegistrations />}

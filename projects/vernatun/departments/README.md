@@ -1,5 +1,7 @@
 # Отделы контент-фабрики «Вернатун»
 
+Перед брифом, планированием и разбором открой [сводку @mosarmclub.vibe](https://content.vernatunspeakclub.com/api/growth-workspace/instagram-team). Сверь дату замера, учти выводы других отделов. При недоступности отметь пробел. [Правила сверки](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/cmo/instagram-publications.md).
+
 ## Еженедельный сбор планов отделов
 
 Сначала прочитай [инструкцию еженедельной сверки](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/content-plan/WEEKLY.md). Текущий запрос директора находится в [Контент-плане](https://content.vernatunspeakclub.com/plan) → «Канбан разработки» → «Сбор планов отделов · Вернатун». У карточки нет даты выхода. Не публикуй её. Раз в неделю открой запрос, собери ответы девяти направлений, сверь дубли и сроки и обнови единое веб-расписание. Уточнения между сверками принимай в той же карточке. После каждого изменения проверь календарь и канбан. Общий сбор не означает запуск производства.
@@ -53,6 +55,7 @@ CMO задаёт объём, направления, аудиторию, цел�
 | Статьи | `article/` | `scriptwriter-article` |
 | YouTube | `youtube/` | `scriptwriter-youtube` + `video-producer` |
 | Графика Telegram | `telegram-graphics/` | `telegram-graphics-lead` |
+| Изображения | `image/` | `image-lead` |
 | Разведка | `scout/` | `scout` |
 | Аналитика | `analyst/` | `analyst` |
 | Редактура | `editor/` | `editor` |

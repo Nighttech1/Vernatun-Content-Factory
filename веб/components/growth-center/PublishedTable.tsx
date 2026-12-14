@@ -35,6 +35,7 @@ export function PublishedTable({rows, month, modules, loading, error}: Props) {
             <span>{shortDate(row.date)} · {modules.get(row.moduleId) ?? row.moduleId}</span>
             {row.title}
             {row.measuredAt && <span>Замер {new Date(row.measuredAt).toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"})}{row.reposts != null && " · Репосты " + row.reposts}</span>}
+            {row.viewsSource && <span>{row.viewsSource==="public"?"Публичные просмотры":"Воспроизведения из статистики"}{row.viewsMeasuredAt && " · "+shortDate(row.viewsMeasuredAt.slice(0,10))}</span>}
           </Link>
           {row.code && <a className={styles.original} href={`https://www.instagram.com/p/${row.code}/`} target="_blank" rel="noreferrer">Смотреть в Instagram ↗</a>}</th>
           {columns.map(id => <td key={id}>{displayValue(id,metricValue(row,id))}</td>)}

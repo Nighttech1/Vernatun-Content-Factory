@@ -1,6 +1,6 @@
 """Reel reference and editing conversations through the owner's ChatGPT subscription."""
 import json
-from reel_guidance import STORY, EDIT, RELEASE
+from reel_guidance import instagram_brief, STORY, EDIT, RELEASE
 import math
 import re
 import shutil
@@ -283,6 +283,7 @@ def respond(job, work, guard, progress, *, root=None):
         guidance = ("Для этой адаптации редактируй в shootingPlan только авторский сценарий до 20 секунд. "
                     "Оставь shots пустым. Режиссёрский лист и промпт Veo создаются отдельным действием после "
                     "подтверждения версии владельцем. Учитывай метод анализа оригинала, границы наблюдений и задачу. ")
+    guidance += instagram_brief(ctx, packet)
     progress("chat", 68)
     result = model_json(work, (EDIT_PROMPT + INSTRUCTIONS + STORY + EDIT + RELEASE if editing else PROMPT + STORY) + guidance + json.dumps(packet, ensure_ascii=False), guard, images=images,
                         schema=EDIT_SCHEMA if editing else SCHEMA, requested_model=MODEL, reasoning="high", session=session)

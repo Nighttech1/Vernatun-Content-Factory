@@ -7,8 +7,9 @@ export type MediaCounts = {
   saves: number | null;
 };
 
-export type MediaResult = MediaCounts & { measuredAt: string; publishedDay?: string; observedFormat?: "custom-reels" | "carousel-engine"; reach?: number | null; sends?: number | null; shares?: number | null };
+export type MediaResult = MediaCounts & { measuredAt: string; title?:string; comments?:number; publishedDay?: string; observedFormat?: "custom-reels" | "carousel-engine" | "aesthetic-graphics"; reach?: number | null; sends?: number | null; shares?: number | null };
 export type MediaResults = {
+  username?:string;
   intervalMinutes: InsightsInterval;
   status: "pending" | "ready" | "unconfigured" | "forbidden" | "unavailable";
   attemptedAt: string | null;

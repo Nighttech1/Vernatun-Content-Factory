@@ -18,8 +18,24 @@ export function ReelPoster({cover, video, permalink}: Props) {
     code && "https://www.instagram.com/p/" + code + "/media/?size=l",
     cover,
   ];
+  // Chromium may fetch every lazy image inside a scrolling gallery. Do not
+  // resolve remote covers, including their fallback chains, off screen.
+  const image = useRef<HTMLImageElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const node = image.current;
+    if (seen || !node) return;
+    if (!window.IntersectionObserver) { setSeen(true); return; }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { observer.disconnect(); setSeen(true); }
+    }, {rootMargin:"80px"});
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [seen, cover, permalink]);
   const poster = images.find((s): s is string => !!s && !failed.includes(s));
-  if (poster) return <img key={poster} src={poster} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+  const local = poster && !poster.startsWith("/api/studio-production/reel-covers/") &&
+    (poster.startsWith("/") || (typeof window !== "undefined" && poster.startsWith(window.location.origin + "/")));
+  if (poster) return <img ref={image} key={poster} src={seen || local ? poster : undefined} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
     onError={() => reject(poster)}/>;
   if (video && !failed.includes(video)) return <VideoStill key={video} url={video} onFailure={() => reject(video)}/>;
   return null;

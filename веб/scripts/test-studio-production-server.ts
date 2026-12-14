@@ -297,6 +297,7 @@ async function test() {
     assert.equal(montage.status,"queued");
     assert.equal((await ok("POST",studioChat,firstCut)).turns.at(-1).id,montage.id);
     const montageJob = JSON.parse(await readFile(path.join(root,"queue",montage.id+".json"),"utf8"));
+    assert.equal(montageJob.context.instagramTeam.account,"mosarmclub.vibe");
     assert.equal(montageJob.type,"reel_rough_cut");
     assert(montageJob.assetIds.includes(photo.id) && montageJob.assetIds.includes(upload.id));
     assert.equal(montageJob.context.notes,firstCut.message);
@@ -305,6 +306,7 @@ async function test() {
       jobId:montage.id,cardId:"test-reel",type:"reel_rough_cut",status:"failed",error:{code:"waiting_material"},
     }));
 
+    assert((await ok("GET","cards?format=custom-reels")).cards.some((x:{id:string})=>x.id==="test-reel"));
     for (const message of [
       "Первый дубль — 4702 до 4 сек, второй — 4692 с 27 сек. ТЕБЕ ОСТАЛОСЬ ВСЕ НАРЕЗАТЬ СКЛЕИТЬ И НАЛОЖИТЬ АУДИО",
       "Я просто прошу смонтировать рилс", "Можешь собрать рилс?",

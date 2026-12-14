@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { combinePublications } from "../lib/growth-center/publication-register";
 import { instagramPostKey } from "../lib/growth-center/media-results";
 import { collectMediaResults, mediaReader, readMediaResults, saveInsightsInterval } from "../lib/growth-center/media-results-server";
 
@@ -11,6 +12,28 @@ async function main() {
   assert.equal(instagramPostKey("https://someone@instagram.com/p/fake/"), null);
   const requests: (string | undefined)[] = [];
   const stamp = "2026-11-30T12:00:00.000Z";
+  const planned = {code:"One",date:"2026-11-01",status:"published",format:"REL",title:"Pilot",accounts:["mosarmclub"]};
+  const baseline = {measuredAt:stamp,postCount:2,followers:null,posts:[
+    {...planned,moduleId:"custom-reels",likes:0,comments:null,views:1186,viewsAt:"2026-11-28T12:00:00Z"},
+    {...planned,code:"Two",moduleId:"aesthetic-graphics",likes:12,comments:1,views:null},
+  ]};
+  const merged = combinePublications([planned,{...planned,accounts:["mosarmclub.vibe"],analyticsId:"test",
+    snapshot:{videoPlayCount:1949,at:"2026-11-27T12:00:00Z",likesCount:9,commentsCount:2}}],baseline);
+  assert.equal(merged.length,2);
+  assert.equal(merged[1].format,"PHOTO");
+  assert.deepEqual(merged[0].accounts,["mosarmclub","mosarmclub.vibe"]);
+  assert.equal(merged[0].analyticsId,"test");
+  assert.equal(merged[0].snapshot?.videoPlayCount,1949);
+  assert.equal(merged[0].snapshot?.publicViews,1186);
+  assert.equal(merged[0].snapshot?.likesCount,0);
+  assert.equal(merged[0].snapshot?.commentsCount,2);
+  assert.equal(merged[0].snapshot?.measuredAtByField?.videoPlayCount,"2026-11-27T12:00:00Z");
+  assert.equal(merged[0].snapshot?.measuredAtByField?.publicViews,"2026-11-28T12:00:00Z");
+  const graph = {intervalMinutes:60,status:"ready",attemptedAt:stamp,username:"mosarmclub",
+    records:{Three:{publishedDay:"2026-11-02",observedFormat:"carousel-engine",measuredAt:stamp,
+      views:8,likes:2,reposts:null,saves:null}}} as const;
+  assert.equal(combinePublications([],baseline,graph).length,2);
+  assert.equal(combinePublications([],baseline,{...graph,username:"mosarmclub.vibe"})[2].format,"CAR");
   const records = await collectMediaResults(new Set(["Real-ID", "unmatched"]), async after => {
     requests.push(after);
     if (!after) return { data: [{ permalink: "https://www.instagram.com/p/Other/", like_count: 55 }], paging: { next: "https://other.example/ignore", cursors: { after:"page2" } } };
@@ -37,7 +60,7 @@ async function main() {
       const url = new URL(String(input));
       assert.equal(url.host, host);
       if (url.pathname.endsWith("/media")) {
-        assert.equal(url.searchParams.get("fields"), "id,permalink,like_count,media_type,media_product_type,timestamp");
+        assert.equal(url.searchParams.get("fields"), "id,permalink,like_count,media_type,media_product_type,timestamp,comments_count,caption");
         return Response.json({ data: [{ id: "43", permalink: "https://instagram.com/p/Photo/", like_count: 12 },
           { id: "44", permalink: "https://instagram.com/p/Album/", like_count: 17 }] });
       }

@@ -4,6 +4,8 @@ export async function register() {
     startProductionScheduler();
     const { startMediaResultsScheduler } = await import("./lib/growth-center/media-results-server");
     startMediaResultsScheduler();
+    const { startVibeScheduler } = await import("./lib/growth-center/vibe-public");
+    startVibeScheduler();
     const { startYouTubeScheduler } = await import("./lib/growth-center/youtube-source");
     startYouTubeScheduler();
   }

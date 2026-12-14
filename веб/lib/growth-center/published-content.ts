@@ -9,6 +9,7 @@ export function buildPublications(
   register: PublishedContent[],
 ) {
   const rows = new Map<string, PublishedContent>();
+  const byPost = new Map(register.map(post=>[post.id,post]));
   const byId = new Map(cards.map(card => [card.id, card]));
   const byCode = new Map<string, WorkspaceCard>();
   for (const card of cards) {
@@ -24,19 +25,29 @@ export function buildPublications(
     for (const [name, value] of [...Object.entries(fallback), ...Object.entries(measured ?? {})]) {
       if (value != null) metrics[name as keyof typeof metrics] = value;
     }
-    rows.set(key, {id, code:code || undefined, date, moduleId, title:rows.get(key)?.title ?? title, metrics,
+    rows.set(key, {...rows.get(key),id, code:code || undefined, date, moduleId, title:rows.get(key)?.title ?? title, metrics,
       counts:report.impact[id], editorId:card?.studioDraft ? card.id : undefined});
   }
   for (const post of register) {
     const linked = post.code ? byCode.get(post.code) : undefined;
-    add(linked?.id ?? post.id, linked?.publication?.publishedAt ?? post.date, post.moduleId, post.title, post.metrics, post.code);
+    const id = linked?.id ?? post.id;
+    add(id, linked?.publication?.publishedAt ?? post.date, post.moduleId, post.title, post.metrics, post.code);
+    const row = rows.get(post.code || id);
+    if (row && post.measuredAt) {
+      Object.assign(row,{measuredAt:post.measuredAt,reposts:post.reposts,viewsSource:post.viewsSource,
+        publicViews:post.publicViews,viewsMeasuredAt:post.viewsMeasuredAt});
+      // Publication rows show lifetime counters, while the funnel remains period-specific.
+      for (const [name,value] of Object.entries(post.metrics))
+        if (value!=null) row.metrics[name as keyof typeof row.metrics] = value;
+    }
   }
   for (const card of cards) {
     const moduleId = formats[card.id];
     const date = card.publication?.publishedAt ?? report.publishedDays?.[card.id];
     if (!moduleId || !date) continue;
-    const code = card.publication && instagramPostKey(card.publication.url);
-    if (code && byCode.get(code) !== card) continue;
+    const code = (card.publication && instagramPostKey(card.publication.url)) || byPost.get(card.id)?.code;
+    if (code && byCode.has(code) && byCode.get(code) !== card) continue;
+    if (code && rows.has(code)) continue;
     add(card.id, date, moduleId, card.title, {}, code);
   }
   return [...rows.values()].sort((a,b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title,"ru"));

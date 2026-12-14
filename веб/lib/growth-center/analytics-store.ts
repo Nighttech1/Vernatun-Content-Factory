@@ -16,7 +16,7 @@ const common = { id, at };
 const person = { ...common, personId: id, contentId: card.optional() };
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER / 2);
 const metrics = z.object({
-  reach: count.optional(), sends: count.optional(), reposts: count.optional(),
+  publicViews: count.optional(), reach: count.optional(), sends: count.optional(), reposts: count.optional(),
   views: count.optional(), likes: count.optional(), shares: count.optional(), saves: count.optional(),
   comments: count.optional(), watchSeconds: count.optional(), watchedViews: count.optional(),
 }).strict().refine(value => Object.keys(value).length > 0 &&
@@ -25,7 +25,7 @@ const metrics = z.object({
 const periodKey = { period: z.enum(["day", "week", "month"]), key: z.string().max(10) };
 const input = z.discriminatedUnion("kind", [
   z.object({ ...common, ...periodKey, kind: z.literal("mediaPeriod"), contentId: card, metrics }).strict(),
-  z.object({ ...common, kind: z.literal("mediaSnapshot"), contentId: card, observedFormat: z.enum(["custom-reels","carousel-engine"]).optional(), publishedDay: z.string().regex(/^20\d{2}-\d\d-\d\d$/).optional(), metrics }).strict(),
+  z.object({ ...common, kind: z.literal("mediaSnapshot"), contentId: card, observedFormat: z.enum(["custom-reels","carousel-engine","aesthetic-graphics"]).optional(), publishedDay: z.string().regex(/^20\d{2}-\d\d-\d\d$/).optional(), metrics }).strict(),
   z.object({ ...person, kind: z.literal("visit") }).strict(),
   z.object({ ...person, kind: z.literal("inquiry") }).strict(),
   z.object({ ...person, kind: z.literal("referral"), contentId: card }).strict(),
@@ -194,7 +194,7 @@ export async function readWeekOldReelMeasurements(publications:Record<string,str
 }
 
 export function readConfirmedReels(publications: Record<string,string>) {
-  return storage<Record<string, {measuredAt:string; views?:number; shares?:number; likes?:number; comments?:number; saves?:number; reposts?:number}>>(
+  return storage<Record<string, {measuredAt:string; measuredAtByField:Record<string,string>; publicViews?:number; reach?:number; sends?:number; views?:number; shares?:number; likes?:number; comments?:number; saves?:number; reposts?:number}>>(
     {op:"confirmedReels", publications}
   );
 }

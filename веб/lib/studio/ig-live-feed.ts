@@ -6,6 +6,7 @@
  * Soft-fail per side. Never logs access tokens or scraper keys.
  */
 
+import { publicVibe } from "@/lib/growth-center/vibe-public";
 import { readMediaResults } from "@/lib/growth-center/media-results-server";
 import { instagramPostKey } from "@/lib/growth-center/media-results";
 import {
@@ -198,6 +199,7 @@ async function graphGetJson(
   const res = await fetch(url.toString(), {
     method: "GET",
     headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(4000),
   });
   if (!res.ok) {
     return { ok: false, status: res.status };
@@ -206,13 +208,27 @@ async function graphGetJson(
   return { ok: true, body };
 }
 
+// Only use our own cached public counters. No external calls on the fast path.
+export function publicClubFeed(moduleId:string): FeedPost[] {
+  if (process.env.GROWTH_EDITORIAL_SYNC==="0" || allowFeedFixtures()) return [];
+  const type = moduleId==="custom-reels" ? "VIDEO" : moduleId==="carousel-engine" ? "CAROUSEL_ALBUM" : "IMAGE";
+  return publicVibe().posts.filter(post=>post.moduleId===moduleId)
+    .sort((a,b)=>b.date.localeCompare(a.date)).slice(0,TARGET_POST_COUNT).map(post=>({
+      id:"ig-ours-"+post.code, source:"ours", sourceMode:"live", username:"mosarmclub.vibe",
+      title:post.title, externalId:post.code, mediaType:type,
+      permalink:"https://www.instagram.com/mosarmclub.vibe/"+(type==="VIDEO"?"reel/":"p/")+post.code+"/",
+      metrics:{likes:post.likes ?? 0,views:post.views ?? 0,comments:post.comments ?? undefined},
+      reelMetrics:{likes:post.likes,views:post.views},
+    }));
+}
+
 async function fetchOursMedia(config: IgFeedConfig, reelsOnly = false): Promise<FeedPost[]> {
   const cacheKey = igFeedCacheKeyOurs(config.igUserId) + (reelsOnly ? ":reels" : "");
   const cached = getCached<FeedPost[]>(cacheKey);
   if (cached) return cached;
 
   const url = new URL(`${GRAPH_BASE}/${config.igUserId}/media`);
-  url.searchParams.set("fields", reelsOnly ? MEDIA_FIELDS + ",media_product_type" : MEDIA_FIELDS);
+  url.searchParams.set("fields", MEDIA_FIELDS + ",username" + (reelsOnly ? ",media_product_type" : ""));
   url.searchParams.set("limit", String(FETCH_LIMIT));
   url.searchParams.set("access_token", config.token);
 
@@ -225,13 +241,13 @@ async function fetchOursMedia(config: IgFeedConfig, reelsOnly = false): Promise<
     throw new Error(`ours_http_${result.status}`);
   }
 
-  const data = (result.body as { data?: IgMedia[] }).data ?? [];
+  const data = ((result.body as { data?: IgMedia[] }).data ?? []).filter(m => m.username?.toLowerCase()==="mosarmclub.vibe");
   const selected = reelsOnly
     ? data.filter(media => media.media_type === "VIDEO" &&
         (media.media_product_type === "REELS" || /\/reels?\//.test(media.permalink || ""))).slice(0, TARGET_POST_COUNT)
     : selectPreferredMedia(data);
   const posts = selected
-    .map((m) => mapMediaToPost(m, "ours", config.oursUsername))
+    .map((m) => mapMediaToPost(m, "ours", "mosarmclub.vibe"))
     .filter((p): p is FeedPost => p !== null);
 
   setCached(cacheKey, posts);
@@ -506,7 +522,7 @@ export async function fetchCarouselLiveFeed(
   const fixturesOk = allowFeedFixtures();
   const scraperOn = isIgScraperConfigured();
 
-  let ours: FeedPost[] = fixture.ours;
+  let ours: FeedPost[] = fixturesOk || process.env.GROWTH_EDITORIAL_SYNC==="0" ? fixture.ours : publicClubFeed("carousel-engine");
   let competitors: FeedPost[] = competitorsFromScoutSnapshot(
     "carousel-engine",
     topic,
@@ -538,11 +554,11 @@ export async function fetchCarouselLiveFeed(
       ours = liveOurs;
     } else {
       // eslint-disable-next-line no-console
-      console.warn("[ig-feed] ours live returned 0 posts; using fixtures");
+      console.warn("[ig-feed] ours live returned 0 posts; using cached posts");
     }
   } catch {
     // eslint-disable-next-line no-console
-    console.warn("[ig-feed] ours fetch failed; using fixtures");
+    console.warn("[ig-feed] ours fetch failed; using cached posts");
   }
 
   // S52: Graph hashtag competitors only when no Scout snapshot and scraper off / fixtures
@@ -584,6 +600,8 @@ export async function fetchCustomReelsLiveFeed(
       return record ? {...post, reelMetrics: {...post.reelMetrics, views: record.views, sends: record.sends, shares: record.shares}} : post;
     });
   }
+  const codes = new Set(ours.map(p=>p.permalink && instagramPostKey(p.permalink)));
+  ours.push(...publicClubFeed("custom-reels").filter(p=>!codes.has(p.externalId)));
   return {ours, competitors, sourceMode: aggregateFeedSourceMode(ours, competitors)};
 }
 
@@ -606,6 +624,10 @@ export async function resolveStudioFeed(
     return fetchCustomReelsLiveFeed();
   }
 
+  if (moduleId==="aesthetic-graphics" && !allowFeedFixtures() && process.env.GROWTH_EDITORIAL_SYNC!=="0") {
+    const ours = publicClubFeed(moduleId);
+    return {ours,competitors:[],sourceMode:aggregateFeedSourceMode(ours,[])};
+  }
   if (isFeedCoreModuleId(moduleId)) {
     return withMockSourceMode(resolveFeed(moduleId, topic)!);
   }

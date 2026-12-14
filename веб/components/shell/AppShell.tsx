@@ -2,7 +2,6 @@
 
 import { motion, useReducedMotion } from "framer-motion";
 import { WorkspaceMobileNav } from "@/components/growth-center/WorkspaceMobileNav";
-import { NavPendingOverlay } from "./NavPendingOverlay";
 import { SidebarNavigation } from "./SidebarNavigation";
 import { useSidebarWidth } from "@/lib/shell/sidebar-width";
 import { usePathname } from "next/navigation";
@@ -15,7 +14,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const reduceMotion = useReducedMotion();
   const { widthPx, setWidthPx, commitWidth } = useSidebarWidth();
   const pathname = usePathname();
-  const isStudio = pathname === "/studio" || pathname.startsWith("/studio/");
+  const isStudio = pathname === "/" || pathname === "/studio" || pathname.startsWith("/studio/");
   const workspaceSection = isStudio ? "/studio" : pathname === "/settings" ? "/settings" : null;
   const currentSection = workspaceSection || (pathname === "/growth" || pathname === "/plan" ? pathname : null);
   const useMobileNav = currentSection || pathname === "/marketing";
@@ -35,7 +34,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onWidthDrag={(clientX) => setWidthPx(clientX, { debouncePersist: true })}
         onWidthCommit={commitWidth}
       />
-      <NavPendingOverlay />
       {currentSection && <WorkspaceMobileNav current={currentSection} />}
       <div className={useMobileNav ? growthStyles.marketingContent : undefined} style={{ paddingLeft: widthPx }}>
         <motion.main

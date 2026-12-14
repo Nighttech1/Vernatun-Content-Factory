@@ -17,7 +17,7 @@ export type IgFeedConfig = {
   token: string;
   /** Instagram Business/Creator user id (ours media + hashtag user_id + BD root). */
   igUserId: string;
-  /** Display handle for ours (default mosarmclub). */
+  /** Display handle for ours (default mosarmclub.vibe). */
   oursUsername: string;
   /**
    * Optional Business Discovery handles — **fallback only** when hashtag path
@@ -60,7 +60,7 @@ export function readIgFeedConfig(): IgFeedConfig | null {
   if (!token || !igUserId) return null;
 
   const oursUsername =
-    process.env.IG_OURS_USERNAME?.trim().replace(/^@/, "") || "mosarmclub";
+    process.env.IG_OURS_USERNAME?.trim().replace(/^@/, "") || "mosarmclub.vibe";
 
   return {
     token,

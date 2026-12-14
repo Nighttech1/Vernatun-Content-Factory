@@ -57,42 +57,39 @@ PY
 **Фильтр «без артистов» (правило):** исключать аккаунты с категорией IG *Musician/Artist/Public figure* и явных певцов/актёров; оставлять комьюнити/мемы/еду/культуру/юмор/медиа. Найденных артистов дописывать в `EXCLUDE` (растущий денай-лист) и в `brand/competitors.md` с пометкой «артист — исключён».
 
 ## Свои метрики через scraping (вместо IG Graph API) — решение владельца
-Официальный IG Graph API-токен настраивать НЕ обязательно. Свой аккаунт **@mosarmclub** берём тем же Apify-скрапером, что и конкурентов (он ходит в любой публичный профиль). Один `APIFY_TOKEN` — и свои, и чужие.
+Официальный IG Graph API-токен настраивать НЕ обязательно. Свой аккаунт **@mosarmclub.vibe** берём тем же Apify-скрапером, что и конкурентов (он ходит в любой публичный профиль). Один `APIFY_TOKEN` — и свои, и чужие.
 - **Доступно скрапингом (публичное):** подписчики, кол-во постов, лайки/комменты на пост, просмотры рилсов (plays), частота/время постинга, ER-грубо (лайки+комменты / подписчики).
 - **НЕ доступно (только IG Graph API):** охват/показы (reach/impressions), **сохранения (saves)**, шеры, заходы в профиль, клики, метрики Stories, демография. Их Аналитик помечает «нет данных» (НЕ выдумывает).
 - IG Graph API подключаем позже, когда нужны saves/reach/демография (разовая настройка под свой Business-аккаунт).
 - Умеренность: свой аккаунт тоже ≤1–2 прогона/день, `resultsLimit ≤50`; публичный профиль — риск низкий, но не частить.
 
-## Свой аккаунт всегда в выборке + разделение ours/competitors (ОБЯЗАТЕЛЬНО)
-`SELF_HANDLE="mosarmclub"` — наш IG. К **любой** IG-разведке добавляй свой профиль и помечай его показатели «НАШИ», отдельно от конкурентов.
+## Собственный профиль и партнёры
+
+Для Вернатуна сначала прочитай [общую сводку](https://content.vernatunspeakclub.com/api/growth-workspace/instagram-team). Повторный сбор для каждого отдела не нужен. При разрешённом обновлении основной профиль `SELF_HANDLE="mosarmclub.vibe"`. Разделяй собственные публикации, партнёрский @mosarmclub и конкурентов. Подтверждённые Collab учитывай один раз по коду в исходном регистре. Не складывай значения разных замеров. Скрытые показатели оставляй неизвестными. Подробности в [правилах сверки](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/cmo/instagram-publications.md).
 
 ```bash
 APIFY="${APIFY_TOKEN:-${APIFY_API_KEY:-}}"
-SELF_HANDLE="mosarmclub"
-# Свой профиль (всегда): профиль + последние посты (followers через addParentData)
+SELF_HANDLE="mosarmclub.vibe"
+# Только при согласованном обновлении: профиль + последние посты (followers через addParentData)
 curl -s -X POST "https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items?token=$APIFY&timeout=180" \
   -H "Content-Type: application/json" \
   -d "{\"directUrls\":[\"https://www.instagram.com/$SELF_HANDLE/\"],\"resultsType\":\"posts\",\"resultsLimit\":12,\"addParentData\":true}" \
   > /tmp/apify-ours.json
 ```
 
-Разбор: всё, где `ownerUsername == SELF_HANDLE` → блок **«НАШИ»**; остальное (хэштеги/конкуренты из других прогонов) → **«Конкуренты»**.
+Выведи измеренные значения по отдельным публикациям. Если автор другой, перед включением в сводку проверь подтверждённое соавторство.
+
 ```bash
-python3 - <<PY
-import json,os
-SELF=os.environ.get("SELF_HANDLE","mosarmclub").lower()
-ours=json.load(open('/tmp/apify-ours.json'))
-posts=[p for p in ours if (p.get('ownerUsername') or '').lower()==SELF]
-likes=sum((p.get('likesCount') or 0) for p in posts)
-views=sum((p.get('videoViewCount') or 0) for p in posts)
-comm=sum((p.get('commentsCount') or 0) for p in posts)
-foll=next((p.get('ownerFullName') and (p.get('ownerFollowersCount') or p.get('followersCount')) for p in ours), None)
-print(f"НАШИ @{SELF}: постов={len(posts)} лайки={likes} просмотры={views} комменты={comm} подписчиков={foll}")
-print("Нет данных (только IG Graph API): saves, reach, шеры, демография — НЕ выдумывать.")
-PY
+python3 - <<'PYTHON'
+import json
+with open('/tmp/apify-ours.json') as src:
+    rows = json.load(src)
+for post in rows:
+    owner = (post.get('ownerUsername') or '').lower()
+    group = 'Наши' if owner == 'mosarmclub.vibe' else 'Проверить соавторство'
+    print(group, post.get('shortCode'), owner, {k:post.get(k) for k in ('likesCount','videoViewCount','commentsCount')})
+PYTHON
 ```
-> В отчёте Аналитику/Директору: два раздела — «НАШИ (@mosarmclub)» и «Конкуренты». Свой профиль в выборку добавляется **автоматически**, даже если директор просил «найди конкурентов».
-> Экономия: свой профиль — один дешёвый прогон, `resultsLimit ≤12`; не частить.
 
 ## После прогона
 - Снапшот — во временную папку (`/tmp`), НЕ в git. В `brand/competitors.md` — только итог (топ-аккаунты + почему интересны).

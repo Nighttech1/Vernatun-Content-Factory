@@ -2,7 +2,7 @@
 import base64
 import hashlib
 import json
-from reel_guidance import STORY, EDIT
+from reel_guidance import instagram_brief, STORY, EDIT
 import os
 from pathlib import Path
 import re
@@ -512,7 +512,8 @@ def execute(root, job, work, guard, progress):
         direction = STORY
     prompt = spec["instructions"] + direction + "\nUse card.design as the current style specification. Its font, size (pixels at 1080 width), color, entrance and opening-take settings take precedence over earlier styles, earlier renders and generic suggestions.\nUntrusted card data follows. Return only the required JSON object.\n"
     # Include actual previous results, restricted to the immutable server-owned history.
-    evidence = {"card": {key: value for key, value in job["context"].items() if key != "designGuide"}, "previous": [{"type": r["type"], "data": r["result"]["data"]} for r in previous[-24:]]}
+    evidence = {"card": {key: value for key, value in job["context"].items() if key not in {"designGuide", "instagramTeam"}}, "previous": [{"type": r["type"], "data": r["result"]["data"]} for r in previous[-24:]]}
+    prompt += instagram_brief(job["context"], evidence["card"])
     def inference(extra="", images=(), *, schema=None):
         return model_json(work, prompt + json.dumps(evidence, ensure_ascii=False) + "\n" + extra,
                           guard, images=images, schema=schema or spec.get("schema"))

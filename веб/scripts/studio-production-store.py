@@ -590,6 +590,8 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None, ch
         if c["format"] in REEL_EDITOR_FORMATS and kind.startswith("reel_"):
             ctx["shootingPlan"] = get_shoot_plan(db,c["id"])
         payload = {"assetIds": [a["id"] for a in assets], "context": ctx}
+    if TEAM:
+        ctx["instagramTeam"] = TEAM
     if chat_build is not None:
         require(kind == "reel_rough_cut" and (waiting or has_picture(assets)), "waiting_material",409)
         ctx["chatBuild"] = chat_build
@@ -976,7 +978,10 @@ def pump(db, card_id=None):
     for row in db.execute("SELECT * FROM jobs WHERE type!='full' AND state IS NULL" + where, args).fetchall():
         name = row["id"] + ".json"
         if not any((ROOT / d / name).exists() for d in ("queue","running","results","failed")):
-            atomic_json(ROOT / "queue" / name, json.loads(row["payload"]))
+            packet = json.loads(row["payload"])
+            if TEAM and isinstance(packet.get("context"), dict) and not row["type"].startswith(("drive","reel_dictation")):
+                packet["context"]["instagramTeam"] = TEAM
+            atomic_json(ROOT / "queue" / name, packet)
         db.execute("""UPDATE jobs SET state='{}',payload=CASE WHEN type='reel_dictation' THEN json_remove(payload,'$.context.audio')
                       ELSE payload END WHERE id=?""", (row["id"],))
         db.commit()
@@ -1612,7 +1617,7 @@ def gallery_summary(db, row):
     if row["format"] not in REEL_EDITOR_FORMATS:
         return summary
     # Resolve only the latest successful render, not every job or chat transcript.
-    renders = db.execute("""SELECT id, card, type, created, approved, parent, '' AS notes FROM jobs
+    renders = db.execute("""SELECT id, card, type, created, approved, parent, state, '' AS notes FROM jobs
         WHERE card=? AND type IN ('reel_rough_cut','reel_motion','reel_revision','reel_render')
         ORDER BY created DESC, id DESC""", (row["id"],))
     for render in renders:
@@ -1667,7 +1672,10 @@ def gallery_poster(info):
     return {"jpeg":base64.b64encode(proc.stdout).decode("ascii")}
 
 
+TEAM = None  # One request per process. Keep observations outside request identity.
 def run(p):
+    global TEAM
+    TEAM = p.pop("instagramTeam", None)
     op = p["op"]
     if op == "galleryPoster":
         return gallery_poster(run({**p, "op":"file","download":False}))

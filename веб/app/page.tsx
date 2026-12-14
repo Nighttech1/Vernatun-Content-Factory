@@ -1,5 +1,4 @@
-import { redirect } from "next/navigation";
+import StudioPage from "./studio/page";
 
-export default function HomePage() {
-  redirect("/studio");
-}
+export const dynamic = "force-dynamic";
+export default StudioPage;

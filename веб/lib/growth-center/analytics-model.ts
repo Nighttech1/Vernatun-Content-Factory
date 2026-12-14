@@ -15,6 +15,9 @@ export type PublishedContent = {
   editorId?: string;
   code?: string;
   measuredAt?: string;
+  publicViews?: number;
+  viewsMeasuredAt?: string;
+  viewsSource?: "public" | "insights";
   reposts?: number;
   metrics: Partial<MediaFunnelMetrics>;
   counts?: Counts;

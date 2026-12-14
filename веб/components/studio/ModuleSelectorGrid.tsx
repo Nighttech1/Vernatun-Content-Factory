@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight } from "lucide-react";
 import styles from "./studio-catalog.module.css";
 import {
@@ -12,35 +11,10 @@ import { useStudioStore } from "@/lib/studio-store";
 import { useStudioCatalog } from "./useStudioCatalog";
 import { StudioModuleIcon } from "./StudioModuleIcon";
 
-const STAGGER = 0.08;
-const SPRING = { type: "spring" as const, damping: 28, stiffness: 280 };
-
 export function ModuleSelectorGrid({productionModules = []}: {productionModules?: StudioModule[]}) {
-  const reduceMotion = useReducedMotion();
   const selectedModuleId = useStudioStore((s) => s.selectedModuleId);
   const setSelectedModuleId = useStudioStore((s) => s.setSelectedModuleId);
   const tiles = useStudioCatalog(productionModules);
-
-  const gridVariants = {
-    hidden: {},
-    show: {
-      transition: {
-        staggerChildren: reduceMotion ? 0 : STAGGER,
-      },
-    },
-  };
-
-  const cardVariants = {
-    hidden: reduceMotion
-      ? { opacity: 1, y: 0, scale: 1 }
-      : { opacity: 0, y: 10, scale: 0.96 },
-    show: {
-      opacity: 1,
-      y: 0,
-      scale: 1,
-      transition: reduceMotion ? { duration: 0 } : SPRING,
-    },
-  };
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby="module-grid-heading">
@@ -53,20 +27,16 @@ export function ModuleSelectorGrid({productionModules = []}: {productionModules?
         </h2>
       </div>
 
-      <motion.div
-        className={styles.grid}
-        variants={gridVariants}
-        initial="hidden"
-        animate="show"
-      >
+      <div className={styles.grid}>
         {tiles.map((mod) => {
           const selected = selectedModuleId === mod.id;
           const href = studioModuleHref(mod.id);
 
           return (
-            <motion.div key={mod.id} variants={cardVariants} className="h-full">
+            <div key={mod.id} className="h-full">
               <Link
                 href={href}
+                prefetch={false}
                 data-testid="module-card"
                 data-module-id={mod.id}
                 aria-current={selected ? "page" : undefined}
@@ -80,10 +50,10 @@ export function ModuleSelectorGrid({productionModules = []}: {productionModules?
                 </span>
                 <ArrowUpRight className={styles.arrow} aria-hidden size={18} />
               </Link>
-            </motion.div>
+            </div>
           );
         })}
-      </motion.div>
+      </div>
     </section>
   );
 }

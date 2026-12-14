@@ -387,9 +387,12 @@ def week_old_reels(db, publications):
         day = dt.date.fromisoformat(published) + dt.timedelta(days=7)
         start = dt.datetime.combine(day, dt.time(), tzinfo=dt.timezone(dt.timedelta(hours=3))).astimezone(dt.timezone.utc)
         bounds = [t.isoformat(timespec="milliseconds").replace("+00:00","Z") for t in (start,start+dt.timedelta(days=1))]
+        # A later isolated public like must not displace the complete insights
+        # snapshot used for rates per 1,000 people reached on day seven.
         rows = db.execute("""SELECT at,name,value,event_id FROM media_observations
             WHERE source='instagram' AND card=? AND grain IS NULL AND at>=? AND at<?
-            AND (published_day IS NULL OR published_day=?) ORDER BY at DESC,event_id,name""", (card,*bounds,published))
+            AND (published_day IS NULL OR published_day=?)
+            ORDER BY MAX(name='reach') OVER (PARTITION BY event_id) DESC,at DESC,event_id,name""", (card,*bounds,published))
         event = None
         for at,name,n,eid in rows:
             if event and (at,eid) != event:
@@ -404,10 +407,12 @@ def confirmed_reels(db, publications):
     for card, day in publications.items():
         rows = db.execute("""SELECT name,value,at FROM media_observations
             WHERE card=? AND source='instagram' AND grain IS NULL AND published_day=?
-              AND name IN ('views','shares','likes','comments','saves','reposts')
+              AND name IN ('views','shares','likes','comments','saves','reposts','sends','reach','publicViews')
             ORDER BY at DESC,event_id DESC""", (card, day))
         for name, value, at in rows:
-            result.setdefault(card, {"measuredAt": at}).setdefault(name, value)
+            record = result.setdefault(card, {"measuredAt": at, "measuredAtByField": {}})
+            record.setdefault(name, value)
+            record["measuredAtByField"].setdefault(name, at)
     return result
 
 

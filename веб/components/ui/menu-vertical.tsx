@@ -84,6 +84,7 @@ export function MenuVertical({
             >
               <MotionLink
                 href={item.href}
+                prefetch={false}
                 data-testid={item.testId}
                 data-module-id={item.dataModuleId}
                 data-core={item.dataCore}

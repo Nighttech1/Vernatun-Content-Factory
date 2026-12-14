@@ -31,6 +31,19 @@ def run(args, origin=ORIGIN):
         with client.open(req, timeout=30) as response:
             return json.load(response)
 
+    if args.command == "instagram":
+        try:
+            summary = request("/instagram-team")
+        except HTTPError as exc:
+            secret = os.getenv("VERNATUN_BOARD_SECRET")
+            if exc.code != 401 or not secret:
+                raise
+            request("/session", {"secret": secret})
+            summary = request("/instagram-team")
+        if not isinstance(summary, dict) or summary.get("account") != "mosarmclub.vibe" or not isinstance(summary.get("posts"), list):
+            raise ValueError("Проверьте источник сводки @mosarmclub.vibe")
+        return summary
+
     view = request()
     active = set(view["activeCardIds"])
     cards = {card["id"]: card for card in view["cards"] if card["id"] in active}
@@ -64,6 +77,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
+    commands.add_parser("instagram", help="Показать общую сводку @mosarmclub.vibe")
     move = commands.add_parser("move")
     move.add_argument("card")
     move.add_argument("--from", dest="previous", choices=COLUMNS, required=True)

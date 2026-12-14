@@ -3,7 +3,7 @@ import { z } from "zod";
 import { analyticsFormats } from "@/lib/growth-center/analytics-formats";
 import { readConfirmedReels } from "@/lib/growth-center/analytics-store";
 import { instagramPostKey } from "@/lib/growth-center/media-results";
-import { publicationRegister } from "@/lib/growth-center/publication-register";
+import { measuredPublications } from "@/lib/growth-center/publication-register";
 
 const counter = z.number().int().nonnegative().optional();
 export const publishedReel = z.object({
@@ -20,7 +20,7 @@ function externalId(id:string) {
 // Prefer a linked production card; otherwise use the same durable ID as the dashboard.
 export async function reelPublication(input:z.infer<typeof publishedReel>, opening=false) {
   const id = input.id;
-  const registry = publicationRegister().filter(post => post.moduleId === "custom-reels");
+  const registry = (await measuredPublications()).filter(post => post.moduleId === "custom-reels");
   const matches = (key:string) => key === id || (id.startsWith("pub-") && externalId(key) === id);
   const direct = registry.find(post => matches(post.id) || (post.code && matches(post.code)));
   const formats = await analyticsFormats().catch(() => null);
@@ -33,8 +33,13 @@ export async function reelPublication(input:z.infer<typeof publishedReel>, openi
   const originalId = card?.id ?? post?.id ?? id;
   const date = card?.publication?.publishedAt ?? post?.date;
   const known = post || card;
-  const measured = date ? await readConfirmedReels({[originalId]: date}).then(r => r[originalId]).catch(() => undefined) : undefined;
-  const metrics = known ? {...post?.metrics, ...measured} : {
+  const measured = date && (!post || originalId !== post.id) ? await readConfirmedReels({[originalId]: date}).then(r => r[originalId]).catch(() => undefined) : undefined;
+  const metrics = known ? {
+    views:measured?.views ?? post?.metrics.views ?? measured?.publicViews,
+    likes:post?.metrics.likes ?? measured?.likes, comments:post?.metrics.comments ?? measured?.comments,
+    shares:post?.metrics.shares ?? measured?.shares, saves:post?.metrics.saves ?? measured?.saves,
+    measuredAt:post?.measuredAt ?? measured?.measuredAt,
+  } : {
     views:input.views, likes:input.likes, comments:input.comments, shares:input.shares, saves:input.saves,
   };
   return {
@@ -43,6 +48,8 @@ export async function reelPublication(input:z.infer<typeof publishedReel>, openi
     preferredId:card?.studioDraft ? card.id : post?.id,
     title:(post?.title || card?.title || input.title?.trim() || "Опубликованный рилс").slice(0,240),
     publication:{kind:"published", publishedAt:date, url:key ? `https://www.instagram.com/reel/${key}/` : undefined,
-      metricSource:measured ? "Ситцентр" : known ? "Реестр Instagram" : "Карточка из ленты", ...metrics},
+      metricSource:measured?.views != null ? "Ситцентр" :
+        post?.viewsSource==="public" || (!post?.viewsSource && measured?.publicViews!=null) ? "Instagram · публичные просмотры" :
+        post?.viewsSource==="insights" ? "Instagram · Insights" : measured ? "Ситцентр" : known ? "Реестр Instagram" : "Карточка из ленты", ...metrics},
   };
 }

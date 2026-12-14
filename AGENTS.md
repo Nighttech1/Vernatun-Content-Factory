@@ -1,5 +1,7 @@
 # Content Factory — инструкции для Codex
 
+Перед брифом, планированием и разбором открой [сводку @mosarmclub.vibe](https://content.vernatunspeakclub.com/api/growth-workspace/instagram-team). Сверь дату замера, учти выводы других отделов. При недоступности отметь пробел. [Правила сверки](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/cmo/instagram-publications.md).
+
 Для Reels «Вернатуна» с идеи до проверки после выхода применяй [регламент проверки рисков](projects/vernatun/departments/reel/SAFETY.md) на каждом этапе, включая срочные изменения. Фиксируй результат по версии. Открытый риск требует правки или остановки выпуска до повторной проверки. Не обещай защиты от жалоб.
 
 ## Журнал команды Вернатуна

@@ -51,6 +51,21 @@ class ReferenceChatTests(unittest.TestCase):
         repo.start(); self.addCleanup(repo.stop)
         self.queue = Queue(self.root,self.work / "scratch")
 
+    def test_team_results_are_separate_from_this_reel(self):
+        first = store.run(self.send)["turns"][0]
+        path = self.root / "queue" / (first["id"]+".json")
+        job = read_json(path)
+        job["context"]["instagramTeam"] = {"account":"mosarmclub.vibe","asOf":"2026-12-14",
+            "posts":[{"title":"Сюжет клуба","code":"AbC","likes":0,"views":None,"private":"hidden"}]}
+        path.write_text(json.dumps(job))
+        with (patch("reference_chat.subscription_session",return_value=object()),
+              patch("reference_chat.download_references",side_effect=Failure("waiting_material")),
+              patch("reference_chat.model_json",return_value={"reply":"Обзор."}) as model):
+            self.queue.attempt(path)
+        packet = json.loads(model.call_args.args[1].rsplit("\n",1)[1])
+        self.assertEqual(packet["instagramTeam"]["posts"],[{"title":"Сюжет клуба","code":"AbC","likes":0}])
+        self.assertEqual(packet["metrics"], job["context"].get("metrics") or {})
+
     def test_chat_retry_followup_and_explicit_removal(self):
         first = store.run(self.send)["turns"][0]
         self.assertEqual(store.run(self.send)["turns"][0]["id"], first["id"])

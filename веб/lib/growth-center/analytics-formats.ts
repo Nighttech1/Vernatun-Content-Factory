@@ -3,7 +3,7 @@ import { analyticsReport, AnalyticsError } from "./analytics-store";
 import { displayFormats } from "../studio-production/display-catalog";
 import { instagramPostKey } from "./media-results";
 import { getWorkspaceStore } from "./workspace-store";
-import { publicationRegister } from "./publication-register";
+import { measuredPublications, publicationRegister } from "./publication-register";
 import { buildPublications } from "./published-content";
 import { releaseModuleId } from "./release-format";
 
@@ -33,6 +33,13 @@ async function readFormats() {
     if (shortcode && !aliases.has(shortcode)) { cards.set(shortcode, group); aliases.set(shortcode, card.id); }
     if (shortcode) aliases.set(card.id, aliases.get(shortcode)!);
   }
+  for (const post of publicationRegister()) {
+    const owner = (post.code && aliases.get(post.code)) || aliases.get(post.id) || post.id;
+    for (const key of [post.id, post.code]) if (key) {
+      if (!cards.has(key)) cards.set(key,post.moduleId);
+      aliases.set(key,owner);
+    }
+  }
   return { ids, snapshot, cards: Object.fromEntries(cards), aliases: Object.fromEntries(aliases) };
 }
 
@@ -53,8 +60,10 @@ export async function dashboardReport(month: string, moduleId: string, latestClu
   const formats = await analyticsFormats();
   if (moduleId !== "all" && !formats.ids.has(moduleId)) throw new AnalyticsError("invalid_module");
   const read = async (period: string) => {
-    const data = await analyticsReport(period, undefined, moduleId, formats.cards, formats.aliases);
-    const publications = buildPublications(data, formats.snapshot, formats.cards, publicationRegister());
+    const [data, registry] = await Promise.all([
+      analyticsReport(period, undefined, moduleId, formats.cards, formats.aliases),measuredPublications(),
+    ]);
+    const publications = buildPublications(data, formats.snapshot, formats.cards, registry);
     return {...data, publications, journal:teamJournal(period, moduleId)};
   };
   const report = await read(month);

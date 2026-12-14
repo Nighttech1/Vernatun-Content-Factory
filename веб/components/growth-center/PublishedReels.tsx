@@ -2,7 +2,7 @@
 import { instagramPostKey } from "@/lib/growth-center/media-results";
 import { useEffect, useState } from "react";
 
-type Reel = {analyticsId:string; code?:string; url?:string; title:string; aliases:string[]; date:string; measuredAt:string;
+type Reel = {analyticsId:string; code?:string; url?:string; title:string; aliases:string[]; date:string; measuredAt?:string; sends?:number; publicViews?:number; viewsSource?:"public"|"insights"; viewsMeasuredAt?:string;
   views?:number; shares?:number; likes?:number; comments?:number; saves?:number; reposts?:number};
 const labels = {views:"Просмотры",shares:"Пересылки",likes:"Лайки",comments:"Комментарии",reposts:"Репосты",saves:"Сохранения"} as const;
 const date = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"long",timeZone:"Europe/Moscow"});
@@ -40,7 +40,7 @@ export function ReelReceipt({reel:r,report=false}:{reel:Reel;report?:boolean}) {
     <div style={{display:"flex",flexWrap:"wrap",gap:"4px 18px",fontSize:14}}>
       {(Object.keys(labels) as (keyof typeof labels)[]).map(k=>r[k]!=null && <span key={k}>{labels[k]} <b>{r[k]?.toLocaleString("ru-RU")}</b></span>)}
     </div>
-    <small>Последний замер · {stamp.format(new Date(r.measuredAt))} МСК</small>
+    {r.measuredAt && <small>Последний замер · {stamp.format(new Date(r.measuredAt))} МСК</small>}
     {r.url && r.code && instagramPostKey(r.url)===r.code && <div>
       <a style={{color:"var(--accent-gold)",textDecoration:"underline"}} href={r.url} target="_blank" rel="noopener noreferrer">Смотреть в Instagram ↗</a>
     </div>}

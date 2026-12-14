@@ -50,6 +50,7 @@ db.commit()`,path.join(studio,"web/studio.sqlite3"),card]);
       {id:"before",at:"2026-10-16T20:59:59.000Z",kind:"mediaSnapshot",contentId:shortcode,publishedDay:publishedAt,metrics:{sends:900,reach:999}},
       {id:"match",at:stamp,kind:"mediaSnapshot",contentId:shortcode,publishedDay:publishedAt,metrics:{sends:0,reach:80}},
       {id:"after",at:"2026-10-17T21:00:00.000Z",kind:"mediaSnapshot",contentId:shortcode,publishedDay:publishedAt,metrics:{sends:1000,reach:900}},
+      {id:"later-public",at:"2026-10-17T20:59:59.999Z",kind:"mediaSnapshot",contentId:shortcode,publishedDay:publishedAt,metrics:{publicViews:300}},
       {id:"mismatch",at:"2026-10-17T20:59:59.500Z",kind:"mediaSnapshot",contentId:shortcode,publishedDay:"2026-10-08",metrics:{sends:555,reach:200}},
     ],dir,new Date("2026-10-20"));
     assert.deepEqual(await readWeekOldReelMeasurements({[shortcode]:publishedAt},dir),{[shortcode]:{measuredAt:stamp,sends:0,reach:80}});

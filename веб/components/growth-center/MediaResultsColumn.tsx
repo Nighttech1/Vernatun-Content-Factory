@@ -54,14 +54,14 @@ export function MediaResultsColumn({ cards, onOpen, showConfirmed }: { showConfi
         const key = instagramPostKey(card.publication!.url);
         const live = key && data && Object.prototype.hasOwnProperty.call(data.records, key) ? data.records[key] : undefined;
         const saved = measurements.find(r=>matchesPublication(r,card));
-        const record = live && saved ? (live.measuredAt >= saved.measuredAt ? live : saved) : live ?? saved;
+        const record = live && saved ? (!saved.measuredAt || live.measuredAt >= saved.measuredAt ? live : saved) : live ?? saved;
         return <motion.article key={card.id} className={styles.card} data-testid={`growth-result-${card.id}`}
           initial={false} animate={{ opacity: 1 }} layout={reduced ? false : "position"} transition={{ duration: reduced ? 0 : .2 }}>
           <button type="button" className={styles.cardTitle} onClick={() => onOpen(card.id)}>{card.title}</button>
           <dl className={resultStyles.metrics}>{metrics.map(([metric, label]) => <div key={metric}>
             <dt>{label}</dt><dd>{record?.[metric] == null ? <span aria-label="Нет данных">—</span> : number.format(record[metric])}</dd>
           </div>)}</dl>
-          <p className={styles.cardMeta}>{record ? "Замер " + stamp.format(new Date(record.measuredAt)) + " МСК" :
+          <p className={styles.cardMeta}>{record?.measuredAt ? "Замер " + stamp.format(new Date(record.measuredAt)) + " МСК" :
             key ? "Статистика публикации пока недоступна" : "Для статистики нужна ссылка на публикацию в Instagram"}</p>
         </motion.article>;
       })}

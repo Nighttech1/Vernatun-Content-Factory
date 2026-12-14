@@ -54,7 +54,7 @@ export function ClubReels({ create, posts, drafts, loading, limit, shorts = fals
       username:feed?.username ?? "mosarmclub.vibe", metrics:feed?.metrics ?? {views:0,likes:0},
       permalink:r.url ?? feed?.permalink, topicTags:own?.tags ?? feed?.topicTags,
       thumbUrl:own?.coverUrl ?? feed?.thumbUrl, mediaUrl:own?.previewUrl ?? feed?.mediaUrl,
-      reelMetrics:{shares:r.shares ?? feed?.reelMetrics?.shares,views:r.views ?? feed?.reelMetrics?.views,likes:r.likes ?? feed?.reelMetrics?.likes,sends:r.shares ?? feed?.reelMetrics?.sends},
+      reelMetrics:{shares:r.shares ?? feed?.reelMetrics?.shares,views:r.views ?? feed?.reelMetrics?.views,likes:r.likes ?? feed?.reelMetrics?.likes,sends:r.sends ?? feed?.reelMetrics?.sends},
       originalId:feed?.id, publication:r.analyticsId,
     } satisfies FeedPost & {originalId?:string;publication:string};
   }),[releases,posts,drafts]);

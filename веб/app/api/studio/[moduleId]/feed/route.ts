@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { emptyFeed, resolveFeed } from "@/lib/studio/feed-fixtures";
-import { resolveStudioFeed } from "@/lib/studio/ig-live-feed";
+import { publicClubFeed, resolveStudioFeed } from "@/lib/studio/ig-live-feed";
 import {
   allowFeedFixtures,
   isIgScraperConfigured,
@@ -21,6 +21,10 @@ function fastFeedForModule(
 ): FeedResponse | null {
   if (moduleId === "custom-reels") {
     return emptyFeed();
+  }
+  if ((moduleId==="carousel-engine" || moduleId==="aesthetic-graphics") && !allowFeedFixtures() && process.env.GROWTH_EDITORIAL_SYNC!=="0") {
+    const ours = publicClubFeed(moduleId);
+    return {ours, competitors:[], sourceMode:ours.length?"live":"mock"};
   }
   const base = resolveFeed(moduleId, topic);
   if (!base) return null;

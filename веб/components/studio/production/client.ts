@@ -44,9 +44,11 @@ type ProductionSession = {
 async function readOrOpenSession() {
   const current = await productionRequest<ProductionSession>("/session");
   if (!current.configured || !current.publicDevelopment || current.authenticated) return current;
-  await productionRequest("/session", {
+  const opened = await productionRequest<ProductionSession>("/session", {
     method: "POST", body: JSON.stringify({publicDevelopment: true}),
   });
+  // A rolling upgrade may still return a legacy session without its access mode.
+  if (opened.authenticated && opened.publicDevelopment && opened.csrfToken) return opened;
   const session = await productionRequest<ProductionSession>("/session");
   if (!session.authenticated) throw new Error("Чтобы открыть Студию, разрешите cookies для этого сайта.");
   return session;

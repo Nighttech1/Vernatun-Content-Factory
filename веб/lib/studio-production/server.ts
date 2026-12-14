@@ -184,7 +184,10 @@ export async function listProductionPlanDrafts() {
   return z.array(z.object({ id: z.string(), title: z.string(), format: z.string(), tags: z.array(z.string()) })).parse(result.cards);
 }
 
+import { instagramTeam } from "@/lib/growth-center/instagram-team";
 async function store(op: string, params: Record<string, unknown> = {}) {
+  const team = ["job","action","changeStory","sendEditChat","sendReferenceChat"].includes(op)
+    ? await instagramTeam().catch(()=>undefined) : undefined;
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     // Explicit child environment excludes app credentials. Only this trusted script can be launched.
     const child = spawn("python3", [path.join(process.cwd(), "scripts/studio-production-store.py")], {
@@ -210,7 +213,7 @@ async function store(op: string, params: Record<string, unknown> = {}) {
         resolve(result);
       } catch (error) { reject(error); }
     });
-    child.stdin.end(JSON.stringify({ op, ...params }));
+    child.stdin.end(JSON.stringify({ op, ...params, instagramTeam:team }));
   });
 }
 async function chunkBody(req: Request, limit = CHUNK) {

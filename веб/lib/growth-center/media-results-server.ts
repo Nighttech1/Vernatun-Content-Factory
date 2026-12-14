@@ -45,7 +45,7 @@ class GraphError extends Error {
 function count(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
-type GraphMedia = { id?: string; media_type?: string; media_product_type?: string; timestamp?: string; permalink?: string; like_count?: number; total_views_count?: number; reposts_count?: number; saved_count?: number; sends_count?: number };
+type GraphMedia = { id?: string; caption?:string; comments_count?:number; media_type?: string; media_product_type?: string; timestamp?: string; permalink?: string; like_count?: number; total_views_count?: number; reposts_count?: number; saved_count?: number; sends_count?: number };
 type GraphPage = { data: GraphMedia[]; paging?: { next?: string, cursors?: { after?: string } } };
 
 // Never follow provider-supplied absolute URLs or forward a token to a card URL.
@@ -61,10 +61,12 @@ export async function collectMediaResults(keys: Set<string>, readPage: (after?: 
       const key = media.permalink && instagramPostKey(media.permalink);
       if (!key || records[key]) continue;
       const observedFormat = media.media_type === "CAROUSEL_ALBUM" ? "carousel-engine"
-        : media.media_type === "VIDEO" && (media.media_product_type === "REELS" || /\/reels?\//.test(media.permalink || "")) ? "custom-reels" : undefined;
+        : media.media_type === "VIDEO" && (media.media_product_type === "REELS" || /\/reels?\//.test(media.permalink || "")) ? "custom-reels" : media.media_type === "IMAGE" && media.timestamp && media.media_product_type!=="STORY" ? "aesthetic-graphics" : undefined;
       if (!pending.has(key) && !(discoverLatest && !cursor && observedFormat && Object.keys(records).length < 12)) continue;
       pending.delete(key);
       const result: MediaResult = { measuredAt, likes: count(media.like_count), views: count(media.total_views_count), reposts: count(media.reposts_count), saves: count(media.saved_count) };
+      if (count(media.comments_count)!==null) result.comments = media.comments_count;
+      if (media.caption?.trim()) result.title = media.caption.trim().split("\n")[0].slice(0,200);
       if (observedFormat) result.observedFormat = observedFormat;
       if (media.timestamp && Number.isFinite(Date.parse(media.timestamp))) {
         result.publishedDay = new Date(Date.parse(media.timestamp) + 10800000).toISOString().slice(0,10);
@@ -100,7 +102,7 @@ export function mediaReader(host: GraphHost, userId: string, version: string, to
     return response.json();
   }
   async function page(after?: string) {
-    const params = { fields: "id,permalink,like_count,media_type,media_product_type,timestamp", limit: "100", ...(after ? { after } : {}) };
+    const params = { fields: "id,permalink,like_count,media_type,media_product_type,timestamp,comments_count,caption", limit: "100", ...(after ? { after } : {}) };
     // Discovery uses fields common to photos, carousels and reels on both hosts.
     try { return await get<GraphPage>(userId + "/media", params); }
     catch (error) {
@@ -144,12 +146,16 @@ export function mediaReader(host: GraphHost, userId: string, version: string, to
       }
     }
   }
-  return { page, enrich };
+  async function username() {
+    const profile = await get<{username?:string}>(userId, {fields:"username"});
+    return profile.username?.toLowerCase();
+  }
+  return { page, enrich, username };
 }
 
 async function synchronize() {
   if (!configured()) return;
-  const { intervalMinutes, attemptedAt, records } = await readMediaResults();
+  const { intervalMinutes, attemptedAt, records, username } = await readMediaResults();
   const now = new Date();
   if (attemptedAt && now.getTime() - Date.parse(attemptedAt) < intervalMinutes * 60000) return;
   const stamp = now.toISOString();
@@ -163,9 +169,11 @@ async function synchronize() {
     }
     const host = process.env.IG_GRAPH_HOST === "graph.instagram.com" ? "graph.instagram.com" : "graph.facebook.com";
     const reader = mediaReader(host, account(), process.env.IG_GRAPH_VERSION || "v27.0", readIgToken()!);
+    const verified = await reader.username();
+    if (verified !== "mosarmclub.vibe") throw new GraphError(true);
     const next = await collectMediaResults(keys, reader.page, stamp, reader.enrich, true);
     const observations = Object.entries(next).flatMap(([contentId, item]) => {
-      const metrics = Object.fromEntries((["views","likes","saves","shares","sends","reposts","reach"] as const)
+      const metrics = Object.fromEntries((["views","likes","saves","shares","sends","reposts","reach","comments"] as const)
         .flatMap(name => typeof item[name] === "number" ? [[name,item[name]]] : []));
       if (!Object.keys(metrics).length) return [];
       const id = createHash("sha256").update(account() + "/" + contentId + "/" + item.measuredAt).digest("hex");
@@ -174,9 +182,9 @@ async function synchronize() {
     });
     for (let i=0; i<observations.length; i+=100)
       await recordAnalyticsEvents("instagram", observations.slice(i,i+100));
-    await atomicWrite(snapshotFile(), { status: "ready", attemptedAt: stamp, records: next });
+    await atomicWrite(snapshotFile(), { status: "ready", username:verified, attemptedAt: stamp, records: username===verified ? {...records,...next} : next });
   } catch (error) {
-    await atomicWrite(snapshotFile(), { status: error instanceof GraphError && error.denied ? "forbidden" : "unavailable", attemptedAt: stamp, records });
+    await atomicWrite(snapshotFile(), { status: error instanceof GraphError && error.denied ? "forbidden" : "unavailable", attemptedAt: stamp, records, username });
   }
 }
 
@@ -194,4 +202,26 @@ export function startMediaResultsScheduler() {
   void tick();
   timer = setInterval(tick, 60000);
   timer.unref();
+}
+
+// Public observations use the same immutable store and per-metric chronology
+// as owner insights. A replay after restart is idempotent.
+export async function persistPublicVibe() {
+  const {publicVibe} = await import("./vibe-public");
+  const {measuredAt,posts} = publicVibe();
+  const seen = new Set<string>();
+  const events = posts.flatMap(post => {
+    if (seen.has(post.code) || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(post.code)) return [];
+    seen.add(post.code);
+    const at = post.measuredAt ?? measuredAt;
+    return ([
+      ["likes",post.likes,at],["comments",post.comments,at],["publicViews",post.views,post.viewsAt ?? at],
+    ] as const).flatMap(([name,value,stamp])=>{
+      if (count(value)===null) return [];
+      const id = createHash("sha256").update(["vibe-public",post.code,name,stamp].join("/")).digest("hex");
+      return [{id,at:stamp,kind:"mediaSnapshot",contentId:post.code,
+        observedFormat:post.moduleId,publishedDay:post.date,metrics:{[name]:value}}];
+    });
+  });
+  for (let i=0;i<events.length;i+=100) await recordAnalyticsEvents("instagram",events.slice(i,i+100));
 }

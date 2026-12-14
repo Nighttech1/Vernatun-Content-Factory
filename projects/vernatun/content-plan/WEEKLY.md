@@ -1,5 +1,7 @@
 # Еженедельный сбор планов «Вернатуна»
 
+Перед брифом, планированием и разбором открой [сводку @mosarmclub.vibe](https://content.vernatunspeakclub.com/api/growth-workspace/instagram-team). Сверь дату замера, учти выводы других отделов. При недоступности отметь пробел. [Правила сверки](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/cmo/instagram-publications.md).
+
 Руководители передают предложения в одну служебную карточку. Контент-директор объединяет их в [расписание](https://content.vernatunspeakclub.com/plan) и проверяет результат. Публикация расписания сама по себе не запускает производство и не отправляет материалы в соцсети.
 
 ## Где ответить

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
+import { usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { ClipboardList, Rocket, Settings, TrendingUp } from "lucide-react";
 import {
@@ -34,14 +34,6 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/growth", label: "Ситуационный центр", icon: TrendingUp, testId: "nav-growth" },
 ];
 
-/** C-68 / S48 — warm critical routes after idle (prod + warm turbopack). */
-const PREFETCH_HREFS = [
-  "/studio",
-  "/plan",
-  "/settings",
-  "/growth",
-] as const;
-
 const SPRING = { type: "spring" as const, damping: 25, stiffness: 300 };
 
 type SidebarNavigationProps = {
@@ -56,37 +48,9 @@ export function SidebarNavigation({
   onWidthCommit,
 }: SidebarNavigationProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const role = useSessionStore((s) => s.role);
   const reduceMotion = useReducedMotion();
   const [dragging, setDragging] = useState(false);
-
-  useEffect(() => {
-    const run = () => {
-      for (const href of PREFETCH_HREFS) {
-        try {
-          router.prefetch(href);
-        } catch {
-          /* prefetch best-effort */
-        }
-      }
-    };
-    const ric = (
-      window as Window & {
-        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      }
-    ).requestIdleCallback;
-    if (typeof ric === "function") {
-      const id = ric(run, { timeout: 1800 });
-      return () => {
-        (
-          window as Window & { cancelIdleCallback?: (id: number) => void }
-        ).cancelIdleCallback?.(id);
-      };
-    }
-    const t = window.setTimeout(run, 400);
-    return () => window.clearTimeout(t);
-  }, [router]);
 
   const items = NAV_ITEMS.filter((item) => {
     if (item.adminOrOwner) return role === "OWNER" || role === "ADMIN";
@@ -96,7 +60,7 @@ export function SidebarNavigation({
   const menuItems: MenuVerticalItem[] = items.map((item) => {
     const active =
       item.href === "/studio"
-        ? pathname.startsWith("/studio")
+        ? pathname === "/" || pathname.startsWith("/studio")
         : pathname === item.href || pathname.startsWith(`${item.href}/`);
     return {
       href: item.href,

@@ -1,16 +1,7 @@
 "use client";
 
 import type { StudioModule } from "./modules";
-import dynamic from "next/dynamic";
-import { RouteLoadingSkeleton } from "@/components/shell/RouteLoadingSkeleton";
-
-const ModuleSelectorGrid = dynamic(
-  () =>
-    import("@/components/studio/ModuleSelectorGrid").then(
-      (m) => m.ModuleSelectorGrid,
-    ),
-  { loading: () => <RouteLoadingSkeleton variant="studio" /> },
-);
+import { ModuleSelectorGrid } from "./ModuleSelectorGrid";
 
 export function StudioPageClient({productionModules, catalogUnavailable}: {productionModules: StudioModule[]; catalogUnavailable: boolean}) {
   return (

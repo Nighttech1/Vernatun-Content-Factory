@@ -31,6 +31,7 @@ import {
 import { ArticleChannels } from "./ArticleChannels";
 import type { SitePublications } from "@/lib/articles/site-publications";
 import { GlowButton } from "@/components/ui/glow-button";
+import { ProductionPanel } from "./production/ProductionPanel";
 import { ClubReels } from "./reels/ClubReels";
 import gallery from "./reels/gallery.module.css";
 import type { CarouselDraft } from "@/lib/studio/carousel-draft-types";
@@ -81,7 +82,6 @@ const GenerationDrawer = dynamic(
 );
 
 const VerticalPostCarousel = dynamic(() => import("./workspace/VerticalPostCarousel").then(m => m.VerticalPostCarousel));
-const ProductionPanel = dynamic(() => import("./production/ProductionPanel").then(m => m.ProductionPanel));
 const PrototypeLibrary = dynamic(() => import("./reels/PrototypeLibrary").then(m => m.PrototypeLibrary));
 import type { CardSummary, Format } from "./production/client";
 
