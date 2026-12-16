@@ -71,9 +71,7 @@ export function ClubReels({ paused, create, posts, drafts, loading, limit, short
     const node = lane.current;
     if (!node) return;
     const key = published ? "published" : "drafts";
-    const saved = positions.current;
-    node.scrollTop = saved[key];
-    return ()=>{saved[key]=node.scrollTop;};
+    node.scrollTop = positions.current[key];
   }, [published,paused]);
   const sources = useMemo(() => ({
     published: [...confirmed,...posts.filter(post=>!releases.some(r=>matchesPublication(r,post)))]
@@ -143,7 +141,7 @@ export function ClubReels({ paused, create, posts, drafts, loading, limit, short
   }
   const visible = published ? filtered.slice(0,Math.max(limit,confirmed.length)) : filtered;
   if (paused) return null;
-  return <section ref={lane} aria-label={shorts ? "Наши Shorts" : "Наши рилсы"} data-testid="carousel-ours" tabIndex={0} className={styles.club}>
+  return <section ref={lane} onScroll={event=>{positions.current[published ? "published" : "drafts"]=event.currentTarget.scrollTop;}} aria-label={shorts ? "Наши Shorts" : "Наши рилсы"} data-testid="carousel-ours" tabIndex={0} className={styles.club}>
     <div data-reel-toolbar><header className={styles.heading}>
       <h2>Наши</h2>{create}
       <div className={styles.tabs} role="group" aria-label={shorts ? "Наши Shorts" : "Наши рилсы"}>
