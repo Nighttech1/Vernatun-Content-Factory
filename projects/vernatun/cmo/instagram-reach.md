@@ -7,7 +7,7 @@
 [Брифы Reels](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/handoffs/2026-v3/reel.md) · [Брифы каруселей](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/handoffs/2026-v3/carousel.md) · [Текущий экспорт](https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/exports/publication-plan-2026-v3.json)
 
 
-Последняя проверка источников: 2026-12-10.
+Последняя проверка источников: 2026-12-16.
 
 ## Совместные публикации
 
@@ -19,6 +19,8 @@
 
 - Рилсы публичных аккаунтов, подходящие для рекомендаций, могут появляться у неподписчиков во вкладке Reels, «Интересном» и ленте. Допуск к рекомендациям не гарантирует показы. При падении охвата проверить «Статус аккаунта» и доступность рекомендаций. [Meta: Reels и публичные профили](https://about.fb.com/news/2020/08/introducing-instagram-reels/) · [Правила рекомендаций Meta](https://about.fb.com/news/2020/08/recommendation-guidelines/) · [Instagram: допуск к рекомендациям](https://help.instagram.com/653964212890722)
 - Meta не публикует универсальные веса сигналов, гарантии первых показов, обязательное число хештегов или стабильный множитель охвата от Collab. Оригинальность стоит проверять при отборе референсов: адаптация сюжета означает собственную съёмку и творческую переработку. [Meta: доля оригинального контента в рекомендациях Instagram в США](https://about.fb.com/news/2026/01/2026-ai-drives-performance/)
+- С 02.12.2026 Instagram поэтапно вводит ограничения для реалистичного ИИ-контента без маркировки. Если созданные ИИ изображение, видео или звук можно принять за настоящую съёмку или запись, при публикации включить «Add AI label». Требование теперь охватывает и фотореалистичные изображения. Для небольших правок с ИИ и явно стилизованной графики метка не обязательна. Отдельную дату для РФ и срок завершения внедрения Instagram не указал. [Instagram Creators, 02.12.2026](https://creators.instagram.com/blog/evolving-our-approach-to-labeling-ai-generated-content)
+- Сама метка ИИ не снижает охват. Если Instagram обнаружит отсутствие обязательной метки, публикация потеряет допуск к рекомендациям. При повторных нарушениях ограничение может затронуть весь профиль. При уведомлении проверить «Статус аккаунта», добавить метки к указанным материалам или запросить пересмотр при ошибке. [Справка о допуске к рекомендациям](https://help.instagram.com/653964212890722)
 - Для оценки тестов смотреть среднее время просмотра, лайки и пересылки относительно охваченных аккаунтов, если эти поля доступны. Это диагностические метрики. Показатель «Поделились» не подменять пересылками в личку, если разбивки нет. [Meta: возможности Insights](https://www.secure.facebook.com/business/learn/lessons/instagram-insights-course) · [Разъяснение Адама Моссери о сигналах в пересказе Social Media Today](https://www.socialmediatoday.com/news/instagram-shares-algorithm-insights-2025/738034/)
 
 ## Платное продвижение
@@ -40,6 +42,7 @@
 
 ## История
 
+- 2026-12-16 — добавлено пропущенное при прошлой сверке [изменение от 02.12.2026](https://creators.instagram.com/blog/evolving-our-approach-to-labeling-ai-generated-content). Перед выпуском Reels и каруселей клуба проверять, нужна ли метка ИИ для сгенерированных сцен, фотографий и озвучки. Это снижает риск исключения публикации и профиля из рекомендаций.
 - 2026-12-10 — исходная сверка Collab, органических рекомендаций, измерения охвата и ограничений Boost.
 
 
