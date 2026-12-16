@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-14",
+  "asOf": "2026-12-16",
   "coverage": "Частичный реестр. Сверять обе страницы, Ситцентр и отчёты отделов перед каждым изменением. Пустое поле означает отсутствие данных.",
   "profiles": {
     "primary": "mosarmclub.vibe",
@@ -24,14 +24,14 @@
       ],
       "source": "Публичный профиль @mosarmclub.vibe и встраиваемая публикация, 14.12.2026.",
       "snapshot": {
-        "at": "2026-12-14T20:50:23.826Z",
-        "likesCount": 1450,
-        "commentsCount": 86,
-        "publicViews": 60136,
+        "at": "2026-12-16T14:51:36.861Z",
+        "likesCount": 1525,
+        "commentsCount": 91,
+        "publicViews": 62867,
         "measuredAtByField": {
-          "publicViews": "2026-12-14T20:50:23.826Z",
-          "likesCount": "2026-12-14T20:50:19.835Z",
-          "commentsCount": "2026-12-14T20:50:19.835Z"
+          "publicViews": "2026-12-16T14:51:36.861Z",
+          "likesCount": "2026-12-16T14:51:30.576Z",
+          "commentsCount": "2026-12-16T14:51:30.576Z"
         }
       }
     },
@@ -70,14 +70,14 @@
         "Как понять, что нравишься армянину"
       ],
       "snapshot": {
-        "at": "2026-12-14T20:50:28.029Z",
-        "likesCount": 30,
+        "at": "2026-12-16T14:51:45.766Z",
+        "likesCount": 33,
         "commentsCount": 1,
-        "publicViews": 1187,
+        "publicViews": 1209,
         "measuredAtByField": {
-          "publicViews": "2026-12-14T20:50:28.029Z",
-          "likesCount": "2026-12-14T20:50:19.835Z",
-          "commentsCount": "2026-12-14T20:50:19.835Z"
+          "publicViews": "2026-12-16T14:51:45.766Z",
+          "likesCount": "2026-12-16T14:51:30.576Z",
+          "commentsCount": "2026-12-16T14:51:30.576Z"
         }
       }
     },
@@ -337,5 +337,11 @@
       "url": "https://www.instagram.com/p/Db3fuS9BMBd/",
       "status": "published"
     }
-  ]
+  ],
+  "vibeProfile": {
+    "measuredAt": "2026-12-16T14:51:30.576Z",
+    "account": "mosarmclub.vibe",
+    "followers": 66,
+    "postCount": 2
+  }
 }
