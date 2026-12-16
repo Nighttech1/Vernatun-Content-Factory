@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { publicReelPreview } from "../lib/studio-production/public-reel-preview";
+Object.assign(process.env,{VERNATUN_PUBLIC_DEVELOPMENT:"0",GROWTH_EDITORIAL_SYNC:"bundled",GROWTH_ADMIN_SECRET:"X".repeat(40),GROWTH_ALLOWED_ORIGIN:"https://localhost"});
+assert.equal(publicReelPreview(),undefined);
+process.env.VERNATUN_PUBLIC_DEVELOPMENT="1";
+const view=publicReelPreview();
+assert(view && view.items.length>0 && view.items.length<=4);
+assert(view.items.every(item=>item.url?.startsWith("https://www.instagram.com/mosarmclub.vibe/reel/") && item.shares==null && item.saves==null));
+assert(Object.keys(view.posters).length<=2);
+assert(Object.values(view.posters).every(x=>x.startsWith("data:image/webp;base64,")));
+process.env.GROWTH_ADMIN_SECRET="";
+assert.equal(publicReelPreview(),undefined);
+console.log("Public preview checks passed");

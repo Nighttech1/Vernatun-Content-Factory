@@ -90,6 +90,7 @@ export type StudioModuleWorkspaceProps = {
   fallback?: StudioModule;
   catalogUnavailable?: boolean;
   articlePublications?: SitePublications;
+  preview?: import("@/lib/studio-production/public-reel-preview").PublicPreview;
   moduleId: string;
 };
 
@@ -116,7 +117,7 @@ function CreateReelButton({moduleId}: {moduleId: string}) {
   </form>;
 }
 
-export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnavailable, articlePublications }: StudioModuleWorkspaceProps) {
+export function StudioModuleWorkspace({ moduleId, preview, format, fallback, catalogUnavailable, articlePublications }: StudioModuleWorkspaceProps) {
   const reduceMotion = useReducedMotion();
   const router = useRouter();
   const [ownerCsrf, setOwnerCsrf] = useState<string | null>();
@@ -587,7 +588,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                 data-testid="workspace-dual-carousels"
                 className={isCustomReels || isReels ? gallery.lanes : "grid min-h-[28rem] grid-cols-1 gap-3 lg:grid-cols-2 lg:h-[calc(100dvh-11rem)] lg:min-h-0 lg:items-stretch"}
               >
-                {isCustomReels ? <ClubReels paused={editing} create={<CreateReelButton moduleId={moduleId}/>} csrf={ownerCsrf} posts={ownerCsrf === undefined ? [] : ours} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading || ownerCsrf === undefined}/> : <VerticalPostCarousel
+                {isCustomReels ? <ClubReels preview={preview} paused={editing} create={<CreateReelButton moduleId={moduleId}/>} csrf={ownerCsrf} posts={ownerCsrf === undefined ? [] : ours} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading || ownerCsrf === undefined}/> : <VerticalPostCarousel
                   title="Наши"
                   tone="ours"
                   moduleId={moduleId}

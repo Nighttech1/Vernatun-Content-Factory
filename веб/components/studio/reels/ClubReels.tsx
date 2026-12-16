@@ -11,6 +11,7 @@ import { instagramPostKey } from "@/lib/growth-center/media-results";
 import styles from "./gallery.module.css";
 
 type Props = {
+  preview?: import("@/lib/studio-production/public-reel-preview").PublicPreview;
   csrf?: string | null;
   create?: React.ReactNode;
   paused?: boolean;
@@ -21,7 +22,7 @@ type Props = {
   loading: boolean;
 };
 
-export function ClubReels({ paused, create, posts, drafts, loading, limit, shorts = false, csrf }: Props) {
+export function ClubReels({ preview, paused, create, posts, drafts, loading, limit, shorts = false, csrf }: Props) {
   const [tab, setTab] = useState<"published" | "drafts" | null>(null);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<ReelSort>("recent");
@@ -36,7 +37,8 @@ export function ClubReels({ paused, create, posts, drafts, loading, limit, short
       setRemoved(previous => new Set(previous).add(kind + "/" + id));
     } catch (error) { setRemoveError(errorText(error)); }
   }
-  const releases = usePublishedReels(!shorts && Boolean(csrf),true);
+  const refreshed = usePublishedReels(!shorts && Boolean(csrf),true);
+  const releases = refreshed.length || !preview ? refreshed : preview.items;
   const [gallery,setGallery] = useState<{posts:Record<string,string[]>;catalog:string[];hidden:string[]}>({posts:{},catalog:[],hidden:[]});
   const [edited,setEdited] = useState<Record<string,string[]>>({});
   useEffect(()=>{
@@ -54,11 +56,12 @@ export function ClubReels({ paused, create, posts, drafts, loading, limit, short
     return { ...feed, id:"ig-ours-"+(r.code || r.analyticsId), source:"ours", sourceMode:"live", title:r.title,
       username:feed?.username ?? "mosarmclub.vibe", metrics:feed?.metrics ?? {views:0,likes:0},
       permalink:r.url ?? feed?.permalink, topicTags:own?.tags ?? feed?.topicTags,
-      thumbUrl:own?.coverUrl ?? feed?.thumbUrl, mediaUrl:own?.previewUrl ?? feed?.mediaUrl,
+      thumbUrl:(r.code && Object.hasOwn(preview?.posters ?? {},r.code) ? preview?.posters[r.code] : undefined) ?? own?.coverUrl ?? feed?.thumbUrl,
+      mediaUrl:own?.previewUrl ?? feed?.mediaUrl,
       reelMetrics:{shares:r.shares ?? feed?.reelMetrics?.shares,views:r.views ?? feed?.reelMetrics?.views,likes:r.likes ?? feed?.reelMetrics?.likes,sends:r.sends ?? feed?.reelMetrics?.sends},
       originalId:feed?.id, publication:r.analyticsId,
     } satisfies FeedPost & {originalId?:string;publication:string};
-  }),[releases,posts,drafts]);
+  }),[releases,posts,drafts,preview]);
   const published = tab ? tab === "published" : loading || confirmed.length > 0 || posts.length > 0 || drafts.length === 0;
   const lane = useRef<HTMLElement>(null);
   const positions = useRef({published:0, drafts:0});
@@ -171,7 +174,7 @@ export function ClubReels({ paused, create, posts, drafts, loading, limit, short
         return <ReelGalleryCard key={post.id} editor={editor("published",post.id)}
           onRemove={csrf && !shorts ? () => remove("published",post.id) : undefined} tags={cardTags}
           title={post.title} description={post.description} cover={post.thumbUrl} video={post.mediaUrl}
-          permalink={post.permalink} href={"?"+params} counts={post.reelMetrics || {}}/>;
+          permalink={csrf ? post.permalink : undefined} href={"?"+params} counts={post.reelMetrics || {}}/>;
       })}
       {!visible.length && <p role="status" className={styles.empty}>{(query.trim() || activeTag) && items.length ? "По этому фильтру рилсов нет." : published ? loading ? "Загружаем рилсы…" : shorts ? "В ленте пока нет опубликованных Shorts." : "В ленте пока нет опубликованных рилсов." : "Черновиков пока нет."}</p>}
     </div>

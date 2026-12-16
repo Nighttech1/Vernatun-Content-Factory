@@ -34,7 +34,7 @@ export function ReelPoster({cover, video, permalink}: Props) {
   }, [seen, cover, permalink]);
   const poster = images.find((s): s is string => !!s && !failed.includes(s));
   const local = poster && !poster.startsWith("/api/studio-production/reel-covers/") &&
-    (poster.startsWith("/") || (typeof window !== "undefined" && poster.startsWith(window.location.origin + "/")));
+    (poster.startsWith("data:image/webp;base64,") || poster.startsWith("/") || (typeof window !== "undefined" && poster.startsWith(window.location.origin + "/")));
   if (poster) return <img ref={image} key={poster} src={seen || local ? poster : undefined} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
     onError={() => reject(poster)}/>;
   if (video && !failed.includes(video)) return <VideoStill key={video} url={video} onFailure={() => reject(video)}/>;

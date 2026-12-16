@@ -1,3 +1,4 @@
+import { publicReelPreview } from "@/lib/studio-production/public-reel-preview";
 import type { Viewport } from "next";
 import { sitePublications } from "@/lib/articles/site-publications";
 import Link from "next/link";
@@ -55,5 +56,5 @@ export default async function StudioModulePage({
     </div>;
   }
   const publications = (moduleId === "site-articles" || moduleId === "tg-articles") ? await sitePublications() : undefined;
-  return <StudioModulePageClient articlePublications={publications} moduleId={moduleId} catalogUnavailable={!formats} format={format} fallback={format && formatTile(format)} />;
+  return <StudioModulePageClient preview={moduleId==="custom-reels" ? publicReelPreview() : undefined} articlePublications={publications} moduleId={moduleId} catalogUnavailable={!formats} format={format} fallback={format && formatTile(format)} />;
 }
