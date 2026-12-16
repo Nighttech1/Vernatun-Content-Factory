@@ -48,6 +48,7 @@ export default async function StudioModulePage({
   if (target || external || referenceId) {
     const draftId = target === "new" && typeof draft === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(draft) ? draft : undefined;
     if (target === "new" && !draftId) redirect(`/studio/${moduleId}?edit=new&draft=${randomUUID()}`);
+    if (moduleId === "custom-reels" && format) return <StudioModulePageClient moduleId={moduleId} format={format} fallback={formatTile(format)}/>;
     return <div data-testid="studio-module-page" data-module-id={moduleId} className={gallery.editorPage}>
       <Link href={`/studio/${moduleId}`} className={gallery.deskLink}>{reel ? (moduleId === "youtube-shorts" ? "← К Shorts" : "← К рилсам") : "← К модулю"}</Link>
       {format ? <ProductionPanel key={moduleId+"-"+(draftId ?? target ?? referenceId ?? external?.id)} format={format} publication={external} referenceId={referenceId} editTarget={target} draftId={draftId}/> : <p role="alert">Не удалось загрузить каталог производства.</p>}

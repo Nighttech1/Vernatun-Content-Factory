@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { FeedPost } from "@/lib/studio/feed-types";
 import { Play, ArrowUpRight, Bookmark, Film, RefreshCw, Search, Plus, Tag, Trash2, X } from "lucide-react";
 import { errorText, ProductionError, productionRequest, type CardSummary } from "../production/client";
@@ -28,7 +28,7 @@ type ScoutStatus = {
   lastSuccessAt: string | null; nextRunAt: string | null; slotAt: string | null; deliveredCount: number | null;
 };
 type Library = {items: Prototype[]; retentionDays: number; tags: string[]; scout?: ScoutStatus};
-type Props = {csrf: string | null | undefined; onCard: (card: CardSummary, monitor?: "source" | "script") => void; feed: FeedPost[]};
+type Props = {paused?:boolean; csrf: string | null | undefined; onCard: (card: CardSummary, monitor?: "source" | "script") => void; feed: FeedPost[]};
 const date = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", timeZone: "Europe/Moscow"});
 const moscowTime = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", year:"numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow"});
 const metricKeys = Object.keys(metrics) as Metric[];
@@ -37,17 +37,26 @@ function splitTags(text: string) {
   const values = text.split(",").map(t => t.trim().replace(/^#+/, "").trim()).filter(Boolean);
   return values.filter((tag, index) => values.findIndex(t => t.toLocaleLowerCase() === tag.toLocaleLowerCase()) === index);
 }
-export function PrototypeLibrary({csrf, onCard, feed}: Props) {
+export function PrototypeLibrary({csrf, onCard, feed, paused}: Props) {
+  if (csrf) return <OwnerLibrary key={csrf} csrf={csrf} onCard={onCard} feed={feed} paused={paused}/>;
+  if (paused) return null;
   return <section aria-label="Рилсы-прототипы" className={styles.panel} tabIndex={0} data-testid="reel-prototypes">
     {!csrf && <header className={styles.heading}><Film size={21} aria-hidden/><h2>Референсы</h2></header>}
-    {csrf ? <OwnerLibrary key={csrf} csrf={csrf} onCard={onCard} feed={feed}/> :
-      csrf === undefined ? <p role="status">Открываем подборку…</p> :
+    {csrf === undefined ? <p role="status">Открываем подборку…</p> :
       <div className={styles.locked}><p>Войдите в производство, чтобы открыть сохранённые рилсы и подборку.</p>
         <button type="button" onClick={() => document.getElementById("production-create-entry")?.focus()}>К входу</button></div>}
   </section>;
 }
 
-function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard"]; feed: FeedPost[]}) {
+function OwnerLibrary({csrf, onCard, feed, paused}: Props & {csrf:string}) {
+  const lane=useRef<HTMLElement>(null);
+  const position=useRef(0);
+  useLayoutEffect(()=>{
+    const node=lane.current;
+    if (!node) return;
+    node.scrollTop=position.current;
+    return ()=>{position.current=node.scrollTop;};
+  },[paused]);
   const [data, setData] = useState<Library | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -89,12 +98,13 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
   }, [report]);
   useEffect(() => {
     const controller = new AbortController();
+    if (paused) return;
     void refresh(controller.signal);
     const activeRefresh = () => { if (!document.hidden && !locked.current) void refresh(controller.signal); };
     const timer = window.setInterval(activeRefresh, 60_000);
     document.addEventListener("visibilitychange", activeRefresh);
     return () => {controller.abort(); clearInterval(timer); document.removeEventListener("visibilitychange", activeRefresh);};
-  }, [refresh]);
+  }, [refresh,paused]);
 
   const runState=textValue(runs?.status.status);
   const searching=Boolean(runs?.pending || ["queued","running","retrying"].includes(runState));
@@ -173,9 +183,11 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
         method: "POST", body: JSON.stringify({}),
       }, csrf);
       if(script) await productionRequest(`/cards/${card.id}/story`,{method:"POST",body:JSON.stringify({action:"generate",requestId:crypto.randomUUID()})},csrf);
+      setSelected(null);
       onCard(card,script ? "script" : "source");
     });
   }
+  if (paused) return null;
   const all = data?.items || [];
   const feedByUrl = new Map(feed.flatMap(post => {
     const url = post.sourceMode === "live" && post.permalink && embedUrl(post.permalink);
@@ -205,7 +217,7 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
       || (num(b.intelligence?.total_score) ?? -1)-(num(a.intelligence?.total_score) ?? -1);
   });
   const detail = full?.id===selected ? enrich(full) : enriched.find(row => row.id===selected);
-  return <>
+  return <section ref={lane} aria-label="Рилсы-прототипы" className={styles.panel} tabIndex={0} data-testid="reel-prototypes">
     <div ref={toolbar} data-reel-toolbar><header className={styles.heading}>
       <Film size={21} aria-hidden/><h2>Референсы</h2>
       <div className={styles.headingActions}>
@@ -238,13 +250,13 @@ function OwnerLibrary({csrf, onCard, feed}: {csrf: string; onCard: Props["onCard
         details={() => {setError(""); setSelected(row.id);}}
         pinned={row.pinned} tags={row.tags} byline={[row.intelligence && intelSummary(row.intelligence), row.intelligence && row.publishedAt && date.format(new Date(row.publishedAt)), row.author && "@" + row.author.replace(/^@/, ""), row.comparison && liftLabel(row)].filter(Boolean).join(" · ")}
         counts={driveId ? undefined : {likes: row.likes, views: row.views, sends: row.sends}}
-        onOpen={() => window.location.assign("?reference="+encodeURIComponent(row.id))}/>;
+        onOpen={() => window.history.pushState(null,"","?reference="+encodeURIComponent(row.id))}/>;
     })}
     {!rows.length && <p className={styles.empty}>{!data ? (error ? "Список недоступен" : "Загрузка прототипов…") : all.length ? "По этому фильтру рилсов пока нет." : "Добавьте ссылку на первый рилс. Здесь же появятся рекомендации для клуба."}</p>}</div>
     {detail && <PrototypeDetail key={detail.id} catalog={tags} item={detail} busy={busy} error={error} save={fields => save(detail.id,fields)}
       remove={() => void remove(detail)} openAnalysis={script => void openAnalysis(detail,script)} findSimilar={()=>{setSelected(null);setFind(true);}} close={() => {setSelected(null); setError("");}}/>}
     {find && <FindReels runs={runs} busy={busy||searching} error={error} launch={launch} close={()=>setFind(false)}/>}
-  </>;
+  </section>;
 }
 
 function PrototypeForm({item, catalog, busy, onSave, onCancel}: {item?: Prototype; catalog:string[]; busy:boolean;

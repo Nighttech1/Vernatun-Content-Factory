@@ -119,6 +119,8 @@
   .galleryPage>header>p {display:none;}
   .galleryPage>header {gap:2px;padding-block:0;}
 }
+.heading form[data-inline-create] {margin-left:auto;display:flex;}
+.heading form[data-inline-create] + .tabs {margin-left:2px;}
 .heading .createLink {width:38px;min-height:38px;padding:0;}
 @container(max-width:235px){
   .heading {flex-wrap:wrap;}

@@ -167,8 +167,19 @@ async function session(request: Request) {
     requireWorkspaceOrigin(request, env);
     const input = await body(request, z.union([
       z.object({ publicDevelopment: z.literal(true) }).strict(),
+      z.object({ resume: z.literal(true) }).strict(),
       z.object({ secret: z.string().min(1).max(1024) }).strict(),
     ]));
+    if ("resume" in input) {
+      // Check the current signed session before issuing a development cookie.
+      // Opening the gallery must never replace an owner's session or bypass sign-in.
+      const {authenticated,configured,csrfToken} = await getWorkspaceAuth(scoped, env, sessionStore);
+      if (authenticated || !configured || !publicDevelopment)
+        return json({authenticated,configured,csrfToken,publicDevelopment});
+      const opened = openDevelopmentSession(scoped, env, sessionStore);
+      return json({configured,authenticated:true,csrfToken:opened.csrfToken,publicDevelopment},
+        {"Set-Cookie":cookieScope(opened.cookie)});
+    }
     const result = "publicDevelopment" in input
       ? await openDevelopmentSession(scoped, env, sessionStore)
       : await issueSession(scoped, input.secret, env, sessionStore);

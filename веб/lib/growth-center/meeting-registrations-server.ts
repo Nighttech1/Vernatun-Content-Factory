@@ -1,3 +1,4 @@
+import attendance from "@/data/growth/meeting-attendance.json";
 import { open } from "node:fs/promises";
 import { z } from "zod";
 import type { RegistrationMonth } from "./meeting-registrations";
@@ -45,6 +46,7 @@ export async function readRegistrationMonth(month: string, now = new Date()): Pr
     month,
     generatedAt,
     stale: generated < expected.getTime(),
+    attendance: attendance.filter(row => row.date.startsWith(month+"-")),
     rows: rows.filter(row => row.date.slice(0, 7) === month),
   };
 }

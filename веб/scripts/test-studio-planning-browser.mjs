@@ -48,6 +48,14 @@ export async function acceptLivePlanning({page,origin,cardId,title}) {
   const releases = page.getByTestId("release-list");
   await releases.getByRole("heading",{name:"План выпуска",exact:true}).waitFor();
   const calendar = page.getByTestId("schedule-calendar");
+  const samePlan = async () => {
+    const listed = await releases.locator("[data-release-id]").evaluateAll(nodes=>nodes.map(n=>n.dataset.releaseId).sort());
+    const onBoard = await board.locator("[data-card-id]").evaluateAll(nodes=>nodes.map(n=>n.dataset.cardId).sort());
+    assert.deepEqual(onBoard,listed,"Общий набор карточек для плана и канбана");
+    assert.equal(listed.length,new Set(listed).size);
+    assert(!listed.some(id=>id.startsWith("announcement:")));
+  };
+  await samePlan();
   await page.getByTestId("plan-add-release").click();
   const close = page.getByRole("button", {name:"Закрыть выбор черновика и показать весь план"});
   await close.click();
@@ -117,6 +125,11 @@ export async function acceptLivePlanning({page,origin,cardId,title}) {
   const expectedTiming = date => Date.parse(checkedAt) <= Date.parse(date + "T23:59:59.999+03:00") ? "on-time" : "late";
   await row.locator("input:checked").waitFor();
   assert.equal(await row.getAttribute("data-release-timing"), expectedTiming(first));
+  await days.nth(10).click();
+  await samePlan();
+  assert.equal(await releases.getByLabel("Период плана выпусков").inputValue(),"day");
+  await releases.getByLabel("Период плана выпусков").selectOption("all");
+  await samePlan();
   await release.click();
   const dialog = page.getByTestId("growth-card-dialog");
   await dialog.getByRole("heading",{name:title,exact:true}).waitFor();

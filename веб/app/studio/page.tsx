@@ -2,7 +2,7 @@ import { StudioPageClient } from "@/components/studio/StudioPageClient";
 
 import { displayFormats, formatTile } from "@/lib/studio-production/display-catalog";
 
-export const dynamic = "force-dynamic";
+export const dynamic = "force-static";
 
 export default async function StudioPage() {
   const formats = await displayFormats().catch(() => null);

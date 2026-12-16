@@ -42,11 +42,13 @@ async function test() {
     assert.equal((await req("GET", base + "/edit-chat")).status, 401);
     assert.equal((await req("GET", "prototypes")).status, 401);
     assert.equal((await ok("GET","session")).configured,true);
+    assert.equal((await ok("POST","session",{resume:true})).authenticated,false);
     const login = await req("POST","session",{secret:process.env.STUDIO_ADMIN_SECRET});
     assert.equal(login.status,200);
     cookie = login.headers.get("Set-Cookie")!.split(";")[0];
     csrf = (await login.json()).csrfToken;
     assert(cookie.startsWith("studio_production_session="));
+    assert.equal((await ok("POST","session",{resume:true})).authenticated,true);
     const intel = await ok("GET","intelligence/settings");
     assert.equal(intel.profiles.length,15);
     const configChange = {expectedRevision:intel.revision,settings:{target_count:4}};

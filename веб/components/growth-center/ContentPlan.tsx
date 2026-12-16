@@ -26,7 +26,7 @@ export function ContentPlan({ content, initialStage, productionModules }: { cont
     else delete completions[id];
   }
   const activeIds = new Set(view?.activeCardIds);
-  const cards = view ? getStageCards(view, stage === "all" ? undefined : stage).filter(
+  const cards = view ? getStageCards(view).filter(
     card => activeIds.has(card.id),
   ) : [];
   const units = view?.editorial?.plan.units ?? [];
@@ -68,17 +68,7 @@ export function ContentPlan({ content, initialStage, productionModules }: { cont
   }
 
   return <div className={styles.workspace} data-testid="content-plan">
-    <header className={styles.header}><h1>Контент-план</h1></header>
-    {error && <div className={styles.error} role="alert">{error} {!view && <button className={styles.textButton}
-      onClick={() => { void workspace.refresh().then(workspace.clearError).catch(() => {}); }}>Повторить загрузку</button>}</div>}
-    {notice && <p className={styles.notice} role="status">{notice}</p>}
-    {loading && !view && <p role="status" className={styles.loading}>Загружаем контент-план…</p>}
-    {view?.studioDraftsIncomplete && <p role="status" className={styles.notice}>Не удалось обновить все черновики студии. Показываем последние сохранённые карточки.</p>}
-    {view && <EditorialPlan productionModules={productionModules} cards={view.cards.filter(card => activeIds.has(card.id))} plans={planById}
-      editorial={view.editorial} completions={completions} canComplete={view.capabilities.writeEnabled} onComplete={markRelease} onAssign={assignDate} canWrite={view.capabilities.writeEnabled && !busy} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }} />}
-    <section className={styles.boardSection}>
-      <div className={styles.sectionHeading}>
-        <h2>Канбан разработки</h2>
+    <header className={styles.header}><h1>Контент-план</h1>
         <div className={styles.headerActions}>
           <label className={styles.planFilter}>Этап воронки
             <select value={stage} onChange={event => setStage(WORKSPACE_STAGE_IDS.find(id => id === event.target.value) ?? "all")}>
@@ -87,15 +77,25 @@ export function ContentPlan({ content, initialStage, productionModules }: { cont
             </select>
           </label>
         </div>
-      </div>
-      {view && <>
-        {cards.length === 0 && <p className={styles.muted} data-testid="growth-catalog-empty">
-          {view.catalogStatus?.state === "conflict" ? "Каталог требует проверки." : "Карточек для выбранных этапов пока нет."}
+    </header>
+    {error && <div className={styles.error} role="alert">{error} {!view && <button className={styles.textButton}
+      onClick={() => { void workspace.refresh().then(workspace.clearError).catch(() => {}); }}>Повторить загрузку</button>}</div>}
+    {notice && <p className={styles.notice} role="status">{notice}</p>}
+    {loading && !view && <p role="status" className={styles.loading}>Загружаем контент-план…</p>}
+    {view?.studioDraftsIncomplete && <p role="status" className={styles.notice}>Не удалось обновить все черновики студии. Показываем последние сохранённые карточки.</p>}
+    {view && <EditorialPlan productionModules={productionModules} cards={cards} plans={planById} stage={stage}
+      editorial={view.editorial} completions={completions} canComplete={view.capabilities.writeEnabled} onComplete={markRelease} onAssign={assignDate} canWrite={view.capabilities.writeEnabled && !busy} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }}
+      renderBoard={(pending,results,plans) => <section className={styles.boardSection}>
+        <div className={styles.sectionHeading}>
+          <h2>Канбан разработки</h2>
+          <span>{pending.length + results.length} · как в плане выпуска</span>
+        </div>
+        {!pending.length && !results.length && <p className={styles.muted} data-testid="growth-catalog-empty">
+          {view.catalogStatus?.state === "conflict" ? "Каталог требует проверки." : "За выбранный период и этап карточек нет."}
         </p>}
-        <WorkspaceBoard cards={cards} planById={planById} stageId={stage} canWrite={view.capabilities.writeEnabled}
+        <WorkspaceBoard cards={pending} results={results} planById={plans} stageId={stage} canWrite={view.capabilities.writeEnabled}
           busy={busy} onOpen={id => { workspace.clearError(); setSelectedCardId(id); }} onMove={move} />
-      </>}
-    </section>
+      </section>} />}
     {selectedCard && view && <WorkspaceCardDialog key={selectedCard.id} card={selectedCard} plan={planById[selectedCard.id]}
       editorial={editorialById[selectedCard.id]} prepared={view.preparedDetails?.[selectedCard.id]} view={view}
       busy={busy} error={error} run={workspace.run} onClose={() => setSelectedCardId(null)} />}

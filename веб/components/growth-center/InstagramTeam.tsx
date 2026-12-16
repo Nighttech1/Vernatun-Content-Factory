@@ -21,7 +21,7 @@ export function InstagramTeam() {
         }
         const summary=await response.json();
         setData(summary);
-        setError(Date.now()-Date.parse(summary.measuredAt)>7200000);
+        setError(Date.now()-Date.parse(summary.measuredAt)>25*3600000);
       } catch {if(!controller.signal.aborted) setError(true);}
     };
     void load();

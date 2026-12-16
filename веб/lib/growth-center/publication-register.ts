@@ -1,4 +1,4 @@
-import { publicVibe } from "./vibe-public";
+import { publicVibe, saveVibe, type VibeSnapshot } from "./vibe-public";
 import { readConfirmedReels } from "./analytics-store";
 import { readMediaResults } from "./media-results-server";
 import type { MediaResults } from "./media-results";
@@ -23,17 +23,47 @@ const entry = z.object({
     measuredAtByField:z.record(z.string(),z.string()).optional(),
   }).nullish(),
 });
-const register = z.object({asOf:z.iso.date(), posts:z.array(entry).max(5000)});
+const register = z.object({asOf:z.iso.date(), posts:z.array(entry).max(5000),
+  vibeProfile:z.object({account:z.literal("mosarmclub.vibe"),measuredAt:z.iso.datetime(),
+    followers:counter,postCount:counter}).optional(),
+});
 const formats = new Map([["REL","custom-reels"],["CAR","carousel-engine"],["PHOTO","aesthetic-graphics"]]);
 let current = register.parse(bundled);
 let nextCheck = 0;
 
-async function refreshRegister() {
+// The daily backup uses the existing content director's publication register.
+// Only copy observations with their own date. A stale counter must never be marked fresh.
+export function backupFeed(data:z.infer<typeof register>):VibeSnapshot|undefined {
+  const profile=data.vibeProfile;
+  if (!profile || profile.account!=="mosarmclub.vibe" || Date.parse(profile.measuredAt)>Date.now()+300000) return;
+  const posts:VibeSnapshot["posts"]=[];
+  for (const row of data.posts) {
+    const moduleId=formats.get(row.format);
+    if (!moduleId || row.status!=="published" || !row.date || !row.code || !row.accounts?.includes(profile.account)) continue;
+    const s=row.snapshot, times=s?.measuredAtByField;
+    if (!s || !times) continue;
+    const at=times.likesCount ?? times.commentsCount ?? times.publicViews;
+    if (!at || !z.iso.datetime().safeParse(at).success) continue;
+    posts.push({code:row.code, title:row.title.slice(0,240),date:row.date,moduleId,measuredAt:at,
+      likes:times.likesCount===at ? s.likesCount ?? null : null,
+      comments:times.commentsCount===at ? s.commentsCount ?? null : null,
+      views:times.publicViews ? s.publicViews ?? null : null,viewsAt:times.publicViews});
+  }
+  if (!posts.length) return;
+  return {followers:profile.followers ?? null,postCount:profile.postCount ?? null,measuredAt:profile.measuredAt,posts};
+}
+
+export async function refreshRegister() {
   const source = new URL("../instagram-published.json", EDITORIAL_SOURCE_URL);
   const result = await fetch(source, {cache:"no-store", redirect:"error", signal:AbortSignal.timeout(5000)});
   if (!result.ok) return;
   const update = register.parse(await result.json());
-  if (update.asOf >= current.asOf) current = update;
+  if (update.asOf < current.asOf) return;
+  current = update;
+  teamCache=undefined;
+  const feed=backupFeed(update);
+  if (feed && feed.measuredAt>publicVibe().measuredAt && await saveVibe(feed))
+    await (await import("./media-results-server")).persistPublicVibe();
 }
 
 export function teamRegister() {
@@ -123,11 +153,13 @@ export function combinePublications(posts:Post[], publicFeed:ReturnType<typeof p
   return rows;
 }
 
-function viewsInfo(snapshot?:Snapshot|null) {
+export function viewsInfo(snapshot?:Snapshot|null) {
   const times = snapshot?.measuredAtByField;
+  const recentPublic=snapshot?.publicViews!=null && (snapshot.videoPlayCount==null ||
+    (times?.publicViews && (!times.videoPlayCount || Date.parse(times.publicViews)>Date.parse(times.videoPlayCount))));
   return {publicViews:snapshot?.publicViews ?? undefined,
-    viewsSource:snapshot?.videoPlayCount!=null ? "insights" as const : snapshot?.publicViews!=null ? "public" as const : undefined,
-    viewsMeasuredAt:snapshot?.videoPlayCount!=null ? times?.videoPlayCount : times?.publicViews};
+    viewsSource:recentPublic ? "public" as const : snapshot?.videoPlayCount!=null ? "insights" as const : undefined,
+    viewsMeasuredAt:recentPublic ? times?.publicViews : times?.videoPlayCount};
 }
 
 function mappedPosts(posts:Post[]) {
@@ -135,9 +167,10 @@ function mappedPosts(posts:Post[]) {
     const moduleId = formats.get(post.format);
     const id = post.analyticsId || post.code;
     if (!moduleId || !id || !post.date || post.status !== "published") return [];
-    return [{id,moduleId,...viewsInfo(post.snapshot),code:post.code ?? undefined,title:post.title,date:post.date,measuredAt:post.snapshot?.at ?? undefined,
+    const info=viewsInfo(post.snapshot);
+    return [{id,moduleId,...info,code:post.code ?? undefined,title:post.title,date:post.date,measuredAt:post.snapshot?.at ?? undefined,
       reposts:post.snapshot?.repostsCount ?? undefined,metrics:{
-        views:post.snapshot?.videoPlayCount ?? post.snapshot?.publicViews, likes:post.snapshot?.likesCount, comments:post.snapshot?.commentsCount,
+        views:info.viewsSource==="public" ? info.publicViews : post.snapshot?.videoPlayCount, likes:post.snapshot?.likesCount, comments:post.snapshot?.commentsCount,
         shares:post.snapshot?.sharesCount, saves:post.snapshot?.savesCount,
       }}];
   });
@@ -184,7 +217,8 @@ export async function confirmedClubReels() {
     if (post.format !== "REL" || post.status !== "published" || !post.date || !analyticsId ||
         !post.accounts?.includes(handle)) return [];
     const s = post.snapshot;
-    return [{analyticsId, ...viewsInfo(s),views:s?.videoPlayCount ?? s?.publicViews ?? undefined, likes:s?.likesCount ?? undefined, comments:s?.commentsCount ?? undefined,
+    const info=viewsInfo(s);
+    return [{analyticsId, ...info,views:info.viewsSource==="public" ? info.publicViews : s?.videoPlayCount ?? undefined, likes:s?.likesCount ?? undefined, comments:s?.commentsCount ?? undefined,
       shares:s?.sharesCount ?? undefined,saves:s?.savesCount ?? undefined,reposts:s?.repostsCount ?? undefined,
       sends:s?.sendsCount ?? undefined,measuredAt:s?.at ?? undefined,measuredAtByField:s?.measuredAtByField,
       date:post.date, title:post.title, aliases:post.aliases ?? [],

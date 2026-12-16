@@ -13,6 +13,7 @@ import styles from "./gallery.module.css";
 type Props = {
   csrf?: string | null;
   create?: React.ReactNode;
+  paused?: boolean;
   posts: FeedPost[];
   limit: number;
   shorts?: boolean;
@@ -20,7 +21,7 @@ type Props = {
   loading: boolean;
 };
 
-export function ClubReels({ create, posts, drafts, loading, limit, shorts = false, csrf }: Props) {
+export function ClubReels({ paused, create, posts, drafts, loading, limit, shorts = false, csrf }: Props) {
   const [tab, setTab] = useState<"published" | "drafts" | null>(null);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<ReelSort>("recent");
@@ -67,8 +68,13 @@ export function ClubReels({ create, posts, drafts, loading, limit, shorts = fals
 
   }
   useLayoutEffect(() => {
-    if (lane.current) lane.current.scrollTop = positions.current[published ? "published" : "drafts"];
-  }, [published]);
+    const node = lane.current;
+    if (!node) return;
+    const key = published ? "published" : "drafts";
+    const saved = positions.current;
+    node.scrollTop = saved[key];
+    return ()=>{saved[key]=node.scrollTop;};
+  }, [published,paused]);
   const sources = useMemo(() => ({
     published: [...confirmed,...posts.filter(post=>!releases.some(r=>matchesPublication(r,post)))]
       .filter(post=>!removed.has("published/"+post.id) && !gallery.hidden.includes(post.id) &&
@@ -136,6 +142,7 @@ export function ClubReels({ create, posts, drafts, loading, limit, shorts = fals
     }};
   }
   const visible = published ? filtered.slice(0,Math.max(limit,confirmed.length)) : filtered;
+  if (paused) return null;
   return <section ref={lane} aria-label={shorts ? "Наши Shorts" : "Наши рилсы"} data-testid="carousel-ours" tabIndex={0} className={styles.club}>
     <div data-reel-toolbar><header className={styles.heading}>
       <h2>Наши</h2>{create}

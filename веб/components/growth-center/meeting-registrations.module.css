@@ -92,3 +92,7 @@ button.day[aria-pressed="true"], button.day:hover { border-color: var(--accent-g
   .day strong { font-size: clamp(.66rem, 3vw, .9rem); }
   .cellDirections { display: none; }
 }
+
+.fact {display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;color:var(--text-primary);margin:12px 0;font-size:14px}
+.fact span {color:var(--text-muted)}
+.fact strong {color:var(--accent-gold)}

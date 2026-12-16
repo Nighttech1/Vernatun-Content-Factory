@@ -1,3 +1,4 @@
+import { isMeetingAnnouncement } from "./release-format";
 import { scheduleRulesSchema } from "@/lib/settings/schedule-autofill";
 import { reconcileRuleSchedule } from "./rule-schedule";
 import { isStudioScheduledPost, readStudioPlanDrafts, reconcileStudioDrafts, type StudioDraftSnapshot } from "./studio-plan-drafts";
@@ -11,7 +12,7 @@ import { getGrowthCenterData } from "./server";
 import preparedCatalog from "@/data/growth/prepared-units.json";
 import { createPreparedReconciler, preparedViewData, preparedCardFingerprint } from "./workspace-prepared-store";
 import type { GrowthCenterDataset } from "./model";
-import { releaseIdSchema, announcementReleaseId, WORKSPACE_STAGE_IDS, countsSchema, emptyCounts, moscowWeekKey, nextWeekKey, weekCutoff, weekSnapshotSchema, workspaceCardSchema, workspaceCommandSchema, type WorkspaceCard, type WorkspaceCapabilities, type WorkspaceCommand, type WorkspaceView } from "./workspace-model";
+import { releaseIdSchema, WORKSPACE_STAGE_IDS, countsSchema, emptyCounts, moscowWeekKey, nextWeekKey, weekCutoff, weekSnapshotSchema, workspaceCardSchema, workspaceCommandSchema, type WorkspaceCard, type WorkspaceCapabilities, type WorkspaceCommand, type WorkspaceView } from "./workspace-model";
 
 export class WorkspaceError extends Error {
   constructor(public code: string, public status = 400, public revision?: number) { super(code); }
@@ -177,9 +178,9 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}) {
         if (command.type === "save_counts") state.facts.push({ weekKey: moscowWeekKey(now), counts: command.counts, source: command.source, createdAt: timestamp });
         if (command.type === "set_release_completed") {
           const releaseId = command.releaseId;
-          const known = state.cards.some(card => card.id === releaseId) ||
-            editorialViewData(state)?.plan.announcements?.some(item => announcementReleaseId(item) === releaseId);
-          if (!known && !await options.hasScheduledPost?.(releaseId)) throw new WorkspaceError("card_not_found", 404);
+          const card = state.cards.find(card => card.id === releaseId);
+          if (releaseId.startsWith("announcement:") || (card ? isMeetingAnnouncement(card) : !await options.hasScheduledPost?.(releaseId)))
+            throw new WorkspaceError("card_not_found", 404);
           const completions = state.releaseCompletions ??= {};
           // A duplicate check must not turn an on-time release into a late one.
           if (command.completed) completions[releaseId] ??= timestamp;
@@ -244,6 +245,7 @@ export function workspaceView(state: WorkspaceState, capabilities: WorkspaceCapa
   const retired = retiredEditorialCards(state);
   const activeCardIds = new Set([...prepared.activeCardIds, ...(editorial?.plan.units ?? []).map(unit => unit.id)]);
   for (const card of state.cards) {
+    if (isMeetingAnnouncement(card)) { activeCardIds.delete(card.id); continue; }
     if (card.scheduleSlot?.inactive) continue;
     if (retired?.has(card.id) && card.plannedDate === undefined) continue;
     const baseline = seedCards.get(card.id);

@@ -30,6 +30,10 @@ export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onC
 
   useEffect(() => {
     const controller = new AbortController();
+    if (reel && (editTarget || referenceId || publication?.origin)) {
+      // Start the editor bundle during the API round trip instead of after it.
+      void import("./ProductionCard").catch(()=>{});
+    }
     async function connect() {
       const signal = controller.signal;
       if (editorId && reel) {
@@ -51,16 +55,17 @@ export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onC
           if (!(failure instanceof ProductionError && [401,503].includes(failure.status))) throw failure;
         }
       }
-      const current = await openProductionSession(signal);
+      const current = await openProductionSession(signal, reel);
       if (!signal.aborted) setSession(current);
     }
     connect().catch(err => { if (!controller.signal.aborted) setError(errorText(err)); });
     return () => controller.abort();
-  }, [sessionAttempt,editorId,format.id,reel]);
+  }, [sessionAttempt,editorId,format.id,reel,editTarget,referenceId,publication?.origin]);
 
   const expired = useCallback(() => {
     setSecret("");
     setInitialCard(null);
+    onOwnerAccess?.(null);
     if (session?.publicDevelopment) {
       setSession(null);
       setError("");
@@ -69,11 +74,11 @@ export function ProductionPanel({format, onOwnerAccess, editTarget, draftId, onC
       setSession(emptySession);
       setError("Сессия завершилась. Войдите снова.");
     }
-  }, [session?.publicDevelopment]);
+  }, [session?.publicDevelopment,onOwnerAccess]);
 
   useEffect(() => {
-    onOwnerAccess?.(session ? session.csrfToken || null : undefined);
-  }, [session, onOwnerAccess]);
+    if (session || error) onOwnerAccess?.(session?.csrfToken || null);
+  }, [session, onOwnerAccess, error]);
   useEffect(() => {
     window.addEventListener("studio-owner-session-expired", expired);
     return () => window.removeEventListener("studio-owner-session-expired", expired);
@@ -188,7 +193,7 @@ function NewReelDraft({format, id, csrf, onExpired}: {format:Format; id:string; 
 
 function CardLibrary({format, csrf, onExpired, onCards, publication}: {format: Format; publication?: Publication | null; csrf: string; onExpired: () => void; onCards?: (cards: CardSummary[]) => void}) {
   const [cards, setCards] = useState<CardSummary[]>([]);
-  useEffect(() => {onCards?.(cards);}, [cards, onCards]);
+
   const [id, setId] = useState("");
   const [title, setTitle] = useState(publication?.title ?? "");
   const [busy, setBusy] = useState(false);
@@ -205,6 +210,7 @@ function CardLibrary({format, csrf, onExpired, onCards, publication}: {format: F
       .then(({cards: rows}) => {
         if (controller.signal.aborted) return;
         setCards(rows);
+        onCards?.(rows);
         setId(prev => {
           const requested = publication?.id ?? prev;
           if (rows.some(card => card.id === requested)) return requested;
@@ -217,7 +223,7 @@ function CardLibrary({format, csrf, onExpired, onCards, publication}: {format: F
         else setError(errorText(err));
       }).finally(() => {if (!controller.signal.aborted) setLoading(false);});
     return () => controller.abort();
-  }, [format.id, onExpired, attempt, publication?.id]);
+  }, [format.id, onExpired, attempt, publication,onCards]);
 
   async function createCard() {
     const name = title.trim();

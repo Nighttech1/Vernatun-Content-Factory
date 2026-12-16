@@ -289,7 +289,11 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
     assert.equal(await ours.count(),0);
     assert.equal(await references.count(),0);
 
-    await page.goto(origin + "/studio/custom-reels");
+    const navigationStart = await page.evaluate(()=>performance.timeOrigin);
+    await page.getByRole("link",{name:/К рилсам/}).tap();
+    await ours.waitFor();
+    assert.equal(await page.evaluate(()=>performance.timeOrigin), navigationStart);
+    assert.equal(page.url(),origin+"/studio/custom-reels");
     await ours.getByRole("button", {name:"Опубликовано"}).tap();
     const posts = ours.locator("article");
     const picks = references.locator("article");
@@ -314,6 +318,10 @@ export async function acceptMobileStudio({ browser, origin, original, storage, e
         await tab(label).locator("svg").waitFor();
         const box = await tab(label).boundingBox();
         assert(box.x >= left.x && box.x + box.width <= left.x + left.width + 1);
+      }
+      if (width===1440) {
+        const publishedBox=await tab("Опубликовано").boundingBox();
+        assert(publishedBox.x - (createBox.x+createBox.width)<14, "Плюс рядом с опубликованными");
       }
       const publishedPosition = await ours.evaluate(el => {el.scrollTop = 120; return el.scrollTop;});
       const outerPosition = await page.evaluate(() => window.scrollY);

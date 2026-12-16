@@ -1,6 +1,5 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import { WorkspaceMobileNav } from "@/components/growth-center/WorkspaceMobileNav";
 import { SidebarNavigation } from "./SidebarNavigation";
 import { useSidebarWidth } from "@/lib/shell/sidebar-width";
@@ -8,10 +7,8 @@ import { usePathname } from "next/navigation";
 import studioStyles from "../studio/mobile-studio.module.css";
 import growthStyles from "@/components/marketing/growth-dashboard.module.css";
 
-const SPRING = { type: "spring" as const, damping: 25, stiffness: 300 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const reduceMotion = useReducedMotion();
   const { widthPx, setWidthPx, commitWidth } = useSidebarWidth();
   const pathname = usePathname();
   const isStudio = pathname === "/" || pathname === "/studio" || pathname.startsWith("/studio/");
@@ -36,15 +33,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       />
       {currentSection && <WorkspaceMobileNav current={currentSection} />}
       <div className={useMobileNav ? growthStyles.marketingContent : undefined} style={{ paddingLeft: widthPx }}>
-        <motion.main
+        <main
           className="min-h-screen px-6 py-8 md:px-8"
-          initial={false}
-          animate={{ opacity: 1, y: 0 }}
-          transition={reduceMotion ? { duration: 0 } : SPRING}
         >
 
           {children}
-        </motion.main>
+        </main>
       </div>
     </div>
   );

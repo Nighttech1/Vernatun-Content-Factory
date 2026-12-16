@@ -2,13 +2,10 @@
 
 import Link from "next/link";
 import { useState, type ComponentType, type ReactNode } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-const SPRING = { type: "spring" as const, damping: 25, stiffness: 300 };
 
-const MotionLink = motion.create(Link);
 
 export type MenuVerticalItem = {
   href: string;
@@ -44,7 +41,6 @@ export function MenuVertical({
   size = "md",
   color = "var(--accent-gold)",
 }: MenuVerticalProps) {
-  const reduceMotion = useReducedMotion();
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
 
   /** C-91 size/weight; color restored — white idle (C-93 user). */
@@ -82,7 +78,7 @@ export function MenuVertical({
                 item.active && "bg-[var(--bg-hover)]",
               )}
             >
-              <MotionLink
+              <Link
                 href={item.href}
                 prefetch={false}
                 data-testid={item.testId}
@@ -98,9 +94,6 @@ export function MenuVertical({
                     "font-semibold underline decoration-[var(--accent-blue-bright)]/40 underline-offset-4",
                 )}
                 style={{ color: labelColor }}
-                initial="initial"
-                animate={hovered ? "hovered" : "initial"}
-                whileHover={reduceMotion ? undefined : "hovered"}
               >
                 <span className="flex min-w-0 items-center gap-3">
                   {Icon ? (
@@ -109,32 +102,14 @@ export function MenuVertical({
                       strokeWidth={1.75}
                     />
                   ) : null}
-                  <motion.span
-                    className="truncate"
-                    variants={{
-                      initial: { x: 0 },
-                      hovered: { x: reduceMotion ? 0 : 8 },
-                    }}
-                    transition={reduceMotion ? { duration: 0 } : SPRING}
-                  >
+                  <span className="truncate motion-safe:transition-transform motion-safe:group-hover:translate-x-1">
                     {item.label}
-                  </motion.span>
+                  </span>
                 </span>
-                <motion.span
-                  className="inline-flex shrink-0"
-                  aria-hidden
-                  variants={{
-                    initial: {
-                      opacity: 0,
-                      x: reduceMotion ? 0 : -8,
-                    },
-                    hovered: { opacity: 1, x: 0 },
-                  }}
-                  transition={reduceMotion ? { duration: 0 } : SPRING}
-                >
+                <span aria-hidden className="inline-flex shrink-0 opacity-0 group-hover:opacity-100 motion-safe:transition-opacity">
                   <ArrowRight className="size-4" style={{ color }} />
-                </motion.span>
-              </MotionLink>
+                </span>
+              </Link>
 
               {hasChildren ? (
                 <button
@@ -156,38 +131,22 @@ export function MenuVertical({
                       : "text-[var(--text-muted)] hover:bg-[var(--bg-card)] hover:text-[var(--text-primary)]",
                   )}
                 >
-                  <motion.span
-                    animate={{ rotate: expanded ? 90 : 0 }}
-                    transition={reduceMotion ? { duration: 0 } : SPRING}
-                    className="inline-flex"
-                  >
+                  <span className={cn("inline-flex motion-safe:transition-transform", expanded && "rotate-90")}>
                     <ChevronRight className="h-4 w-4" strokeWidth={2} />
-                  </motion.span>
+                  </span>
                 </button>
               ) : null}
             </div>
 
-            <AnimatePresence initial={false}>
               {expanded && item.children ? (
-                <motion.div
+                <div
                   id={item.childrenId}
                   data-testid={item.childrenTestId}
                   key={`${key}-children`}
-                  initial={
-                    reduceMotion ? false : { opacity: 0, y: -6, scale: 0.98 }
-                  }
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={
-                    reduceMotion
-                      ? { opacity: 0 }
-                      : { opacity: 0, y: -4, scale: 0.98 }
-                  }
-                  transition={reduceMotion ? { duration: 0 } : SPRING}
                 >
                   {item.children}
-                </motion.div>
+                </div>
               ) : null}
-            </AnimatePresence>
           </div>
         );
       })}

@@ -38,11 +38,11 @@ function rowDeadline(row: PlanRelease) {
   return row.startsAt ? Date.parse(row.startsAt) : releaseDeadline(row.date, row.time);
 }
 
-export function ScheduleShell({ releases = [], canWrite = false, canComplete = canWrite, onAssign, productionModules, completions = {}, onComplete }: { productionModules?: StudioModule[]; releases?: PlanRelease[]; completions?: Record<string,string>; onComplete?: (id: string, completed: boolean) => Promise<void>; canWrite?: boolean; canComplete?: boolean; onAssign?: (id: string, date: string) => Promise<boolean> }) {
+export function ScheduleShell({ renderBoard, releases = [], canWrite = false, canComplete = canWrite, onAssign, productionModules, completions = {}, onComplete }: { renderBoard?: (rows:PlanRelease[])=>React.ReactNode; productionModules?: StudioModule[]; releases?: PlanRelease[]; completions?: Record<string,string>; onComplete?: (id: string, completed: boolean) => Promise<void>; canWrite?: boolean; canComplete?: boolean; onAssign?: (id: string, date: string) => Promise<boolean> }) {
   const [month, setMonth] = useState(() => moscowCalendarDate(new Date()));
   const [now, setNow] = useState<number | null>(null);
   const [day, setDay] = useState<Date | null>(null);
-  const [range, setRange] = useState<"month" | "all" | "day" | "week" | "upcoming">("month");
+  const [range, setRange] = useState<"month" | "all" | "day" | "week" | "upcoming">(renderBoard ? "all" : "month");
   const [slots, setSlots] = useState<ScheduleSlotV1[]>([]);
   const [platforms, setPlatforms] = useState<PublishPlatform[]>([]);
   const [editRequest, setEditRequest] = useState<ScheduleSlotV1 | null>(null);
@@ -102,6 +102,7 @@ export function ScheduleShell({ releases = [], canWrite = false, canComplete = c
   const calendarSlots = slots.filter(slot => {
     const row = cardById.get(slot.postId);
     if (row) return !row.manualDate;
+    if (renderBoard) return false; // The board is authoritative for membership.
     return !listReadyPostsForModule(slot.moduleId).some(fixture => fixture.id === slot.postId);
   });
   const titles = Object.fromEntries(calendarSlots.map(slot => {
@@ -183,7 +184,7 @@ export function ScheduleShell({ releases = [], canWrite = false, canComplete = c
     return new Date(toDayKey(date) + "T" + clock + ":00+03:00").toISOString();
   }
 
-  return <section className={styles.planner} aria-label="Календарь выпусков" data-testid="growth-publication-calendar">
+  return <><section className={styles.planner} aria-label="Календарь выпусков" data-testid="growth-publication-calendar">
     <div className={styles.layout} data-testid="plan-release-layout">
       <div ref={calendarArea} className={styles.calendar}>
         <ScheduleCalendar month={month} onMonthChange={value => { setMonth(value); setDay(null); setRange("month"); }}
@@ -232,7 +233,7 @@ export function ScheduleShell({ releases = [], canWrite = false, canComplete = c
               </span>
               <ChevronRight className={styles.arrow} size={16} aria-hidden />
             </>;
-            return <div key={row.id} className={styles.entry} data-release-timing={row.confirmed ? undefined : timing}>
+            return <div key={row.id} className={styles.entry} data-release-id={row.id} data-release-timing={row.confirmed ? undefined : timing}>
               {row.open ? <button type="button" className={styles.row} onClick={row.open} data-testid={`release-card-${row.id}`}>{body}</button>
               : <details className={styles.annotation}><summary className={styles.row}>{body}</summary>
                 {row.details?.map((text, i) => <p key={i}>{text}</p>)}</details>}
@@ -246,5 +247,6 @@ export function ScheduleShell({ releases = [], canWrite = false, canComplete = c
         </div>
       </section>
     </div>
-  </section>;
+  </section>
+  {renderBoard?.(visible)}</>;
 }

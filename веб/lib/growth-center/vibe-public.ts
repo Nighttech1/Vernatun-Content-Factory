@@ -86,24 +86,32 @@ async function page(route:string) {
 export async function refreshVibe(read=page) {
   const html = await read("mosarmclub.vibe");
   const fresh = parseVibe(html,new Date().toISOString());
-  const known = new Map(publicVibe().posts.map(post=>[post.code,post]));
-  for (const post of fresh.posts.filter(p=>p.moduleId==="custom-reels").slice(0,6)) {
+  for (const post of fresh.posts.filter(p=>p.moduleId==="custom-reels")) {
     try {
       post.views=publicViews(await read("reel/"+post.code),post.code);
       if (post.views!=null) post.viewsAt=new Date().toISOString();
     } catch { /* Keep this counter's older observation independently. */ }
   }
+  return saveVibe(fresh);
+}
+
+export async function saveVibe(data:VibeSnapshot) {
+  const fresh=snapshot.parse(data);
+  const previous=publicVibe();
+  if (fresh.measuredAt<=previous.measuredAt) return false;
+  const known = new Map(previous.posts.map(post=>[post.code,post]));
   for (const post of fresh.posts) {
     const old = known.get(post.code);
-    if (old && post.views==null && old.views!=null) {
+    if (old && old.views!=null && (post.views==null ||
+        (old.viewsAt ?? old.measuredAt ?? previous.measuredAt)>(post.viewsAt ?? post.measuredAt ?? fresh.measuredAt))) {
       post.views=old.views;
-      post.viewsAt=old.viewsAt ?? old.measuredAt ?? current.measuredAt;
+      post.viewsAt=old.viewsAt ?? old.measuredAt ?? previous.measuredAt;
     }
     known.delete(post.code);
   }
   for (const old of known.values()) {
     if (fresh.posts.length>=500) break;
-    fresh.posts.push({...old,measuredAt:old.measuredAt ?? current.measuredAt});
+    fresh.posts.push({...old,measuredAt:old.measuredAt ?? previous.measuredAt});
   }
   await mkdir(directory(),{recursive:true,mode:0o700});
   const tmp=file()+"."+randomUUID();
@@ -112,6 +120,7 @@ export async function refreshVibe(read=page) {
     await rename(tmp,file());
   } finally {await rm(tmp,{force:true});}
   current=fresh;
+  return true;
 }
 
 let scheduled=false;
@@ -119,7 +128,13 @@ export function startVibeScheduler() {
   if (scheduled || process.env.NODE_ENV!=="production" || process.env.GROWTH_EDITORIAL_SYNC==="0") return;
   scheduled=true;
   const tick=async()=>{
-    try {await refreshVibe();} catch {console.warn("Instagram Vibe: сохранён предыдущий публичный замер.");}
+    try {await (await import("./publication-register")).refreshRegister();}
+    catch {console.warn("Instagram Vibe: резервный реестр недоступен.");}
+    // One successful profile read per Moscow day. Retry failures on the next hour.
+    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow"});
+    if (today.format(new Date(publicVibe().measuredAt))!==today.format(new Date())) {
+      try {await refreshVibe();} catch {console.warn("Instagram Vibe: сохранён предыдущий публичный замер.");}
+    }
     try {await (await import("./media-results-server")).persistPublicVibe();}
     catch {console.warn("Instagram Vibe: не удалось записать замер в аналитику.");}
   };

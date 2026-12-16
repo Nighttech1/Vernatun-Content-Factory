@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowUpRight } from "lucide-react";
 import styles from "./studio-catalog.module.css";
 import {
@@ -15,6 +16,7 @@ export function ModuleSelectorGrid({productionModules = []}: {productionModules?
   const selectedModuleId = useStudioStore((s) => s.selectedModuleId);
   const setSelectedModuleId = useStudioStore((s) => s.setSelectedModuleId);
   const tiles = useStudioCatalog(productionModules);
+  const router = useRouter();
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby="module-grid-heading">
@@ -37,6 +39,8 @@ export function ModuleSelectorGrid({productionModules = []}: {productionModules?
               <Link
                 href={href}
                 prefetch={false}
+                onPointerEnter={mod.id === "custom-reels" ? ()=>router.prefetch(href) : undefined}
+                onFocus={mod.id === "custom-reels" ? ()=>router.prefetch(href) : undefined}
                 data-testid="module-card"
                 data-module-id={mod.id}
                 aria-current={selected ? "page" : undefined}

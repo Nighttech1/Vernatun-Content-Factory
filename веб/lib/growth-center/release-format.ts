@@ -27,3 +27,7 @@ export function releaseModuleId(card: ReleaseFormat) {
 export function releaseFormatLabel(card: ReleaseFormat) {
   return studioModuleLabel(releaseModuleId(card), card.format);
 }
+
+export function isMeetingAnnouncement(card:ReleaseFormat) {
+  return releaseModuleId(card)==="posters" || /^(?:анонс(?:ы)?|афиш[аи] встреч)(?:\s|$|[.:])/iu.test(card.format);
+}

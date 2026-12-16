@@ -2,7 +2,7 @@
 import { instagramPostKey } from "@/lib/growth-center/media-results";
 import { useEffect, useState } from "react";
 
-type Reel = {analyticsId:string; code?:string; url?:string; title:string; aliases:string[]; date:string; measuredAt?:string; sends?:number; publicViews?:number; viewsSource?:"public"|"insights"; viewsMeasuredAt?:string;
+export type Reel = {analyticsId:string; code?:string; url?:string; title:string; aliases:string[]; date:string; measuredAt?:string; sends?:number; publicViews?:number; viewsSource?:"public"|"insights"; viewsMeasuredAt?:string;
   views?:number; shares?:number; likes?:number; comments?:number; saves?:number; reposts?:number};
 const labels = {views:"Просмотры",shares:"Пересылки",likes:"Лайки",comments:"Комментарии",reposts:"Репосты",saves:"Сохранения"} as const;
 const date = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"long",timeZone:"Europe/Moscow"});
@@ -12,17 +12,23 @@ export function usePublishedReels(enabled=true,gallery=false) {
   useEffect(()=>{
     if (!enabled) return;
     const controller = new AbortController();
+    let busy=false;
     const refresh = async () => {
+      if (document.hidden || busy) return;
+      busy=true;
       try {
         const response = await fetch("/api/growth-workspace/published-reels"+(gallery?"?gallery=1":""),{cache:"no-store",signal:controller.signal});
         if (!response.ok) { if (response.status===401) setItems([]); return; }
         const data = await response.json();
         if (!controller.signal.aborted && Array.isArray(data)) setItems(data);
       } catch { /* Keep the last dated observation on a transient network error. */ }
+      finally {busy=false;}
     };
     void refresh();
+    const interval=setInterval(refresh,15*60*1000);
+    document.addEventListener("visibilitychange",refresh);
     window.addEventListener("focus",refresh);
-    return ()=>{controller.abort();window.removeEventListener("focus",refresh);};
+    return ()=>{clearInterval(interval);document.removeEventListener("visibilitychange",refresh);controller.abort();window.removeEventListener("focus",refresh);};
   },[enabled,gallery]);
   return enabled ? items : [];
 }

@@ -142,6 +142,14 @@ export function MeetingRegistrations() {
       {grouped.byDirection.length > 0 && <ul className={styles.directions} aria-label="Итоги по направлениям">
         {grouped.byDirection.map(row => <li key={row.direction}>{row.title} <strong>{number.format(row.registrations)}</strong></li>)}
       </ul>}
+      {report.attendance?.map(fact=>{
+        const row=report.rows.find(r=>r.date===fact.date && r.direction===fact.direction);
+        return <p className={styles.fact} key={fact.date+fact.direction}>
+          {dayLabel.format(new Date(fact.date))} · {fact.title}
+          {row && <span>Записались {number.format(row.registrations)}</span>}
+          <strong>Пришли {number.format(fact.attended)}</strong>
+        </p>;
+      })}
       <div className={styles.calendar} aria-label="Календарь встреч">
         {weekdays.map(day => <span className={styles.weekday} key={day}>{day}</span>)}
         {Array.from({length}, (_, index) => {
@@ -165,7 +173,9 @@ export function MeetingRegistrations() {
       </div>
       {selected && entries && <div className={styles.detail} aria-live="polite">
         <h3>{dayLabel.format(new Date(selected))}</h3>
-        <dl>{entries.map(row => <div key={row.direction}><dt>{row.title}</dt><dd>{number.format(row.registrations)}</dd></div>)}</dl>
+        <dl>{entries.map(row => <div key={row.direction}><dt>{row.title}</dt><dd>{number.format(row.registrations)}
+          {report.attendance?.filter(f=>f.date===selected && f.direction===row.direction).map(f=>
+            <span key={f.direction}> записей · Пришли {number.format(f.attended)}</span>)}</dd></div>)}</dl>
       </div>}
       {!grouped.byDay.size && <p className={styles.status}>В этом месяце встреч в афише нет.</p>}
     </>}

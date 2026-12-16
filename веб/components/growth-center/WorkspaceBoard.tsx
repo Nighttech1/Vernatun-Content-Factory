@@ -11,11 +11,13 @@ import { BOARD_COLUMNS, type BoardColumn, type WorkspaceCard } from "@/lib/growt
 import type { ContentEntry } from "@/lib/growth-center/model";
 import { createKanbanKeyboardCoordinates } from "./kanban-keyboard";
 import styles from "./workspace.module.css";
+import type { PlanItem } from "./plan-items";
 import { MediaResultsColumn } from "./MediaResultsColumn";
 
 export const COLUMN_LABELS: Record<BoardColumn, string> = { task: "Задача", shooting: "Съёмка", development: "Монтаж/Разработка", approval: "Согласование", release: "Выпуск" };
 type PlanMetadata = Pick<ContentEntry, "product"> & { plannedDate: string | null; shootingDate?: string | null };
 type BoardProps = {
+  results: PlanItem[];
   cards: WorkspaceCard[];
   planById: Record<string, PlanMetadata>;
   stageId: string;
@@ -64,7 +66,7 @@ function BoardColumnView({ column, cards, planById, canWrite, busy, onOpen, onMo
   </section>;
 }
 
-export function WorkspaceBoard({ cards, planById, stageId, canWrite, busy, onOpen, onMove }: BoardProps) {
+export function WorkspaceBoard({ results, cards, planById, stageId, canWrite, busy, onOpen, onMove }: BoardProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [keyboardTarget, setKeyboardTarget] = useState<BoardColumn | null>(null);
   const keyboard = useMemo(() => createKanbanKeyboardCoordinates(setKeyboardTarget), []);
@@ -91,7 +93,7 @@ export function WorkspaceBoard({ cards, planById, stageId, canWrite, busy, onOpe
     onDragCancel: () => "Перенос отменён.",
   } }}>
     <div className={styles.boardScroll} data-testid="growth-kanban" data-stage-id={stageId} data-keyboard-target={keyboardTarget || undefined} tabIndex={0} role="region" aria-label="Доска контента, прокрутка по горизонтали">
-      <div className={styles.board}>{BOARD_COLUMNS.map((column) => <BoardColumnView key={column} column={column} cards={cards.filter((card) => card.column === column)} planById={planById} canWrite={canWrite} busy={busy} onOpen={onOpen} onMove={onMove} />)}<MediaResultsColumn showConfirmed={stageId==="all" || stageId==="awareness"} cards={cards} onOpen={onOpen} /></div>
+      <div className={styles.board}>{BOARD_COLUMNS.map((column) => <BoardColumnView key={column} column={column} cards={cards.filter((card) => card.column === column)} planById={planById} canWrite={canWrite} busy={busy} onOpen={onOpen} onMove={onMove} />)}<MediaResultsColumn results={results} onOpen={onOpen} /></div>
     </div>
     {activeCard && createPortal(<DragOverlay dropAnimation={null}><div className={styles.dragPreview}><small>{releaseFormatLabel(activeCard)}</small><strong>{activeCard.title}</strong></div></DragOverlay>, document.body)}
   </DndContext>;

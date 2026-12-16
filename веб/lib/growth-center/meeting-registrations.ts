@@ -6,5 +6,6 @@ export type RegistrationMonth = {
   month: string;
   generatedAt: string;
   stale: boolean;
+  attendance?: Array<{date:string;direction:string;title:string;attended:number}>;
   rows: RegistrationRow[];
 };

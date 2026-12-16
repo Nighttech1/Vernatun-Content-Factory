@@ -35,7 +35,7 @@ export async function reelPublication(input:z.infer<typeof publishedReel>, openi
   const known = post || card;
   const measured = date && (!post || originalId !== post.id) ? await readConfirmedReels({[originalId]: date}).then(r => r[originalId]).catch(() => undefined) : undefined;
   const metrics = known ? {
-    views:measured?.views ?? post?.metrics.views ?? measured?.publicViews,
+    views:post?.metrics.views ?? measured?.views ?? measured?.publicViews,
     likes:post?.metrics.likes ?? measured?.likes, comments:post?.metrics.comments ?? measured?.comments,
     shares:post?.metrics.shares ?? measured?.shares, saves:post?.metrics.saves ?? measured?.saves,
     measuredAt:post?.measuredAt ?? measured?.measuredAt,
@@ -48,7 +48,7 @@ export async function reelPublication(input:z.infer<typeof publishedReel>, openi
     preferredId:card?.studioDraft ? card.id : post?.id,
     title:(post?.title || card?.title || input.title?.trim() || "Опубликованный рилс").slice(0,240),
     publication:{kind:"published", publishedAt:date, url:key ? `https://www.instagram.com/reel/${key}/` : undefined,
-      metricSource:measured?.views != null ? "Ситцентр" :
+      metricSource:post?.metrics.views==null && measured?.views != null ? "Ситцентр" :
         post?.viewsSource==="public" || (!post?.viewsSource && measured?.publicViews!=null) ? "Instagram · публичные просмотры" :
         post?.viewsSource==="insights" ? "Instagram · Insights" : measured ? "Ситцентр" : known ? "Реестр Instagram" : "Карточка из ленты", ...metrics},
   };

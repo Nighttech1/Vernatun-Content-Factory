@@ -17,6 +17,7 @@ const notoArmenian = localFont({
   weight: "100 900",
   style: "normal",
   variable: "--font-hy",
+  preload: false,
   display: "swap",
 });
 
@@ -31,7 +32,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
+    <html lang="ru" className="dark">
       <body
         className={`${jetbrainsMono.variable} ${notoArmenian.variable} antialiased`}
       >

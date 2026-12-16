@@ -54,7 +54,7 @@ export function ReelGalleryCard({title, description, cover, video, permalink, ed
   return <article className={styles.card}>
     {player || (href
       ? <a href={href} aria-label={title} className={styles.surface} onClick={event => {
-          if (!draft || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          if ((!draft && window.location.pathname!=="/studio/custom-reels") || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           window.history.pushState(null,"",event.currentTarget.href);
         }}>{face}</a>
@@ -72,7 +72,7 @@ export function ReelGalleryCard({title, description, cover, video, permalink, ed
       {metricIcons.map(({key, label, Icon}) => {
         const n = counts[key];
         const known = typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
-        return <div key={key} onClick={onOpen ?? (href ? ()=>window.location.assign(href) : undefined)} title={label + " · " + (known ? n.toLocaleString("ru") : "нет данных")}>
+        return <div key={key} onClick={onOpen ?? (href ? ()=>window.location.pathname==="/studio/custom-reels" ? window.history.pushState(null,"",href) : window.location.assign(href) : undefined)} title={label + " · " + (known ? n.toLocaleString("ru") : "нет данных")}>
           <dt><Icon aria-hidden size={14}/><span className={styles.sr}>{label}</span></dt>
           <dd aria-label={known ? n.toLocaleString("ru") : "Нет данных"}>{known ? compact.format(n).replace(/\s*тыс\./u, "к").replace(/\s+млн/u, "млн") : "—"}</dd>
         </div>;

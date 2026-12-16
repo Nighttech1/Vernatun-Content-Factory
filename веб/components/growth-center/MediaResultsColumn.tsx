@@ -1,11 +1,11 @@
 "use client";
-import { usePublishedReels, matchesPublication, ReelReceipt } from "./PublishedReels";
+import { ReelReceipt } from "./PublishedReels";
 
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { instagramPostKey, type MediaResults, type MediaCounts } from "@/lib/growth-center/media-results";
-import type { WorkspaceCard } from "@/lib/growth-center/workspace-model";
+import type { PlanItem } from "./plan-items";
 import styles from "./workspace.module.css";
 import resultStyles from "./media-results.module.css";
 
@@ -15,10 +15,7 @@ const metrics = [
 const number = new Intl.NumberFormat("ru-RU");
 const stamp = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export function MediaResultsColumn({ cards, onOpen, showConfirmed }: { showConfirmed?: boolean; cards: WorkspaceCard[]; onOpen: (id: string) => void }) {
-  const published = cards.filter(card => card.publication);
-  const measurements = usePublishedReels();
-  const confirmed = !showConfirmed ? [] : measurements.filter(r=>!published.some(c=>matchesPublication(r,c)));
+export function MediaResultsColumn({ results, onOpen }: { results: PlanItem[]; onOpen: (id: string) => void }) {
   const reduced = useReducedMotion();
   const [data, setData] = useState<MediaResults | null>(null);
   const [failed, setFailed] = useState(false);
@@ -42,22 +39,22 @@ export function MediaResultsColumn({ cards, onOpen, showConfirmed }: { showConfi
     return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
   }, []);
   return <section className={styles.column} data-testid="growth-column-result" aria-label="Результат">
-    <h3>Результат<span>{published.length + confirmed.length}</span></h3>
+    <h3>Результат<span>{results.length}</span></h3>
     <div className={styles.columnBody} tabIndex={0} role="region" aria-label="Результаты публикаций">
-      {confirmed.map(r=><ReelReceipt key={r.analyticsId} reel={r}/>)}
       {failed && <p className={styles.cardMeta} role="status">Не удалось обновить результаты.</p>}
       {data?.status === "unconfigured" && <Link className={styles.publication} href="/settings#settings-insights">Подключить статистику Instagram ↗</Link>}
       {data?.status === "forbidden" && <p className={styles.cardMeta}>Instagram отклонил доступ к статистике.</p>}
       {data?.status === "unavailable" && <p className={styles.cardMeta}>Сбой обновления. Показан последний доступный замер.</p>}
-      {published.length === 0 && confirmed.length === 0 && <p className={styles.emptyColumn}>Пока нет подтверждённых публикаций</p>}
-      {published.map(card => {
-        const key = instagramPostKey(card.publication!.url);
+      {results.length === 0 && <p className={styles.emptyColumn}>Пока нет подтверждённых публикаций</p>}
+      {results.map(({id,card,reel:saved}) => {
+        if (!card) return saved && <div key={id} data-card-id={id}><ReelReceipt reel={saved}/></div>;
+        const key = saved?.code || instagramPostKey(card.publication?.url ?? "");
         const live = key && data && Object.prototype.hasOwnProperty.call(data.records, key) ? data.records[key] : undefined;
-        const saved = measurements.find(r=>matchesPublication(r,card));
         const record = live && saved ? (!saved.measuredAt || live.measuredAt >= saved.measuredAt ? live : saved) : live ?? saved;
-        return <motion.article key={card.id} className={styles.card} data-testid={`growth-result-${card.id}`}
+        return <motion.article key={card.id} data-card-id={id} className={styles.card} data-testid={`growth-result-${card.id}`}
           initial={false} animate={{ opacity: 1 }} layout={reduced ? false : "position"} transition={{ duration: reduced ? 0 : .2 }}>
-          <button type="button" className={styles.cardTitle} onClick={() => onOpen(card.id)}>{card.title}</button>
+          <button type="button" className={styles.cardTitle} onClick={() => onOpen(card.id)}>{saved?.title ?? card.title}</button>
+          <p className={styles.cardMeta}>Опубликовано · {(saved?.date ?? card.publication?.publishedAt)?.split("-").reverse().join(".")}</p>
           <dl className={resultStyles.metrics}>{metrics.map(([metric, label]) => <div key={metric}>
             <dt>{label}</dt><dd>{record?.[metric] == null ? <span aria-label="Нет данных">—</span> : number.format(record[metric])}</dd>
           </div>)}</dl>

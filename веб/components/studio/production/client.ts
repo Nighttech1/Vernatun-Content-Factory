@@ -41,7 +41,17 @@ type ProductionSession = {
   csrfToken?: string | null;
 };
 
-async function readOrOpenSession() {
+async function readOrOpenSession(resume: boolean) {
+  if (resume) {
+    try {
+      return await productionRequest<ProductionSession>("/session", {
+        method:"POST",body:JSON.stringify({resume:true}),
+      });
+    } catch (error) {
+      // Clients and servers may briefly be on different versions during a deploy.
+      if (!(error instanceof ProductionError && [400,422,503].includes(error.status))) throw error;
+    }
+  }
   const current = await productionRequest<ProductionSession>("/session");
   if (!current.configured || !current.publicDevelopment || current.authenticated) return current;
   const opened = await productionRequest<ProductionSession>("/session", {
@@ -56,9 +66,9 @@ async function readOrOpenSession() {
 
 // Several settings panels mount together. Issue one cookie so their CSRF tokens match.
 let openingSession: Promise<ProductionSession> | undefined;
-export async function openProductionSession(signal: AbortSignal) {
+export async function openProductionSession(signal: AbortSignal, resume=false) {
   signal.throwIfAborted();
-  openingSession ??= readOrOpenSession().finally(() => { openingSession = undefined; });
+  openingSession ??= readOrOpenSession(resume).finally(() => { openingSession = undefined; });
   const session = await openingSession;
   signal.throwIfAborted();
   return session;

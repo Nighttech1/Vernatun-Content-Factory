@@ -102,11 +102,12 @@ function newDraftId(): string {
 
 function CreateReelButton({moduleId}: {moduleId: string}) {
   const router = useRouter();
-  const intent = useRef("");
+
   return <form data-inline-create={moduleId === "custom-reels" ? "true" : undefined} method="get" action={`/studio/${moduleId}`} onSubmit={event => {
     event.preventDefault();
-    intent.current ||= crypto.randomUUID();
-    router.push(`/studio/${moduleId}?edit=new&draft=${intent.current}`);
+    const url = `/studio/${moduleId}?edit=new&draft=${crypto.randomUUID()}`;
+    if (moduleId === "custom-reels") window.history.pushState(null,"",url);
+    else router.push(url);
   }}>
     <input type="hidden" name="edit" value="new"/>
     <button type="submit" data-testid="workspace-create-btn" className={gallery.createLink} title={moduleId === "youtube-shorts" ? "Создать Shorts" : "Создать рилс"} aria-label={moduleId === "youtube-shorts" ? "Создать Shorts" : "Создать рилс"}>
@@ -122,8 +123,31 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
   const [reelDrafts, setReelDrafts] = useState<CardSummary[]>([]);
   const reelEditor = usesReelEditor(moduleId);
   const isShorts = moduleId === "youtube-shorts";
-  const edit = useSearchParams().get("edit");
-  const selectedEditor = reelEditor && edit && edit !== "new" ? edit : null;
+  // Keep navigation in the same document for all Reels sources, including deep links.
+  // Only the protected API opens or creates cards. Query strings carry no permissions.
+  const params = useSearchParams();
+  const edit = params.get("edit");
+  const isClub = moduleId === "custom-reels";
+  const draft = params.get("draft");
+  const draftId = isClub && edit==="new" && draft && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(draft) ? draft : undefined;
+  const selectedEditor = reelEditor && edit && (edit !== "new" || draftId) ? edit : null;
+  const refId = params.get("reference");
+  const referenceId = isClub && !edit && refId && /^[a-f0-9-]{36}$/.test(refId) ? refId : undefined;
+  const publication = useMemo(()=>{
+    const origin = params.get("publication");
+    if (!isClub || edit || referenceId || !origin?.trim()) return null;
+    const code = params.get("code") ?? "";
+    const count = (key:string) => {
+      const n = params.get(key);
+      return n && /^\d{1,15}$/.test(n) ? Number(n) : undefined;
+    };
+    return {origin,id:origin,title:params.get("title")?.trim().slice(0,200) ?? "",
+      code:/^[\w-]{1,64}$/.test(code) ? code : undefined,
+      views:count("views"),likes:count("likes"),shares:count("shares"),comments:count("comments"),saves:count("saves")};
+  },[params,isClub,edit,referenceId]);
+  const editing = Boolean(format && (selectedEditor || referenceId || publication));
+  const [visited,setVisited] = useState(!editing);
+  useEffect(()=>{if (!editing) setVisited(true);},[editing]);
   const openCard = (card: CardSummary, monitor?: "source" | "script") => {
     const query = new URLSearchParams({edit:card.id});
     if (monitor) query.set("monitor",monitor);
@@ -311,7 +335,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
    * Never calls /scout/run from this surface.
    */
   useEffect(() => {
-    if (selectedEditor || productionOnly || (moduleId !== "custom-reels" && shouldSkipFeedNetworkFetch(moduleId))) {
+    if (editing || productionOnly || (moduleId !== "custom-reels" && shouldSkipFeedNetworkFetch(moduleId))) {
       setFeedLoading(false);
       setFeedRefreshing(false);
       return;
@@ -320,11 +344,11 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     return () => {
       feedAbortRef.current?.abort();
     };
-  }, [selectedEditor,fetchFeed, moduleId, productionOnly]);
+  }, [editing,fetchFeed, moduleId, productionOnly]);
 
   /** S52 — after Scout «Разведать», refresh competitors from new snapshot. */
   useEffect(() => {
-    if (selectedEditor || productionOnly) return;
+    if (editing || productionOnly) return;
     function onScoutSnap(ev: Event) {
       const detail = (ev as CustomEvent<{ moduleId?: string }>).detail;
       if (detail?.moduleId && detail.moduleId !== moduleId) return;
@@ -334,7 +358,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     return () => {
       window.removeEventListener(SCOUT_SNAPSHOT_UPDATED_EVENT, onScoutSnap);
     };
-  }, [selectedEditor,fetchFeed, moduleId, productionOnly]);
+  }, [editing,fetchFeed, moduleId, productionOnly]);
 
   /**
    * C-49: topic via Competitors search (replaces ModuleIdeaBar).
@@ -461,19 +485,29 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
     />
   );
 
-  if (selectedEditor && format) return <div data-testid="studio-module-page" data-module-id={moduleId} className={gallery.editorPage}>
-    <Link href={`/studio/${moduleId}`} className={gallery.deskLink}>{isShorts ? "← К Shorts" : "← К рилсам"}</Link>
-    <ProductionPanel key={selectedEditor} format={format} editTarget={selectedEditor}/>
+  const desk = editing && format && <div data-testid="studio-module-page" data-module-id={moduleId} className={gallery.editorPage}>
+    {isClub ? <Link prefetch={false} href="/studio/custom-reels" className={gallery.deskLink} onClick={event=>{
+      if (event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      window.history.replaceState(null,"",event.currentTarget.href);
+    }}>← К рилсам</Link> : <Link href={`/studio/${moduleId}`} className={gallery.deskLink}>← К Shorts</Link>}
+    <ProductionPanel key={draftId ?? selectedEditor ?? referenceId ?? publication?.id} format={format}
+      onOwnerAccess={setOwnerCsrf} editTarget={selectedEditor} draftId={draftId} referenceId={referenceId} publication={publication}/>
   </div>;
+  if (editing && (!visited || !isClub)) return desk;
   const productionPanel = format && <ProductionPanel key={format.id} format={format} onOwnerAccess={setOwnerCsrf} onCards={reelEditor ? setReelDrafts : undefined}/>;
 
   return (
     <>
+      {desk}
       <motion.div
-        data-testid="studio-module-page"
+        hidden={editing}
+        inert={editing}
+        style={editing ? {display:"none"} : undefined}
+        data-testid={editing ? undefined : "studio-module-page"}
         data-module-id={moduleId}
         data-capcut-allowed={isReels ? "true" : "false"}
-        className={cn("relative flex flex-col gap-3 pb-0", isCustomReels && gallery.galleryPage)}
+        className={cn("relative flex flex-col gap-3 pb-0", isCustomReels && !editing && gallery.galleryPage)}
         initial={false}
         animate={{ opacity: 1, y: 0 }}
         transition={reduceMotion ? { duration: 0 } : SPRING}
@@ -553,7 +587,7 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                 data-testid="workspace-dual-carousels"
                 className={isCustomReels || isReels ? gallery.lanes : "grid min-h-[28rem] grid-cols-1 gap-3 lg:grid-cols-2 lg:h-[calc(100dvh-11rem)] lg:min-h-0 lg:items-stretch"}
               >
-                {isCustomReels ? <ClubReels create={<CreateReelButton moduleId={moduleId}/>} csrf={ownerCsrf} posts={ours} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading}/> : <VerticalPostCarousel
+                {isCustomReels ? <ClubReels paused={editing} create={<CreateReelButton moduleId={moduleId}/>} csrf={ownerCsrf} posts={ownerCsrf === undefined ? [] : ours} limit={reelsPageSize} drafts={ownerCsrf ? reelDrafts : []} loading={feedLoading || ownerCsrf === undefined}/> : <VerticalPostCarousel
                   title="Наши"
                   tone="ours"
                   moduleId={moduleId}
@@ -571,12 +605,12 @@ export function StudioModuleWorkspace({ moduleId, format, fallback, catalogUnava
                   openDraftsNonce={openDraftsNonce}
                   onSelectDraft={openDraftPreview}
                 />}
-                {isCustomReels ? <PrototypeLibrary csrf={ownerCsrf} onCard={(card, monitor) => openCard(card, monitor || "source")} feed={[...competitors,...ours]}/> : competitorFeed}
+                {isCustomReels ? <PrototypeLibrary paused={editing} csrf={ownerCsrf} onCard={(card, monitor) => openCard(card, monitor || "source")} feed={[...competitors,...ours]}/> : competitorFeed}
               </div>
             </div>
           </>
         ) : null}
-        {reelEditor && productionPanel && <div id="reels-production" tabIndex={-1} className={gallery.productionAnchor}>{productionPanel}</div>}
+        {!editing && reelEditor && productionPanel && <div id="reels-production" tabIndex={-1} className={gallery.productionAnchor}>{productionPanel}</div>}
       </motion.div>
       {!reelEditor && <GenerationDrawer />}
       {razborPost ? (
