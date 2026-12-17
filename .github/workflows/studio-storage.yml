@@ -9,7 +9,7 @@ permissions:
   actions: read
 concurrency:
   group: studio-storage-preview
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   inventory:
     if: github.ref == 'refs/heads/main'
@@ -24,7 +24,8 @@ jobs:
       - name: Test deployment guards on isolated fixtures
         run: |
           for script in scripts/studio/{transfer-release,apply-release,apply-worker-software,storage-preview}.sh; do bash -n "$script"; done
-          if test -f scripts/studio/test-retention.py; then python3 -B scripts/studio/test-retention.py; fi
+          python3 -B scripts/studio/test-retention.py
+          bash -n scripts/studio/storage-guard.sh
       - name: Read pinned host trust from the previous verified release
         if: env.HAS_HOST_KEYS != 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -50,6 +51,7 @@ jobs:
           [[ "$STUDIO_SSH_USER" =~ ^[A-Za-z0-9_-]+$ ]]
           port="${STUDIO_SSH_PORT:-22}"
           [[ "$port" =~ ^[0-9]+$ ]]
-          ssh_args=(-i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12)
+          ssh_args=(-i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12 -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
           host="$STUDIO_SSH_USER@content.vernatunspeakclub.com"
-          ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/storage-preview.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          timeout 150 ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/storage-preview.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          timeout 150 ssh "${ssh_args[@]}" "$host" 'python3 -I -B - preview' < scripts/studio/retention.py | tee -a "$GITHUB_STEP_SUMMARY"
