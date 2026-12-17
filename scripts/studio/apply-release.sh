@@ -64,7 +64,8 @@ rollback() {
 }
 trap rollback ERR
 # Extract only archives assembled from trusted code in the build step.
-install -d -m 0755 "$release"
+[[ ! -e "$release" && ! -L "$release" ]]
+mkdir -m 0755 "$release"
 tar --no-same-owner -xf worker.tar.gz -C "$release"
 chmod -R u=rwX,go=rX "$release"
 ln -sfnT "$release" "$link.next" && mv -Tf "$link.next" "$link"
@@ -110,6 +111,12 @@ elif [[ ! -d "$kit" ]]; then
 fi
 (cd "$kit" && sha256sum --check SHA256SUMS)
 "$kit/whisper-cli" --help >/dev/null 2>&1
+cleanup_asr() {
+  if [[ "${speech_test:-}" = "$stage"/asr-smoke.?????? && -d "$speech_test" && ! -L "$speech_test" ]]; then
+    rm -rf -- "$speech_test"
+  fi
+}
+trap cleanup_asr EXIT
 speech_test="$(mktemp -d "$stage/asr-smoke.XXXXXX")"
 ffmpeg -nostdin -v error -i "$kit/SMOKE-RU.ogg" -ar 16000 -ac 1 -c:a pcm_s16le "$speech_test/fixture.wav"
 nice -n 10 "$kit/whisper-cli" -m "$kit/models/ggml-small-q5_1.bin" -f "$speech_test/fixture.wav" -l ru -t 1 -otxt -osrt -of "$speech_test/test" > "$speech_test/engine.log" 2>&1

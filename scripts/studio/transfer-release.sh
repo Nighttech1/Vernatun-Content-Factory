@@ -21,6 +21,8 @@ else
   python3 scripts/studio/prepare-fonts.py "$temp/fonts"
   tar -C "$temp/fonts" -czf payload/brand-fonts.tar.gz .
 fi
+source scripts/studio/storage-guard.sh
+studio_lock "${opts[@]}" -p "$port" "$host"
 mode="${STUDIO_DEPLOY_SCOPE:-full}"
 [[ "$mode" = full || "$mode" = worker ]]
 cd payload
@@ -56,7 +58,7 @@ app="$(gzip -l app.tar.gz | awk 'NR==2{print $2}')"
 [[ "$size" =~ ^[0-9]+$ && "$app" =~ ^[0-9]+$ && "$asr" =~ ^[0-9]+$ ]]
 worker="$(gzip -l worker.tar.gz | awk 'NR==2{print $2}')"
 [[ "$worker" =~ ^[1-9][0-9]*$ ]]
-cat ../scripts/studio/stream-runtime.sh - <<'PREFLIGHT' | ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$STUDIO_PREVIOUS' '$size' '$app' '$asr' '$remote' '$mode' '$worker' '$stream_capable' '$verified_archive_capable'"
+cat ../scripts/studio/{storage-guard,stream-runtime}.sh - <<'PREFLIGHT' | ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$STUDIO_PREVIOUS' '$size' '$app' '$asr' '$remote' '$mode' '$worker' '$stream_capable' '$verified_archive_capable'"
 set -euo pipefail
 [[ "$(readlink -f /opt/content-factory/current)" = "/opt/content-factory/releases/$1" ]]
 systemctl is-active --quiet content-factory.service
@@ -67,27 +69,26 @@ if [[ "$4" = 0 ]]; then
 fi
 old="$(du -sb /opt/content-factory/releases/"$1" | cut -f1)"
 data="$(du -sb /var/lib/content-factory | cut -f1)"
-# Reserve space for the original application's verified backup gate and the model.
-need=$(( 2 * (old + data) + $2 + $3 + $4 + 268435456 + 33554432 ))
+db=0
+for file in /var/lib/vernatun-content/web/studio.sqlite3{,-wal}; do
+  if [[ -f "$file" ]]; then db=$((db + $(stat -c %s "$file"))); fi
+done
+# Account for the worker, SQLite snapshot, model and filesystem overhead.
+need=$(( 2 * (old + data) + $2 + $3 + $4 + $7 + 2 * db + 268435456 + 33554432 ))
 if [[ "$6" = worker ]]; then
-  need=$(( $2 + $4 + 67108864 + 805306368 ))
+  need=$(( $2 + $4 + $7 + 67108864 + 805306368 ))
 fi
 df -PB1 -T -x tmpfs -x devtmpfs -x overlay -x squashfs | awk 'NR>1 && $2 ~ /^(ext[234]|xfs|btrfs|zfs|f2fs)$/ {print "STUDIO_LOCAL_FS", $7, $2, $5}'
 printf 'STUDIO_WEB_PREVIOUS_BYTES=%s STUDIO_WEB_RUNTIME_BYTES=%s\n' "$old" "$data"
 avail="$(df -PB1 /opt/content-factory | awk 'NR==2{print $4}')"
 stageavail="$(df -PB1 /var/tmp | awk 'NR==2{print $4}')"
 snapshot_mode=full
-if [[ "$6" = full && "$4" = 0 && "$8" = 1 ]] && (( avail < need )); then
+if [[ "$6" = full && "$4" = 0 && "$8" = 1 ]]; then
   stream_check_anchor || { echo STUDIO_STREAM_ANCHOR_UNAVAILABLE; exit 3; }
   web_budget=$(stream_web_budget "$old" "$3")
-  studio_db=/var/lib/vernatun-content/web/studio.sqlite3
-  db=0
-  for file in "$studio_db" "$studio_db-wal"; do
-    if [[ -f "$file" ]]; then db=$((db + $(stat -c %s "$file"))); fi
-  done
   need=$((web_budget + $2 + $7 + 2 * db + 33554432))
   snapshot_mode=stream
-  if (( avail < need )) && [[ "$9" = 1 ]] && stream_find_previous_archive "/opt/content-factory/releases/$1" /opt/content-factory/backups > /dev/null; then
+  if (( avail < need + 8589934592 )) && [[ "$9" = 1 ]] && stream_find_previous_archive "/opt/content-factory/releases/$1" /opt/content-factory/backups > /dev/null; then
     web_budget=$(stream_web_budget "$old" "$3" verified)
     need=$((web_budget + $2 + $7 + 2 * db + 33554432))
     snapshot_mode=verified
@@ -96,17 +97,29 @@ fi
 printf 'Studio snapshot mode: %s\n' "$snapshot_mode"
 printf 'Studio capacity: available=%s required=%s staging=%s\n' "$avail" "$need" "$2"
 if (( avail < need || stageavail < $2 + 268435456 )); then echo INSUFFICIENT_CAPACITY_FOR_BACKUP_AND_STAGING; exit 3; fi
+studio_capacity "$((need + 268435456))"
+if [[ "$6" = full ]]; then
+  # Never clear unique backups to make a new one fit.
+  saved=$(du -sxB1 /opt/content-factory/backups | cut -f1)
+  (( saved + need < 12884901888 )) || { echo STUDIO_BACKUP_REVIEW_REQUIRED; exit 3; }
+fi
 umask 077
 mkdir "$5"
+printf '%s\n' "${5##*/}" > "$5/.studio-upload-v1"
 if [[ "$snapshot_mode" = verified ]]; then printf '%s\n' "$1" > "$5/verified-archive-mode"; fi
 if [[ "$snapshot_mode" != full ]]; then printf '%s\n' "$1" > "$5/runtime-snapshot-mode"; fi
 PREFLIGHT
 # Clean only the freshly created directory owned by this run, including after transfer failure.
 cleanup() {
-  timeout -k 5 25 ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,asr-installed.sha256,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,deploy-worker.sh,dataset.json,restore-runtime.sh,stream-runtime.sh,runtime-snapshot-mode,verified-archive-mode}; rmdir -- '$remote'" || true
+  timeout -k 5 25 ssh "${opts[@]}" -p "$port" "$host" "rm -f -- '$remote'/{app.tar.gz,worker.tar.gz,asr.tar.gz,asr-installed.sha256,brand-fonts.tar.gz,fonts.cms,checksums,web-release.sh,apply-release.sh,deploy-worker.sh,dataset.json,restore-runtime.sh,stream-runtime.sh,runtime-snapshot-mode,verified-archive-mode,.studio-upload-v1}; rmdir -- '$remote' && df -PB1 /opt/content-factory" || echo "::warning::Studio staging cleanup requires review"
   rm -rf "$temp"
 }
 trap cleanup EXIT
+retention() {
+  studio_locked
+  ssh "${opts[@]}" -p "$port" "$host" "nice -n 10 ionice -c 3 python3 -I -B - '$1' '$STUDIO_SOURCE'" < ../scripts/studio/retention.py
+}
+retention before
 files=(app.tar.gz worker.tar.gz "$asr_input" checksums web-release.sh apply-release.sh dataset.json)
 if [[ "$stream_capable" = 1 ]]; then
   files+=(stream-runtime.sh restore-runtime.sh)
@@ -153,7 +166,7 @@ upload_file() {
     done
   done
 }
-for file in "${files[@]}"; do upload_file "$file"; done
+for file in "${files[@]}"; do studio_locked; upload_file "$file"; done
 if [[ "$font_source" != bundle ]]; then
   ssh "${opts[@]}" -p "$port" "$host" "bash -se -- '$remote'" <<'OPEN_FONTS'
 set -euo pipefail
@@ -183,6 +196,7 @@ sha256sum brand-fonts.tar.gz >> checksums
 echo STUDIO_TWO_APPROVED_FONTS_VERIFIED
 OPEN_FONTS
 fi
+studio_locked
 ssh "${opts[@]}" -p "$port" "$host" "bash '$remote/$installer' '$STUDIO_SOURCE' '$STUDIO_PREVIOUS' '$remote' '$mode'"
 
 if [[ "$font_source" = sealed ]]; then
@@ -196,3 +210,5 @@ if [[ "$mode" = full && "$asr_input" = asr-installed.sha256 ]]; then
     echo "::warning::Studio backup compaction was not verified. Inspect the retained snapshot before the next release."
   fi
 fi
+
+retention "$mode"

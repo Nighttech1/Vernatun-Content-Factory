@@ -3,13 +3,13 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [scripts/studio/storage-preview.sh, scripts/studio/retention.py, scripts/studio/test-retention.py, .github/workflows/studio-storage.yml]
+    paths: [scripts/studio/storage-preview.sh, scripts/studio/retention.py, scripts/studio/test-retention.py, scripts/studio/transfer-release.sh, scripts/studio/storage-guard.sh, .github/workflows/studio-storage.yml]
 permissions:
   contents: read
   actions: read
 concurrency:
   group: studio-storage-preview
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   inventory:
     if: github.ref == 'refs/heads/main'
@@ -26,6 +26,13 @@ jobs:
           for script in scripts/studio/{transfer-release,apply-release,apply-worker-software,storage-preview}.sh; do bash -n "$script"; done
           python3 -B scripts/studio/test-retention.py
           bash -n scripts/studio/storage-guard.sh
+          bash scripts/studio/test-storage-guard.sh
+      - name: Validate the public team journal
+        working-directory: веб
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/journal" "tsx@$(node -p 'require("./package-lock.json").packages["node_modules/tsx"].version')" "zod@$(node -p 'require("./package-lock.json").packages["node_modules/zod"].version')"
+          ln -s "$RUNNER_TEMP/journal/node_modules" node_modules
+          node --import tsx scripts/test-team-journal.ts
       - name: Read pinned host trust from the previous verified release
         if: env.HAS_HOST_KEYS != 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -53,5 +60,9 @@ jobs:
           [[ "$port" =~ ^[0-9]+$ ]]
           ssh_args=(-i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12 -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
           host="$STUDIO_SSH_USER@content.vernatunspeakclub.com"
-          timeout 150 ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/storage-preview.sh | tee -a "$GITHUB_STEP_SUMMARY"
-          timeout 150 ssh "${ssh_args[@]}" "$host" 'python3 -I -B - preview' < scripts/studio/retention.py | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            cat scripts/studio/storage-preview.sh
+            echo "python3 -I -B -u - preview <<'STUDIO_PYTHON'"
+            cat scripts/studio/retention.py
+            echo STUDIO_PYTHON
+          } | timeout -k 5 270 ssh "${ssh_args[@]}" "$host" 'bash -se' | tee -a "$GITHUB_STEP_SUMMARY"

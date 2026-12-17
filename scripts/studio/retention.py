@@ -117,10 +117,12 @@ def health():
     origin = 'https://content.vernatunspeakclub.com'
     def read(route):
         return subprocess.check_output(['curl','-fsSL','--max-time','20',origin+route])
+    print('Checking growth and static assets',flush=True)
     page = read('/growth')
     check(b'growth-center-funnel' in page)
     asset = re.search(rb'["\'](/_next/static/[-a-zA-Z0-9_./]+\.(?:css|js))["\']',page)
     check(asset and read(asset[1].decode()))
+    print('Checking Studio and session',flush=True)
     check(read('/studio') and read('/studio/custom-reels'))
     check(json.loads(read('/api/studio-production/session')).get('configured') is True)
 
@@ -224,7 +226,8 @@ def rotate(state, running, preview):
         for p in (base/'releases').iterdir():
             if SHA.fullmatch(p.name) and p.name not in ids:
                 print('SKIP unregistered',key,p.name)
-        if len(ids) == 2:
+        if len(ids) >= 2:
+            check(real(base/'releases'/ids[1]).is_dir())
             print('KEEP verified pair',key)
         for version in ids[2:]:
             src = base/'releases'/version
@@ -313,9 +316,11 @@ def main(action, new=None):
             health()
         if action in ('preview','before'):
             stale_uploads(Path('/var/tmp'), action=='preview')
-        capture(state,running)
         if action != 'preview':
+            capture(state,running)
             write_state(path,state)
+        else:
+            check(all(part['history'][0] == running[k] for k,part in state.items()))
         if action != 'before':
             rotate(state,running,action=='preview')
         if action in ('full','worker'):

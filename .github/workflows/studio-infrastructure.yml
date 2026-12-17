@@ -237,8 +237,17 @@ jobs:
               git archive --format=tar.gz --output="$d/worker.tgz" "$GITHUB_SHA" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' scripts/studio/seed-pilot.py scripts/studio/director-board.py scripts/studio/connect-drive.py
               [[ "$(wc -c < "$d/worker.tgz")" -lt 67108864 ]]
               digest="$(sha256sum "$d/worker.tgz" | cut -d' ' -f1)"
+              python3 -B scripts/studio/test-retention.py
+              source scripts/studio/storage-guard.sh
+              studio_lock "${ssh_args[@]}" "$host"
+              { declare -f studio_capacity; echo 'studio_capacity 1073741824'; } | ssh "${ssh_args[@]}" "$host" 'bash -se' | tee -a "$GITHUB_STEP_SUMMARY"
+              ssh "${ssh_args[@]}" "$host" 'python3 -I -B - before' < scripts/studio/retention.py
+              studio_locked
               ssh "${ssh_args[@]}" "$host" "umask 077; cat > '$stage/worker.tgz'" < "$d/worker.tgz"
+              studio_locked
               ssh "${ssh_args[@]}" "$host" "bash -se -- '$previous' '$GITHUB_SHA' '$digest' '$stage'" < scripts/studio/apply-worker-software.sh
+              studio_locked
+              ssh "${ssh_args[@]}" "$host" "python3 -I -B - worker '$GITHUB_SHA'" < scripts/studio/retention.py | tee -a "$GITHUB_STEP_SUMMARY"
             else
               # Digest checked against the upstream release asset and published SHA2-256SUMS.
               version=2026.11.23

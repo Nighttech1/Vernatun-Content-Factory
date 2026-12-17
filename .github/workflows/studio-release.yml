@@ -53,6 +53,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y ffmpeg xdelta3
           bash scripts/studio/test-stream-runtime.sh
+          python3 -B scripts/studio/test-retention.py
       - name: Build Studio and exercise the actual HTTPS owner workspace
         env:
           NEXT_TELEMETRY_DISABLED: '1'
@@ -88,9 +89,10 @@ jobs:
         run: |
           set -eu
           src="$RUNNER_TEMP/studio-release/веб"
-          cp -a "$src/public" "$src/.next/standalone/"
+          # The installer symlinks these four paths to persistent storage.
+          # Never ship redundant copies into backups/bundled-* on each release.
           cp -a "$src/.next/static" "$src/.next/standalone/.next/static"
-          tar -C "$src/.next/standalone" -czf payload/app.tar.gz .
+          tar -C "$src/.next/standalone" --exclude='./public' --exclude='./data' --exclude='./generatedMedia' --exclude='./.env*' -czf payload/app.tar.gz .
           git archive "$SOURCE" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' scripts/studio/seed-pilot.py scripts/studio/director-board.py scripts/studio/connect-drive.py | gzip > payload/worker.tar.gz
           if [[ -f "$RUNNER_TEMP/studio-release/shared/studio-production/intelligence_config.py" ]]; then
             check="$RUNNER_TEMP/studio-package-check"
@@ -151,4 +153,7 @@ jobs:
           STUDIO_SSH_USER: ${{ secrets.INFINITYS_DOOR_VPS_USER }}
           STUDIO_SSH_PORT: ${{ secrets.INFINITYS_DOOR_VPS_PORT }}
           STUDIO_HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS }}
-        run: bash scripts/studio/transfer-release.sh
+        run: |
+          set -eo pipefail
+          trap 'echo "[$GITHUB_SHA]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) · $STUDIO_SOURCE ← $STUDIO_PREVIOUS · exit $?" >> "$GITHUB_STEP_SUMMARY"; grep -E "^(Studio bytes|STUDIO_STORAGE_OK|SKIP |RETIRED |web current|worker current|/dev/)" "$RUNNER_TEMP/storage.log" >> "$GITHUB_STEP_SUMMARY" || true' EXIT
+          bash scripts/studio/transfer-release.sh | tee "$RUNNER_TEMP/storage.log"
