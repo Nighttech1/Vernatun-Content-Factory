@@ -24,7 +24,7 @@ jobs:
       - name: Test deployment guards on isolated fixtures
         run: |
           for script in scripts/studio/{transfer-release,apply-release,apply-worker-software,storage-preview}.sh; do bash -n "$script"; done
-          python3 -B scripts/studio/test-retention.py
+          python3 -B scripts/studio/test-retention.py > "$RUNNER_TEMP/fixture.log"
           bash -n scripts/studio/storage-guard.sh
           bash scripts/studio/test-storage-guard.sh
       - name: Validate the public team journal

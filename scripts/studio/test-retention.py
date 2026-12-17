@@ -142,17 +142,31 @@ class Guards(unittest.TestCase):
 
     def test_legacy_package_requires_all_checksums(self):
         import hashlib
-        p=self.tmp/'vernatun-studio-9e1e3f2c4a16822f76b1153b61f212afd7c76815-1-1'
+        p=self.tmp/'vernatun-studio-9e1e3f2c4a16822f76b1153b61f212afd7c76815-49389220982-1'
         p.mkdir()
         names='app.tar.gz worker.tar.gz asr-installed.sha256 brand-fonts.tar.gz web-release.sh apply-release.sh dataset.json stream-runtime.sh restore-runtime.sh'.split()
         for name in names:
             (p/name).write_text('code')
         (p/'checksums').write_text(''.join(hashlib.sha256(b'code').hexdigest()+'  '+name+'\n' for name in names))
         self.assertTrue(r.legacy_upload(p,list(p.iterdir())))
+        import os
+        os.utime(p,(1,1))
+        with patch.object(r,'health',side_effect=[None,RuntimeError()]):
+            with self.assertRaises(RuntimeError):
+                r.retire_cancelled_upload(self.tmp)
+        self.assertTrue(p.is_dir())
+        self.assertTrue(r.legacy_upload(p,list(p.iterdir())))
         (p/'worker.tar.gz').write_text('unexpected')
         self.assertFalse(r.legacy_upload(p,list(p.iterdir())))
+        old = (p/'checksums').read_text()
         (p/'checksums').write_text('')
         self.assertFalse(r.legacy_upload(p,list(p.iterdir())))
+
+        (p/'checksums').write_text(old)
+        (p/'worker.tar.gz').write_text('code')
+        r.retire_cancelled_upload(self.tmp)
+        r.retire_cancelled_upload(self.tmp)
+        self.assertFalse(p.exists())
 
     def test_disk(self):
         guard = Path(__file__).with_name('storage-guard.sh')

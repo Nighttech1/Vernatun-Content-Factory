@@ -51,6 +51,11 @@ jobs:
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/install-drive-tool.sh
           fi
           op="$(jq -r .operation .github/ops/studio-infrastructure.json)"
+          if [[ "$op" = retire-49389220982 ]]; then
+            python3 -B scripts/studio/test-retention.py > "$d/fixture.log"
+            ssh "${ssh_args[@]}" "$host" 'nice -n 10 python3 -I -B -u - retire-49389220982' < scripts/studio/retention.py | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [[ "$op" = grow-studio-volume ]]; then
             ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/grow-studio-volume.sh
             exit 0
@@ -237,7 +242,7 @@ jobs:
               git archive --format=tar.gz --output="$d/worker.tgz" "$GITHUB_SHA" -- shared projects/vernatun 'веб/.claude/skills/reels-scriptwriter' 'веб/public/fonts' 'веб/public/brand' scripts/studio/seed-pilot.py scripts/studio/director-board.py scripts/studio/connect-drive.py
               [[ "$(wc -c < "$d/worker.tgz")" -lt 67108864 ]]
               digest="$(sha256sum "$d/worker.tgz" | cut -d' ' -f1)"
-              python3 -B scripts/studio/test-retention.py
+              python3 -B scripts/studio/test-retention.py > "$d/fixture.log"
               source scripts/studio/storage-guard.sh
               studio_lock "${ssh_args[@]}" "$host"
               { declare -f studio_capacity; echo 'studio_capacity 1073741824'; } | ssh "${ssh_args[@]}" "$host" 'bash -se' | tee -a "$GITHUB_STEP_SUMMARY"

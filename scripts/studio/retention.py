@@ -272,7 +272,7 @@ FILES = set(('app.tar.gz worker.tar.gz asr.tar.gz asr-installed.sha256 brand-fon
 def legacy_upload(p, children):
     # One observed December transport directory predates upload markers.
     # Require the actual package and every checksum, never a prefix alone.
-    if not p.name.startswith('vernatun-studio-9e1e3f2c4a16822f76b1153b61f212afd7c76815-'):
+    if p.name.removeprefix('.retiring-') != 'vernatun-studio-9e1e3f2c4a16822f76b1153b61f212afd7c76815-49389220982-1':
         return False
     names = {f.name for f in children}
     files = {'app.tar.gz','worker.tar.gz','asr-installed.sha256','brand-fonts.tar.gz',
@@ -326,10 +326,58 @@ def stale_uploads(parent, preview):
             print('SKIP unverified or recent upload',p.name)
 
 
+def retire_cancelled_upload(parent):
+    """Only the completed transport for Actions run 49389220982, attempt 1."""
+    sha = '9e1e3f2c4a16822f76b1153b61f212afd7c76815'
+    stage = parent/f'vernatun-studio-{sha}-49389220982-1'
+    quarantine = parent/('.retiring-'+stage.name)
+    if not os.path.lexists(stage) and not os.path.lexists(quarantine):
+        print('STUDIO_UPLOAD_ALREADY_ABSENT')
+        return
+    check(not (os.path.lexists(stage) and os.path.lexists(quarantine)))
+    running = live()
+    check(sha not in running.values())
+    for base in BASES.values():
+        check(not (base/'releases'/sha).exists())
+    def verify(folder):
+        import time
+        owned_directory(folder)
+        check(time.time()-folder.stat().st_mtime > 86400)
+        files = list(folder.iterdir())
+        check(all(real(f).is_file() and f.stat().st_nlink==1 and f.stat().st_uid==os.getuid() for f in files))
+        check(not busy(folder) and not dependency(stage))
+        check(legacy_upload(folder,files))
+        return files
+    health()
+    if os.path.lexists(stage):
+        verify(stage)
+        stage.rename(quarantine)
+    try:
+        files = verify(quarantine)
+        check(live()==running)
+        health()
+        check(not busy(quarantine))
+        size = sum(f.stat().st_blocks*512 for f in files)
+    except BaseException:
+        if not os.path.lexists(stage) and not quarantine.is_symlink():
+            quarantine.rename(stage)
+        raise
+    for f in files:
+        f.unlink()
+    quarantine.rmdir()
+    check(not os.path.lexists(stage) and not os.path.lexists(quarantine))
+    print('STUDIO_VERIFIED_UPLOAD_REMOVED',len(files),size,'bytes',flush=True)
+    check(live()==running)
+    health()
+
+
 def main(action, new=None):
-    check(os.getuid()==0 and action in ('preview','before','full','worker'))
+    check(os.getuid()==0 and action in ('preview','before','full','worker','retire-49389220982'))
     with contextlib.ExitStack() as stack:
-        for name in ('vernatun-studio-install','content-factory-deploy'):
+        locks = ['vernatun-studio-install','content-factory-deploy']
+        if action=='retire-49389220982':
+            locks.insert(0,'vernatun-studio-transfer')
+        for name in locks:
             lock = Path('/run/lock/'+name+'.lock')
             if action == 'preview' and not lock.exists():
                 continue
@@ -344,6 +392,11 @@ def main(action, new=None):
                 print('SKIP rotation preview: concurrent operation, inventory only')
                 print('Service inventory',live())
                 return
+        if action=='retire-49389220982':
+            before = shutil.disk_usage(WEB).free
+            retire_cancelled_upload(Path('/var/tmp'))
+            print('STUDIO_FREE_BYTES',before,shutil.disk_usage(WEB).free)
+            return
         path = owned_directory(WEB/'backups')/'.studio-retention-v1.json'
         running = live()
         state = load_state(path,running)
