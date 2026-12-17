@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-16",
+  "asOf": "2026-12-17",
   "coverage": "Частичный реестр. Сверять обе страницы, Ситцентр и отчёты отделов перед каждым изменением. Пустое поле означает отсутствие данных.",
   "profiles": {
     "primary": "mosarmclub.vibe",
@@ -24,14 +24,14 @@
       ],
       "source": "Публичный профиль @mosarmclub.vibe и встраиваемая публикация, 14.12.2026.",
       "snapshot": {
-        "at": "2026-12-16T14:51:36.861Z",
-        "likesCount": 1525,
-        "commentsCount": 91,
-        "publicViews": 62867,
+        "at": "2026-12-17T07:14:47.360Z",
+        "likesCount": 1529,
+        "commentsCount": 92,
+        "publicViews": 63291,
         "measuredAtByField": {
-          "publicViews": "2026-12-16T14:51:36.861Z",
-          "likesCount": "2026-12-16T14:51:30.576Z",
-          "commentsCount": "2026-12-16T14:51:30.576Z"
+          "publicViews": "2026-12-17T07:14:47.360Z",
+          "likesCount": "2026-12-17T07:14:42.899Z",
+          "commentsCount": "2026-12-17T07:14:42.899Z"
         }
       }
     },
@@ -70,14 +70,14 @@
         "Как понять, что нравишься армянину"
       ],
       "snapshot": {
-        "at": "2026-12-16T14:51:45.766Z",
-        "likesCount": 33,
+        "at": "2026-12-17T07:14:50.043Z",
+        "likesCount": 34,
         "commentsCount": 1,
-        "publicViews": 1209,
+        "publicViews": 1213,
         "measuredAtByField": {
-          "publicViews": "2026-12-16T14:51:45.766Z",
-          "likesCount": "2026-12-16T14:51:30.576Z",
-          "commentsCount": "2026-12-16T14:51:30.576Z"
+          "publicViews": "2026-12-17T07:14:50.043Z",
+          "likesCount": "2026-12-17T07:14:42.899Z",
+          "commentsCount": "2026-12-17T07:14:42.899Z"
         }
       }
     },
@@ -339,7 +339,7 @@
     }
   ],
   "vibeProfile": {
-    "measuredAt": "2026-12-16T14:51:30.576Z",
+    "measuredAt": "2026-12-17T07:14:42.899Z",
     "account": "mosarmclub.vibe",
     "followers": 66,
     "postCount": 2
