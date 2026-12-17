@@ -269,6 +269,30 @@ FILES = set(('app.tar.gz worker.tar.gz asr.tar.gz asr-installed.sha256 brand-fon
              '.studio-upload-v1').split())
 
 
+def legacy_upload(p, children):
+    # One observed December transport directory predates upload markers.
+    # Require the actual package and every checksum, never a prefix alone.
+    if not p.name.startswith('vernatun-studio-9e1e3f2c4a16822f76b1153b61f212afd7c76815-'):
+        return False
+    names = {f.name for f in children}
+    files = {'app.tar.gz','worker.tar.gz','asr-installed.sha256','brand-fonts.tar.gz',
+             'web-release.sh','apply-release.sh','dataset.json','stream-runtime.sh','restore-runtime.sh'}
+    if names != files | {'checksums'} or (p/'checksums').stat().st_size > 4096:
+        return False
+    for line in (p/'checksums').read_text().splitlines():
+        match = re.fullmatch(r'([0-9a-f]{64})  ([A-Za-z0-9.-]+)',line)
+        if not match or match[2] not in files:
+            return False
+        files.remove(match[2])
+        with (p/match[2]).open('rb') as src:
+            h = hashlib.sha256()
+            for block in iter(lambda:src.read(1024*1024),b''):
+                h.update(block)
+            if h.hexdigest()!=match[1]:
+                return False
+    return not files
+
+
 def stale_uploads(parent, preview):
     # A transfer holds the project lease. Only clean our marked directories
     # after a full day (job timeout is under 30 minutes), never a live upload.
@@ -279,16 +303,23 @@ def stale_uploads(parent, preview):
         try:
             owned_directory(p)
             marker = p/'.studio-upload-v1'
-            check(real(marker).is_file() and marker.read_text().strip() == p.name)
-            check(time.time()-p.stat().st_mtime > 86400 and not busy(p))
+            check(time.time()-p.stat().st_mtime > 86400)
             children = list(p.iterdir())
             for child in children:
                 check(child.name in FILES and real(child).is_file() and child.stat().st_nlink == 1)
+            if marker in children:
+                check(marker.read_text().strip() == p.name)
+            else:
+                if preview:
+                    print('SKIP unmarked upload until checksum verification',p.name)
+                    continue
+                check(legacy_upload(p,children))
+            check(not busy(p))
             if not preview:
                 for child in children:
                     if child!=marker:
                         child.unlink()
-                marker.unlink()
+                marker.unlink(missing_ok=True)
                 p.rmdir()
             print('WOULD_RETIRE' if preview else 'RETIRED','abandoned upload',p.name)
         except (RuntimeError,OSError,ValueError):
@@ -303,7 +334,16 @@ def main(action, new=None):
             if action == 'preview' and not lock.exists():
                 continue
             f = stack.enter_context(lock.open('r' if action == 'preview' else 'a'))
-            fcntl.flock(f, fcntl.LOCK_EX|fcntl.LOCK_NB)
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:
+                print('STUDIO_BUSY',name,flush=True)
+                if action != 'preview':
+                    raise
+                # Do not plan deletions against an unstable snapshot.
+                print('SKIP rotation preview: concurrent operation, inventory only')
+                print('Service inventory',live())
+                return
         path = owned_directory(WEB/'backups')/'.studio-retention-v1.json'
         running = live()
         state = load_state(path,running)
