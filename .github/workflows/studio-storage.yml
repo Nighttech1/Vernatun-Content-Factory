@@ -1,0 +1,55 @@
+name: Studio storage preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/studio/storage-preview.sh, scripts/studio/retention.py, scripts/studio/test-retention.py, .github/workflows/studio-storage.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: studio-storage-preview
+  cancel-in-progress: false
+jobs:
+  inventory:
+    if: github.ref == 'refs/heads/main'
+    env:
+      HAS_HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test deployment guards on isolated fixtures
+        run: |
+          for script in scripts/studio/{transfer-release,apply-release,apply-worker-software,storage-preview}.sh; do bash -n "$script"; done
+          if test -f scripts/studio/test-retention.py; then python3 -B scripts/studio/test-retention.py; fi
+      - name: Read pinned host trust from the previous verified release
+        if: env.HAS_HOST_KEYS != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: '14822864752'
+          run-id: '45185721979'
+          github-token: ${{ github.token }}
+          path: previous-trust
+          merge-multiple: true
+      - name: Check existing release, resources and media executables
+        env:
+          STUDIO_SSH_KEY: ${{ secrets.INFINITYS_DOOR_VPS_SSH_KEY }}
+          STUDIO_SSH_USER: ${{ secrets.INFINITYS_DOOR_VPS_USER }}
+          STUDIO_SSH_PORT: ${{ secrets.INFINITYS_DOOR_VPS_PORT }}
+          STUDIO_HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          printf '%s\n' "$STUDIO_SSH_KEY" > "$d/key"
+          if [[ -n "$STUDIO_HOST_KEYS" ]]; then printf '%s\n' "$STUDIO_HOST_KEYS" > "$d/hosts"; else cp previous-trust/known_hosts "$d/hosts"; fi
+          [[ "$STUDIO_SSH_USER" =~ ^[A-Za-z0-9_-]+$ ]]
+          port="${STUDIO_SSH_PORT:-22}"
+          [[ "$port" =~ ^[0-9]+$ ]]
+          ssh_args=(-i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12)
+          host="$STUDIO_SSH_USER@content.vernatunspeakclub.com"
+          ssh "${ssh_args[@]}" "$host" 'bash -se' < scripts/studio/storage-preview.sh | tee -a "$GITHUB_STEP_SUMMARY"
