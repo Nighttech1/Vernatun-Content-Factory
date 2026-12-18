@@ -430,7 +430,8 @@ export async function acceptStudioProduction({ browser, origin, noOwnerOrigin, s
     await owner.getByTestId("production-send-music").click();
     await owner.getByRole("status").filter({hasText:"Файл сохранён"}).waitFor();
     await owner.locator("strong").and(owner.getByText(path.basename(music), { exact:true })).waitFor();
-    const musicCard = await json(await owner.request.get(cardBase), "music on card");
+    // After the UI upload, Node may close the idle test connection. Retry only a reset on this read.
+    const musicCard = await json(await owner.request.get(cardBase, {maxRetries: 2}), "music on card");
     const savedMusic = musicCard.assets.find(asset => asset.role === "music");
     assert.equal(savedMusic.sha256, sha256(await readFile(music)));
     assert.match(savedMusic.rights, /сгенерирован специально для теста/);
