@@ -2,3 +2,4 @@
 16.12.2026 · [Студия, ежедневные показатели, единый план, посещаемость](../waves/W-2026-12-16-studio/chain.md)
 18.12.2026 · [C-reels-chat-recovery. Первый сценарий в монтажном чате](../waves/W-2026-12-18-reels-chat/chain.md)
 18.12.2026 · [C-reels-chat-drive. Папки исходников из сообщений](../waves/W-2026-12-18-chat-drive/chain.md)
+18.12.2026 · [C-reels-draft. Черновой монтаж из чата](../waves/W-2026-12-18-reels-draft/chain.md)

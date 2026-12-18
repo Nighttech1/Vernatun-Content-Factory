@@ -285,7 +285,7 @@ async function test() {
       jobId:failedBrief.id,cardId:"test-reel",type:"reel_edit_chat",status:"failed",error:{code:"engine_unavailable"},
     }));
     for (const message of ["Пока не монтируй", "Не надо монтировать", "Как склеить эти кадры?", "Что значит «смонтируй»?",
-                           "Я смонтирую сам", "Сначала обсудим хук"]) {
+                           "Я смонтирую сам", "Сначала обсудим хук", "Я не просил смонтировать рилс", "Как сделать монтаж?", "Не делай монтаж", "Как я просил смонтировать?"]) {
       const planning = await edit(message);
       assert(!planning.montage);
       await writeFile(path.join(root,"results",planning.id+".json"),JSON.stringify({
@@ -311,7 +311,8 @@ async function test() {
     assert((await ok("GET","cards?format=custom-reels")).cards.some((x:{id:string})=>x.id==="test-reel"));
     for (const message of [
       "Первый дубль — 4702 до 4 сек, второй — 4692 с 27 сек. ТЕБЕ ОСТАЛОСЬ ВСЕ НАРЕЗАТЬ СКЛЕИТЬ И НАЛОЖИТЬ АУДИО",
-      "Я просто прошу смонтировать рилс", "Можешь собрать рилс?",
+      "Я просто прошу смонтировать рилс", "Можешь собрать рилс?", "Я просил смонтировать рилс, а итог пустой",
+      "Сделай монтаж", "Хочу смонтировать рилс", "Собери финальную версию",
     ]) {
       const cut = await edit(message);
       assert.equal(cut.montage,true,message);

@@ -32,7 +32,10 @@ function Section({name, children, id}: {name: string; children: ReactNode; id: s
   return <section id={id} data-testid={`production-section-${id}`} className={styles.section} aria-label={name}><h3>{name}</h3>{children}</section>;
 }
 
-const stageLabels: Record<string, string> = {production:"Подготовка", render:"Рендер", technical_review:"Техническая проверка", validation:"Проверка результата", isolation:"Подготовка рабочей папки"};
+const stageLabels: Record<string, string> = {
+  preparing:"Подготовка файлов", transcription:"Распознавание речи", shot_selection:"Отбор кадров",
+  edit_decisions:"Выбор склеек и титров", drive:"Сохранение и проверка файлов", insert:"Подбор вставки",
+  production:"Подготовка", render:"Рендер", technical_review:"Техническая проверка", validation:"Проверка результата", isolation:"Подготовка рабочей папки"};
 function JobState({job}: {job: Job}) {
   return <div className={styles.jobState}><span className={styles.status} data-state={job.status}>{statusLabel[job.status] || job.status}</span>
     {job.stage && job.stage !== job.type && <small>{stageLabels[job.stage] || jobButtons[job.stage] || job.stage}</small>}

@@ -14,12 +14,13 @@ from runtime import Failure, checked_run, sha256
 MAX_INPUT = 25 * 1024 * 1024
 MAX_OUTPUT = 5 * 1024 * 1024
 INSERT_SCHEMA = {"type":"object","properties":{
-    "mode":{"type":"string","enum":["find","find_or_create","create"]},
+    "mode":{"type":"string","enum":["find","find_or_create","create","scene"]},
     "query":{"type":"string"}, "title":{"type":"string"}, "captions":{"type":"array","items":{"type":"string"}}
 }, "required":["mode","query","title","captions"], "additionalProperties":False}
 INSTRUCTIONS = """\nЕсли владелец явно просит найти или добавить видео/мем/перебивку в исходники либо ролик, верни insertRequest:
-mode=find для запроса именно найденного материала; find_or_create если можно предложить свою смешную перебивку;
-create для просьбы создать собственную вставку. query — короткое конкретное описание того, что видно в сцене, на английском для поиска на Wikimedia Commons;
+mode=scene для конкретного фильма, сериала, цитаты или запроса поиска вставки на YouTube. В этом режиме query содержит только публичное название или реплику дословно из текущего сообщения, без личных сведений, имён файлов, описания карточки или ссылок. Никогда не подставляй вместо конкретной сцены стоковую перебивку. Поиск вернёт ссылки для сверки.
+Для обычной стоковой перебивки mode=find для запроса именно найденного материала; find_or_create если можно предложить свою смешную перебивку;
+create для просьбы создать собственную вставку. query — короткое конкретное описание того, что видно в сцене, на английском только для поиска на Wikimedia Commons;
 title — короткое русское название; captions — 1–2 короткие русские надписи с комедийным ритмом для оригинальной перебивки.
 Если владелец обсуждает идею, просит сценарий либо не просит добавить материал, верни insertRequest=null.
 Не выдавай результат поиска и не сообщай об успешном добавлении: проверенный итог допишет монтажная.
@@ -103,11 +104,14 @@ def create_intertitle(work, captions, target, guard):
                 work,guard,timeout=35)
 
 
-def make_insert(work, request, guard):
+def make_insert(work, request, guard, *, message=""):
     if not isinstance(request,dict):
         return None, ""
     title = " ".join(str(request.get("title","")).split())[:96] or "Вставка"
     mode = request.get("mode")
+    if mode == "scene":
+        from scene_search import scene_note
+        return None, scene_note(request.get("query"), message, guard) or "Для поиска укажите название фильма или реплику."
     if mode not in {"find","find_or_create","create"}:
         return None,"Не удалось разобрать запрос на вставку."
     target = work/"output"/"insert.mp4"

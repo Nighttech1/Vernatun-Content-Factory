@@ -51,7 +51,7 @@ frameNumbers — номера приложенных изображений с �
 В sourceInventory перечислены все прочитанные карточкой исходники. Поле evidence у файла указывает на его собственные кадры и расшифровку. Поле time относится только к activeSource. Сравнивай то, что видно в обеих группах, и указывай,
 какому видео принадлежит таймкод. Если нужную группу получить не удалось, прямо скажи об этом.
 Описывай кадры только при наличии изображений, звук — только в пределах имеющейся расшифровки.
-Если видео недоступно, прямо укажи это при обсуждении его содержания. Сохраняй различие между
+При обсуждении конкретного видео различай отсутствие файла и невозможность проверить его содержание. Сначала сверь sourceInventory и evidenceByVideo. Не повторяй старый статус папки. Сохраняй различие между
 нашими исходниками и чужими референсами. Ты готовишь указания к монтажу: не заявляй, что
 отрендерила, опубликовала или изменила файл. Если владелец попросил сценарий, план съёмки или покадровые изменения,
 верни полный обновлённый shootingPlan: script — сценарий в Markdown (заголовки, реплики, абзацы), shots — последовательность съёмочных дублей по схеме.
@@ -405,9 +405,9 @@ def respond(job, work, guard, progress, *, root=None):
             raise Failure("invalid_result")
     if insert:
         progress("insert", 82)
-        material, note = make_insert(work, insert, guard)
+        material, note = make_insert(work, insert, guard, message=ctx["message"])
         if note:
-            reply = reply.strip() + "\n\n" + note
+            reply = reply.strip()[:19998-len(note)] + "\n\n" + note
     return {"data": {"reply": reply.strip(), "model": MODEL, "reasoning": "high", "evidence": evidence,
                      "frameSeconds": timestamps, "transcriptAvailable": bool(transcript) or any(g.get("transcript") for g in groups.values()),
                      **({"shootingPlan":proposal} if proposal else {}),

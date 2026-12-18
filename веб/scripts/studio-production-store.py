@@ -1239,6 +1239,8 @@ def chat_turns(rows):
             result[-1]["montage"] = True
             if view["status"] == "succeeded" and (view.get("playbackUrl") or view.get("driveVideo")):
                 result[-1]["reply"] = "Первая версия готова. Открой вкладку «Результат» для просмотра."
+                if isinstance(answer.get("sceneNote"), str) and answer["sceneNote"]:
+                    result[-1]["reply"] += "\n\n" + answer["sceneNote"][:1000]
         if row["type"] == "reel_edit_chat":
             ctx = json.loads(row["payload"])["context"]
             result[-1].update({key:ctx.get(key) for key in ("assetId","referenceId","jobId","sourceName","resultName","activeSource","time")})
@@ -1483,7 +1485,7 @@ def montage_history(history):
 def requests_rough_cut(message):
     text = " ".join(message.casefold().replace("ё", "е").split())
     text = re.sub(r'«[^»]*»|“[^”]*”|"[^"]*"', " ", text)
-    visual = r"(?:видео|ролик|рилс|риелс|рилз|черновик|первую версию|черновой монтаж)"
+    visual = r"(?:видео|ролик|рилс|риелс|рилз|черновик|первую версию|черновой монтаж|монтаж|итогов(?:ый ролик|ое видео)|финальн(?:ую версию|ый ролик))"
     assembly = rf"(?:с?монтировать|склеить|собрать\s+{visual}|нарезать[\s,]+(?:и\s+)?склеить)"
     # Dictation sometimes transcribes «смонтируй» as «смонтирую». Only accept
     # that first-person form when the speaker addresses the editor directly.
@@ -1493,7 +1495,7 @@ def requests_rough_cut(message):
         rf"(?:собери(?:те)?|сделай(?:те)?|собирай)\s+(?:(?:мне|уже|наш|этот|нам|пожалуйста)\s+)*{visual}|"
         r"собери(?:те)?\s+(?:уже\s+)?по\s+(?:(?:моим|этим|моей|этой)\s+)?(?:тайм-?кодам|раскадровке)|"
         r"смонтирую\s+(?:ты|вы)\b|"
-        rf"(?:можешь|можете|прошу|пора|давай(?:те)?|нужно|надо|тебе осталось|вам осталось)\s+"
+        rf"(?:можешь|можете|прошу|хочу|(?:я )?(?:уже )?просил[аи]?|пора|давай(?:те)?|нужно|надо|тебе осталось|вам осталось)\s+"
         rf"(?:(?:уже|просто|мне|нам|все|только)\s+)*{assembly}"
     )
     decision = False
@@ -1502,7 +1504,9 @@ def requests_rough_cut(message):
         before = re.split(r"[.!?;\n]", text[:match.start()])[-1].rstrip()
         if re.search(r'\b(?:как|слово|фраз[ау]|команд[ау]|если (?:скажу|напишу)|когда (?:скажу|напишу))$', before):
             continue
-        decision = not re.search(r"\b(?:не|не надо|не нужно|не стоит|не просил|не прошу|рано)(?:\s+пока)?$", before)
+        if re.search(r"\b(?:как|почему|зачем|когда|разве|если|кто)\s*(?:я|ты|вы)?$", before):
+            continue
+        decision = not re.search(r"\b(?:не|не надо|не нужно|не стоит|не просил|не прошу|не хочу|рано)(?:\s+пока)?$", before)
     return decision
 
 

@@ -41,7 +41,7 @@ def chat_edit_schema(assets):
                    "role":{"type":"string","enum":["intro","main"]}})
     cue = {"text":TEXT,"start":SECOND,"end":SECOND}
     caption = record({**cue,"role":{"type":"string","enum":["title","heading","body"]}})
-    return record({"edit":record({
+    return record({"missingScene":{"anyOf":[TEXT,{"type":"null"}]}, "edit":record({
         "clips":{"type":"array","items":clip},
         "hook":{"anyOf":[record(cue),{"type":"null"}]},
         "captions":{"type":"array","items":caption},
@@ -345,9 +345,11 @@ def bridge(action, job, work, guard, result=None):
     return json.loads(raw)
 
 
-def transcribe(work, guard, assets, *, require_speech=True):
+def transcribe(work, guard, assets, *, require_speech=True, progress=None):
     documents = []
-    for asset in assets:
+    for index, asset in enumerate(assets):
+        if progress and index:
+            progress("transcription", 30 + 10*index//len(assets))
         if asset["role"] in ("music","image") or asset.get("mime","").startswith("image/") or (asset.get("metadata") or {}).get("hasAudio") is False:
             continue
         if asset.get("mime","").startswith("video/") and "hasAudio" not in (asset.get("metadata") or {}):
@@ -577,7 +579,9 @@ def execute(root, job, work, guard, progress):
         chat_build = "chatBuild" in job["context"]
         if not any(a["role"] in ("video","image") for a in assets):
             raise Failure("waiting_material")
-        for prior in reversed(previous):
+        from cut_sheet import exact_cut
+        sheet = exact_cut(job["context"].get("notes") or "", assets) if chat_build else None
+        for prior in ([] if sheet else reversed(previous)):
             if prior["type"] == "reel_transcription":
                 transcript = read_json(checked_file(root, "jobs", prior["jobId"], "output", "transcript.json"))
                 eligible = {a["id"] for a in assets if a["role"] in {"video","voice"}}
@@ -592,16 +596,16 @@ def execute(root, job, work, guard, progress):
         target = "edit" if chat_build else "data.edit"
         edit_instructions = f"Prepare {target} using exact selected assetIds and timings. The trusted renderer will create the files."
         evidence["montageSources"] = [{k:a[k] for k in ("id","name","role","mime","metadata","rights") if k in a} for a in assets]
-        if chat_build and "transcript" not in evidence:
+        if chat_build and not sheet and "transcript" not in evidence:
             progress("transcription", 30)
             try:
-                evidence["transcript"] = {"assets":transcribe(work, guard, assets, require_speech=False)}
+                evidence["transcript"] = {"assets":transcribe(work, guard, assets, require_speech=False, progress=progress)}
             except Failure as exc:
                 if exc.code not in ("waiting_material", "engine_unavailable"):
                     raise
         if chat_build:
             progress("shot_selection", 40)
-        preview_sources = [a for a in assets if a["role"] == "image" or (chat_build and a["role"] == "video")]
+        preview_sources = [] if sheet else [a for a in assets if a["role"] == "image" or (chat_build and a["role"] == "video")]
         previews, preview_points = [], []
         for source in preview_sources[:20]:
             still = source["role"] == "image"
@@ -650,8 +654,8 @@ def execute(root, job, work, guard, progress):
                 edit_instructions += " The master already includes the original soundtrack and graphics. Use its provided assetId as source."
         if chat_build:
             progress("edit_decisions", 48)
-            proposal = inference(edit_instructions +
-                                 " For this chat draft return only edit at the JSON root. "
+            proposal = sheet or inference(edit_instructions +
+                                 " Return edit and missingScene. Always produce a playable cut from available media. Use null for missingScene unless the CURRENT card.notes explicitly asks to find an external film scene that is missing. Only then set missingScene to a public movie title or quote copied verbatim from card.notes, never private information or file names. Exclude the missing scene from edit. "
                                  "Set mute=true only on takes whose camera audio should be removed. Voice and music stay independent. "
                                  "Use null for absent hook, voice or music and zoom=1 where no zoom is wanted. "
                                  "Use gain=1 for voice and at most 0.5 for authorized music.",
@@ -679,6 +683,9 @@ def execute(root, job, work, guard, progress):
         media(work, guard, "qa")
         result["data"]["masterSha256"] = sha256(checked_file(work, "output", "master.mp4"))
         result["artifacts"] = [artifact("master", "master.mp4")]
+        if chat_build and proposal.get("missingScene"):
+            from scene_search import scene_note
+            trusted_metadata["sceneNote"] = scene_note(proposal["missingScene"], job["context"].get("notes",""), guard)
         if kind in {"reel_render", "reel_revision"}:
             result["artifacts"].append(artifact("qa", "qa.json"))
     elif kind == "reel_art_review":
