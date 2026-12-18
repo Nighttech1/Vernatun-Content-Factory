@@ -491,15 +491,31 @@ def execute(root, job, work, guard, progress):
         progress("drive", 25)
         ctx = job["context"]
         fid = ctx.get("folderId")
-        if fid:
-            reader = source_reader(guard)
-        else:
-            reader = Drive.from_config(guard)
-            fid = reader.find_source_folder(ctx.get("folderName"))
+        reader = source_reader(guard)
         try:
-            files = reader.list_source_folder(fid)
+            if not fid:
+                if isinstance(reader, PublicDrive):
+                    fid = reader.find_source_folder(ctx.get("folderName"), under=ctx.get("publicRoot"))
+                else:
+                    fid = reader.find_source_folder(ctx.get("folderName"))
+            try:
+                files = reader.list_source_folder(fid)
+            except Failure as exc:
+                # One conventional child only, and only when the project itself contains no media.
+                if exc.code != "drive_folder_empty" or not ctx.get("fromChat"):
+                    raise
+                try:
+                    child = reader.find_source_folder("incoming", under=fid)
+                except Failure as lookup:
+                    if lookup.code == "drive_folder_missing":
+                        raise exc
+                    raise
+                if child == fid:
+                    raise Failure("drive_source_invalid")
+                fid = child
+                files = reader.list_source_folder(fid)
         except Failure as exc:
-            if ctx.get("fromChat") and isinstance(reader, PublicDrive) and exc.code in ("drive_public_access","drive_folder_empty"):
+            if ctx.get("fromChat") and isinstance(reader, PublicDrive) and exc.code == "drive_public_access":
                 raise Failure("drive_not_connected") from exc
             raise
         return {"data":{"files":files, "folderId":fid}, "artifacts":[]}

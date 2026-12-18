@@ -252,7 +252,7 @@ class Drive:
             parents = meta.get("parents")
         return False
 
-    def find_source_folder(self, name):
+    def find_source_folder(self, name, *, under=None):
         """Match direct project folders only. Never place user text in a Drive query."""
         def norm(value):
             return " ".join(unicodedata.normalize("NFC", value).casefold().split())
@@ -260,7 +260,9 @@ class Drive:
             raise Failure("invalid_job")
         matches = set()
         kind = "application/vnd.google-apps.folder"
-        for root in sorted(self.source_folders):
+        if under is not None and not self._approved_source_parent([under]):
+            raise Failure("drive_source_invalid")
+        for root in ([under] if under else sorted(self.source_folders)):
             if root in (self.folder, self.output_folder) or not ID.fullmatch(root):
                 raise Failure("drive_source_invalid")
             try:

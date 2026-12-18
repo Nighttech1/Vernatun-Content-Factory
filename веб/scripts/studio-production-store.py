@@ -795,8 +795,12 @@ def import_folder(db, card, p):
     context = {"role":p["role"], "comment":p["comment"]}
     if p.get("fromChat"):
         context["fromChat"] = True
+        context["projectTitle"] = card_row(db,card)["title"]
     if p.get("folderName"):
         context["folderName"] = p["folderName"]
+        root = reel_folder_setting(db)["folder"]
+        if root:
+            context["publicRoot"] = root
     else:
         context["folderId"] = p["sourceDriveId"]
     if p["role"] == "music":
@@ -862,7 +866,7 @@ def folder_views(db, card, scan=None):
     for row in rows:
         summary = json.loads(row["state"] or "{}").get("folder")
         context = json.loads(row["payload"])["context"]
-        fid = context.get("folderId") or (summary or {}).get("folderId")
+        fid = (summary or {}).get("folderId") or context.get("folderId")
         if not summary:
             view = status(row)
             summary = {"status":view["status"], "errorCode":view.get("errorCode"), "message":view.get("message") or ("Импорт папки в очереди." if view["status"]=="queued" else "Получаем список файлов с Google Диска…"), "retryAfter":view.get("retryAfter")}
@@ -1556,6 +1560,25 @@ def edit_chat(db, c, p):
         require(db.execute("SELECT COUNT(*) FROM jobs WHERE card=? AND type='reel_edit_chat'", (c["id"],)).fetchone()[0] < 180, "chat_limit", 409)
         ref = studio_chat_folder.requested(p["message"],history,c["title"]) if c["format"]=="custom-reels" else None
         scan = None
+        if ref and ref.get("folderName"):
+            # A verified owner link for this project remains usable even if its parent is private.
+            name = " ".join(ref["folderName"].casefold().split())
+            if name == " ".join(c["title"].casefold().split()):
+                previous = db.execute("""SELECT state,payload FROM jobs WHERE card=? AND type='drive_folder_scan'
+                    AND json_extract(payload,'$.context.fromChat')=1 ORDER BY rowid DESC LIMIT 1""",(c["id"],)).fetchone()
+                saved = json.loads(previous["state"] or "{}").get("folder",{}) if previous else {}
+                previous_ctx = json.loads(previous["payload"])["context"] if previous else {}
+                previous_name = previous_ctx.get("folderName") or previous_ctx.get("projectTitle")
+                if not previous_name and previous_ctx.get("folderId"):
+                    # First-generation links did not snapshot the title. Require an owner-specified name.
+                    for turn in reversed(history):
+                        named = studio_chat_folder.explicit(turn["message"])
+                        if named and named.get("folderName"):
+                            previous_name = named["folderName"]
+                            break
+                if (saved.get("status")=="succeeded" and saved.get("folderId")
+                        and " ".join((previous_name or "").casefold().split()) == name):
+                    ref = {"folderId":saved["folderId"],"only":ref["only"]}
         if ref and not ref.get("ambiguous"):
             scan = import_folder(db,c["id"],{"requestId":str(uuid4()),"sourceDriveId":ref.get("folderId"),
                 "folderName":ref.get("folderName"),"fromChat":True,"role":"footage","comment":""})

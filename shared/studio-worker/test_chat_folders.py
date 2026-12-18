@@ -117,3 +117,35 @@ class FolderTests(unittest.TestCase):
             self.queue.attempt(self.scan())
         self.assertEqual(self.read()["status"],"waiting_material")
         self.assertFalse(path.exists())
+
+    def test_public_search_from_settings_nested_incoming_and_card_refresh(self):
+        def directory(fid, title):
+            return reply((f'<title>Reels</title><a href="https://drive.google.com/drive/folders/{fid}?usp=drive_web"><div>{title}</div></a>').encode())
+        with store.db_open() as db:
+            db.execute("INSERT INTO reel_input_folder VALUES(1,'root',1)")
+        with patch("drive_files.Drive.from_config",side_effect=Failure("drive_not_connected")),patch(
+            "urllib.request.OpenerDirector.open",side_effect=[
+                directory("project","Погоня"),directory("project_1","Incoming "),directory("project_1","Incoming "),
+                folder(["clip.mov"]),reply(self.clip(),"application/octet-stream","clip.mov"),folder(["clip.mov"])
+            ]) as get, patch("production.sandbox",return_value=[]):
+            self.edit_request("папка с исходниками - погоня")
+            self.queue.attempt(self.scan())
+            self.assertEqual(self.read()["sourceImport"]["url"],LINK)
+            self.queue.attempt(next((self.root/"queue").glob("*.json")))
+            self.assertEqual(self.read()["sourceImport"]["ready"],1)
+            self.edit_request("Подключи папку «Погоня»")
+            scan = self.scan()
+            self.assertEqual(json.loads(scan.read_text())["context"]["folderId"],"project_1")
+            self.queue.attempt(scan)
+            self.assertEqual(self.read()["sourceImport"]["ready"],1)
+            self.assertEqual(get.call_count,6)
+
+    def test_multiple_public_matches_request_link(self):
+        html = '<title>Reels</title>' + ''.join(f'<a href="https://drive.google.com/drive/folders/{i}">Погоня</a>' for i in (1,2))
+        with store.db_open() as db:
+            db.execute("INSERT INTO reel_input_folder VALUES(1,'root',1)")
+        self.edit_request("Подключи папку «Погоня»")
+        with patch("drive_files.Drive.from_config",side_effect=Failure("drive_not_connected")),patch(
+            "urllib.request.OpenerDirector.open",return_value=reply(html.encode())):
+            self.queue.attempt(self.scan())
+        self.assertIn("точную ссылку",self.read()["sourceImport"]["message"])

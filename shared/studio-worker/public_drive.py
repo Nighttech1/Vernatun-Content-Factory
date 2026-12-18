@@ -7,6 +7,7 @@ from http.client import HTTPException
 import os
 import re
 import shutil
+import unicodedata
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import build_opener
@@ -29,10 +30,12 @@ def source_reader(guard):
 
 
 class Listing(HTMLParser):
-    """Only direct file links in Google's embedded folder view, never recurse."""
+    """Parse direct file and folder links in the Google embedded folder view."""
     def __init__(self):
         super().__init__()
         self.files = {}
+        self.folders = {}
+        self.directory = None
         self.link = None
         self.title = False
 
@@ -42,13 +45,18 @@ class Listing(HTMLParser):
         if tag == "a":
             self.link = re.fullmatch(r"https://drive\.google\.com/file/d/([\w-]{1,160})/view(?:\?.*)?",
                                      dict(attrs).get("href") or "", re.ASCII)
+            self.directory = re.fullmatch(r"https://drive\.google\.com/(?:drive/(?:u/\d+/)?)?folders/([\w-]{1,160})/?(?:\?.*)?",
+                                          dict(attrs).get("href") or "", re.ASCII)
             self.label = []
 
     def handle_data(self, data):
-        if self.link:
+        if self.link or self.directory:
             self.label.append(data)
 
     def handle_endtag(self, tag):
+        if tag == "a" and self.directory:
+            self.folders[self.directory[1]] = "".join(self.label).strip()
+            self.directory = None
         if tag == "a" and self.link:
             name = "".join(self.label).strip()
             fid = self.link[1]
@@ -108,13 +116,32 @@ class PublicDrive:
         parser.close()
         return parser
 
-    def list_source_folder(self, fid):
+    def _listing(self, fid):
         if not isinstance(fid, str) or not ID.fullmatch(fid):
             raise Failure("invalid_job")
         with self._read("https://drive.google.com/embeddedfolderview?id=" + fid) as response:
             view = self._parse(response, Listing())
         if not view.title:
             raise Failure("drive_public_access")
+        return view
+
+    def find_source_folder(self, name, *, under):
+        if not under:
+            raise Failure("drive_not_connected")
+        def norm(value):
+            return " ".join(unicodedata.normalize("NFC", value).casefold().split())
+        if not isinstance(name,str) or not 1 <= len(name) <= 200 or not norm(name):
+            raise Failure("invalid_job")
+        folders = self._listing(under).folders
+        matches = [fid for fid,title in folders.items() if norm(title) == norm(name)]
+        if not matches:
+            raise Failure("drive_folder_missing")
+        if len(matches) > 1:
+            raise Failure("drive_folder_ambiguous")
+        return matches[0]
+
+    def list_source_folder(self, fid):
+        view = self._listing(fid)
         if not view.files:
             raise Failure("drive_folder_empty")
         return list(view.files.values())
