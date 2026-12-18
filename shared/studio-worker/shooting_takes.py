@@ -26,12 +26,19 @@ GUIDANCE="""Каждый дубль — одна непрерывная съём
 SPAN=re.compile(r"^([0-9]{1,3}):([0-5][0-9](?:[.,][0-9]{1,3})?)\s*[–—-]\s*([0-9]{1,3}):([0-5][0-9](?:[.,][0-9]{1,3})?)$")
 
 
+class TakeError(Failure):
+    """Public code stays compatible. Only send generated positions and fixed hints to the model."""
+    def __init__(self, hint):
+        self.hint = hint
+        super().__init__("invalid_result")
+
+
 def second(value):
     if type(value) not in (int,float) or not 0<=value<3600:
-        raise Failure("invalid_result")
+        raise TakeError("Укажи время числом секунд от начала ролика.")
     value=Decimal(str(value))
     if value!=value.quantize(Decimal("0.001")):
-        raise Failure("invalid_result")
+        raise TakeError("Используй до трёх знаков после запятой.")
     return value
 
 
@@ -44,7 +51,7 @@ def stamp(value):
 
 def label(value):
     if not isinstance(value,str) or not value.strip():
-        raise Failure("invalid_result")
+        raise TakeError("Заполни описание. Если реплики нет, dialogue=null.")
     return " ".join(value.split())
 
 
@@ -57,22 +64,22 @@ def declared_duration(script):
 
 def render_takes(takes, *, existing=None, duration=None, maximum=None):
     if not isinstance(takes,list) or not 1<=len(takes)<=100:
-        raise Failure("invalid_result")
+        raise TakeError("Нужно от 1 до 100 дублей.")
     shots=[]
     cursor=Decimal(0)
     used=set()
     unchanged=existing is not None and list(existing)==[t.get("keepId") if isinstance(t,dict) else None for t in takes]
-    for take in takes:
+    for index,take in enumerate(takes,1):
         if not isinstance(take,dict):
-            raise Failure("invalid_result")
+            raise TakeError(f"Проверь структуру дубля {index}.")
         ident=take.get("keepId",take.get("id"))
         if ident is not None:
             if not isinstance(ident,str) or existing is None or ident not in existing or ident in used:
-                raise Failure("invalid_result")
+                raise TakeError(f"Дубль {index} ссылается на неизвестный или повторный id. Для нового дубля укажи id=null.")
             used.add(ident)
         if "keepId" in take:
             if ident is None:
-                raise Failure("invalid_result")
+                raise TakeError(f"Дубль {index} без keepId. Для нового дубля заполни все поля.")
             old=existing[ident]
             shot={k:old[k] for k in ("id","scene","timing","text")}
             span=SPAN.fullmatch(shot["timing"])
@@ -81,7 +88,7 @@ def render_takes(takes, *, existing=None, duration=None, maximum=None):
                 start=Decimal(span[1])*60+Decimal(span[2].replace(",","."))
                 end=Decimal(span[3])*60+Decimal(span[4].replace(",","."))
                 if cursor is not None and cursor!=start and not unchanged:
-                    raise Failure("invalid_result")
+                    raise TakeError(f"Дубль {index} не стыкуется с концом предыдущего.")
                 cursor=end
             else:
                 cursor=None
@@ -90,17 +97,17 @@ def render_takes(takes, *, existing=None, duration=None, maximum=None):
         start,end=second(take.get("start")),second(take.get("end"))
         actions=take.get("actions")
         if (end<=start or (cursor is not None and start!=cursor) or not isinstance(actions,list) or not 1<=len(actions)<=80):
-            raise Failure("invalid_result")
+            raise TakeError(f"Проверь начало, конец и список действий дубля {index}.")
         scene="\n".join(f"{name}: {label(take.get(key))}" for name,key in (
             ("Крупность","framing"),("Ракурс","angle"),("Камера","movement")))
         lines=[]
         edge=start
-        for action in actions:
+        for step,action in enumerate(actions,1):
             if not isinstance(action,dict):
-                raise Failure("invalid_result")
+                raise TakeError(f"Проверь действие {step} дубля {index}.")
             a,b=second(action.get("start")),second(action.get("end"))
             if a!=edge or not a<b<=end:
-                raise Failure("invalid_result")
+                raise TakeError(f"Дубль {index}, действие {step}. Ожидается начало {edge} с и конец не позднее {end} с.")
             description=label(action.get("action"))
             if action.get("dialogue") is not None:
                 description+=" — "+label(action["dialogue"])
@@ -108,14 +115,14 @@ def render_takes(takes, *, existing=None, duration=None, maximum=None):
             edge=b
         body="\n".join(lines)
         if edge!=end or len(scene)>300 or len(body)>1000:
-            raise Failure("invalid_result")
+            raise TakeError(f"Дубль {index}. Действия должны закончиться на {end} с. Проверь длину описаний.")
         shot={"scene":scene,"timing":f"{stamp(start)}–{stamp(end)}","text":body}
         if existing is not None:
             shot["id"]=ident
         shots.append(shot)
         cursor=end
     if maximum is not None and (cursor is None or cursor>second(maximum)):
-        raise Failure("invalid_result")
+        raise TakeError("Проверь максимальную длительность ролика.")
     if duration is not None and cursor!=second(duration):
-        raise Failure("invalid_result")
+        raise TakeError(f"Заявлено {duration} с. Согласуй последнюю отметку с текстом сценария.")
     return shots

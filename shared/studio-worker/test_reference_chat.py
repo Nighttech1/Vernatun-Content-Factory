@@ -51,6 +51,133 @@ class ReferenceChatTests(unittest.TestCase):
         repo.start(); self.addCleanup(repo.stop)
         self.queue = Queue(self.root,self.work / "scratch")
 
+    def edit_request(self, message="Нужен рилс, распиши по дублям до 20 секунд"):
+        card = "recovery"
+        with store.db_open() as db:
+            db.execute("INSERT OR IGNORE INTO cards VALUES(?,?,?,?,?)", (card,"custom-reels","Погоня","","[]"))
+        req = {"op":"sendEditChat","cardId":card,"requestId":str(uuid4()),"message":message}
+        turn = store.run(req)["turns"][-1]
+        return req, self.root / "queue" / (turn["id"] + ".json")
+
+    def run_answer(self, path, *responses):
+        with (patch("reference_chat.subscription_session", return_value=object()),
+              patch("reference_chat.model_json", side_effect=responses) as model,
+              patch("reference_chat.make_insert") as insert):
+            self.queue.attempt(path)
+        insert.assert_not_called()
+        self.assertEqual(model.call_count, len(responses))
+        return model
+
+    @staticmethod
+    def plan_answer(start=0):
+        takes = [{"id":None, "framing":"Средний", "angle":"Сбоку", "movement":"Штатив",
+                  "start":i, "end":i+4, "actions":[{"start":i if i else start,"end":i+4,
+                  "action":"Шаг вперёд", "dialogue":None}]} for i in range(0,20,4)]
+        return {"reply":"План на пять дублей.", "shootingPlan":{"script":"Длительность: 20 секунд. Погоня.", "shots":takes}}
+
+    def test_repair_timing_once_and_persist_one_revision(self):
+        req, path = self.edit_request()
+        model = self.run_answer(path, self.plan_answer(1), {**self.plan_answer(),"insertRequest":{"mode":"create"}})
+        self.assertIn("Дубль 1, действие 1. Ожидается начало 0 с", model.call_args.args[1])
+        self.assertIs(model.call_args_list[0].kwargs["session"], model.call_args.kwargs["session"])
+        turn, = store.run(req)["turns"]
+        self.assertEqual((turn["status"],turn["planStatus"]), ("succeeded","applied"))
+        query = {"op":"readShootPlan","cardId":req["cardId"]}
+        plan = store.run(query)
+        self.assertEqual((plan["revision"],len(plan["shots"]),plan["shots"][-1]["timing"]), (1,5,"00:16–00:20"))
+        self.assertEqual(store.run(query),plan)
+        self.assertFalse(list((self.root/"queue").glob("*.json")))
+
+    def test_keep_new_text_only_after_failed_correction_and_add_shots_later(self):
+        req, path = self.edit_request()
+        bad = self.plan_answer()
+        bad["shootingPlan"]["shots"] = []
+        self.run_answer(path,bad,self.plan_answer(1))
+        turn, = store.run(req)["turns"]
+        self.assertIn("без раскадровки", turn["reply"])
+        query = {"op":"readShootPlan","cardId":req["cardId"]}
+        self.assertEqual(store.run(query), {**bad["shootingPlan"],"revision":1})
+        _, path = self.edit_request("Распиши дубли по сохранённому сценарию")
+        self.run_answer(path,self.plan_answer())
+        self.assertEqual(len(store.run(query)["shots"]),5)
+
+    def test_no_partial_replacement_of_existing_plan_or_marks(self):
+        req, path = self.edit_request()
+        self.run_answer(path,self.plan_answer())
+        query = {"op":"readShootPlan","cardId":req["cardId"]}
+        shot = store.run(query)["shots"][0]
+        saved = store.run({**query,"op":"checkShot","shotId":shot["id"],"done":True})
+        req, path = self.edit_request("Уточни крупность")
+        bad = self.plan_answer()
+        bad["shootingPlan"]["shots"][0] = {"keepId":"foreign"}
+        self.run_answer(path,bad,self.plan_answer(1))
+        turn = store.run(req)["turns"][-1]
+        self.assertEqual((turn["status"],turn["errorCode"]),("failed","chat_takes"))
+        self.assertIn("таймкоды",turn["error"])
+        self.assertEqual(store.run(query),saved)
+
+    def test_manual_edit_wins_during_repair(self):
+        req, path = self.edit_request()
+        query = {"op":"readShootPlan","cardId":req["cardId"]}
+        saved = store.run({**query,"op":"saveShootPlan","revision":0,"script":"Моя правка","shots":[]})
+        self.run_answer(path,self.plan_answer(1),self.plan_answer(1))
+        self.assertEqual(store.run(req)["turns"][0]["planStatus"],"conflict")
+        self.assertEqual(store.run(query),saved)
+
+    def test_malformed_json_repaired_but_auth_and_question_not_retried(self):
+        req, path = self.edit_request()
+        self.run_answer(path, Failure("invalid_result"), self.plan_answer())
+        self.assertEqual(store.run(req)["turns"][0]["planStatus"],"applied")
+        req, path = self.edit_request("Что думаешь о свете?")
+        self.run_answer(path,{"reply":"Свет справа.","shootingPlan":None})
+        self.assertEqual(store.run(req)["turns"][-1]["planStatus"],"unchanged")
+        req, path = self.edit_request()
+        self.run_answer(path,Failure("auth_required"))
+        self.assertEqual(store.run(req)["turns"][-1]["errorCode"],"auth_required")
+
+    def test_empty_or_oversized_script_never_saved(self):
+        for script, code in (("  ","chat_plan"),("X"*12001,"chat_size")):
+            req, path = self.edit_request()
+            bad = self.plan_answer()
+            bad["shootingPlan"]["script"] = script
+            self.run_answer(path,bad,bad)
+            self.assertEqual(store.run(req)["turns"][-1]["errorCode"],code)
+            self.assertEqual(store.run({"op":"readShootPlan","cardId":req["cardId"]})["revision"],0)
+
+    def test_initial_brief_requires_a_plan_even_if_reply_is_plain_text(self):
+        req, path = self.edit_request("Привет! Нужен рилс, 3 дубля с бегом, раскидай чтобы не дольше 20 сек")
+        self.run_answer(path,{"reply":"Вижу задачу","shootingPlan":None}, self.plan_answer())
+        self.assertEqual(store.run(req)["turns"][0]["planStatus"],"applied")
+
+    def test_empty_reply_does_not_discard_valid_takes(self):
+        req, path = self.edit_request()
+        self.run_answer(path,{**self.plan_answer(),"reply":" "})
+        turn, = store.run(req)["turns"]
+        self.assertEqual(turn["planStatus"],"applied")
+        self.assertEqual(len(turn["shootingPlan"]["shots"]),5)
+
+    def test_managed_reference_keeps_approval_gate_and_no_extra_shots(self):
+        from reference_chat import edit_answer
+        from unittest.mock import Mock
+        valid = {"script":"Сценарий до согласования", "shots":[]}
+        infer = Mock(side_effect=[self.plan_answer(), {"reply":"Проверьте сценарий","shootingPlan":valid}])
+        ctx = {"message":"Напиши сценарий","shootingPlan":{"script":"","shots":[]}}
+        _, proposal, _ = edit_answer(infer, ctx, True, lambda:None, lambda *args:None)
+        self.assertEqual(proposal,valid)
+        self.assertEqual(infer.call_count,2)
+
+    def test_cancellation_prevents_correction_and_partial_save(self):
+        req, path = self.edit_request()
+        def cancel(*args,**kwargs):
+            (self.root / "cancel" / path.name).touch()
+            return self.plan_answer(1)
+        with (patch("reference_chat.subscription_session",return_value=object()),
+              patch("reference_chat.model_json",side_effect=cancel) as model):
+            self.queue.attempt(path)
+        self.assertEqual(model.call_count,1)
+        self.assertEqual(store.run(req)["turns"][0]["status"],"cancelled")
+        self.assertEqual(store.run({"op":"readShootPlan","cardId":req["cardId"]})["revision"],0)
+
     def test_team_results_are_separate_from_this_reel(self):
         first = store.run(self.send)["turns"][0]
         path = self.root / "queue" / (first["id"]+".json")
