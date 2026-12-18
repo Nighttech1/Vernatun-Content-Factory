@@ -9,3 +9,5 @@ done
 awk '/^some / {print "Memory pressure", $2}' /proc/pressure/memory || true
 # Avoid a recursive walk of historical backups on a shared disk.
 awk '/^some / {print "I/O pressure", $2}' /proc/pressure/io || true
+# Identify active media phases without logging command lines, job IDs or filenames.
+ps -u vernatun-worker -o comm=,etime=,rss=,pcpu= | awk '$1 ~ /^(ffmpeg|ffprobe|whisper-cli|yt-dlp|bwrap)$/ {print "STUDIO_MEDIA_PROCESS", $1, "elapsed", $2, "rssKiB", $3, "cpu", $4}' || true
