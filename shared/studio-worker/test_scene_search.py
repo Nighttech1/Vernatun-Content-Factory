@@ -99,3 +99,16 @@ class RussianTests(unittest.TestCase):
         for bad in [cmd+'\nМузыка|1|3|b.wav',cmd.replace('|2|b.wav','|4|b.wav'),cmd.replace('b.wav','missing')]:
             with self.assertRaises(Failure):
                 exact_cut(bad,assets)
+
+    def test_bounded_source_review(self):
+        from dialogue_scene import check_range
+        url="https://rutube.ru/video/"+"b"*32+"/"
+        self.assertIsNone(check_range("для сверки с 118 по 147"))
+        self.assertIsNone(check_range(url+" для сверки с 1 по 147"))
+        self.assertEqual(check_range(url+" для сверки с 118 по 147"), (118,147))
+
+    def test_focus(self):
+        from cut_sheet import exact_cut
+        a=dict(name="scene.mp4",id="1",role="video",metadata={"duration":15})
+        sheet=exact_cut("Смонтируй по монтажному листу\nscene.mp4 | 2 | 4 | центр 43%",[a])
+        self.assertEqual(sheet["edit"]["clips"][0]["focusX"],.43)

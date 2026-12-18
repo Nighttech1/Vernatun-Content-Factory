@@ -100,8 +100,15 @@ def source(path, start=0, *, threads=2):
             "-ss", str(start), "-threads", str(threads), "-i", path]
 
 
-def crop_filter(stream, width, height, fps, zoom, duration):
+def crop_filter(stream, width, height, fps, zoom, duration, focus=.5):
     filters = [f"fps={fps}", f"scale={width}:{height}:force_original_aspect_ratio=increase", f"crop={width}:{height}"]
+    if width==2160 or focus!=.5:
+        # Crop after autorotation, BEFORE upscaling horizontal footage to 4K.
+        # Keep the chosen face inside the frame, even near an edge.
+        focus=num(focus,0,1)
+        filters=[f"fps={fps}","crop=w='min(iw,ih*9/16)':h='min(ih,iw*16/9)'"
+                 +f":x='max(0,min(iw-ow,iw*{focus}-ow/2))':y='(ih-oh)/2'",
+                 f"scale={width}:{height}:flags=lanczos"]
     if stream.get("color_transfer")=="arib-std-b67" and width>=2160:
         # Direct HLG conversion avoids two concurrent 95 MiB float RGB frames.
         filters += ["zscale=t=bt709:p=bt709:m=bt709:r=tv:npl=575:dither=ordered"]
@@ -230,7 +237,7 @@ def render(job, out, tmp):
         if seconds < 1 / fps or duration + seconds > 600:
             raise ValueError("Invalid edit duration")
         zoom = num(clip.get("zoom", 1), 1, 1.8)
-        video = crop_filter(vstream, width, height, fps, zoom, seconds)
+        video = crop_filter(vstream, width, height, fps, zoom, seconds,clip.get("focusX",.5))
         if still:
             video=f"trim=end_frame=1,tpad=stop_mode=clone:stop_duration={seconds},"+video
         if styled:

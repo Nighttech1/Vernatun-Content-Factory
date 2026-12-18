@@ -21,7 +21,8 @@ def exact_cut(notes, assets):
             raise Failure("invalid_result")
         interval = {"start":float(start),"end":float(end)}
         mute = len(fields)==4 and fields[3].casefold()=="без звука" and fields[0].casefold() not in {"хук","титр","музыка","хук уикенд по центру"}
-        if len(fields) == 4 and not mute:
+        framing = re.fullmatch(r"центр (\d{1,2})%",fields[3].casefold()) if len(fields)==4 else None
+        if len(fields) == 4 and not mute and not framing:
             label, text = fields[0].casefold(), fields[3]
             if label=="музыка" and music is None:
                 tracks=[a for a in assets if a["role"]=="music" and a["name"]==text and str(a.get("rights") or "").strip()]
@@ -49,6 +50,8 @@ def exact_cut(notes, assets):
         if (end-start)*24 < 1:
             raise Failure("invalid_result")
         clips.append({**interval, "assetId":pool[0]["id"],"role":"main","zoom":1,"mute":mute})
+        if framing:
+            clips[-1]["focusX"]=int(framing[1])/100
         total += end-start
     if not 1 <= len(clips) <= 100 or total>600 or any(c["end"] > float(total) for c in [hook,music,*captions] if c):
         raise Failure("invalid_result")

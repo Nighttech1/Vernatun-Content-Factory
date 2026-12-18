@@ -19,6 +19,7 @@ def request(text):
             and re.search(r'\b(?:фильм|сцен|отрыв|фрагмент|вставк)',text,re.I)
             and not re.search(r'\b(?:если|не (?:найди|ищи|добавляй|вставляй))\b',text,re.I)):
         return []
+    text=text.replace("“","«").replace("”","»")
     quotes = re.findall(r'(?:«|")([а-яёА-ЯЁ ,.!?—–-]{4,84})(?:»|")',text)
     # Use only quoted public dialogue after an explicit cue when a movie is also named.
     anchor = re.search(r'\b(?:реплик\w*|фраз\w*)\s*[:—-]?\s*[«"]',text,re.I)
@@ -54,7 +55,15 @@ def windows(segments, quotes, duration):
     return spans if sum(b-a for a,b in spans)<=5 else []
 
 
-def extract(work, source, spans, guard):
+def check_range(message):
+    m=re.search(r"для сверки с (\d{1,3}) по (\d{1,3})",message,re.I)
+    if not m or not LINK.search(message):
+        return None
+    a,b=map(int,m.groups())
+    return (a,b) if 0<=a<b<=180 and b-a<=30 else None
+
+
+def extract(work, source, spans, guard, *, preview=False):
     filters, parts = [], []
     for i,(a,b) in enumerate(spans):
         filters.extend([f'[0:v:0]trim=start={a}:end={b},setpts=PTS-STARTPTS,fps=30[v{i}]',
@@ -62,13 +71,16 @@ def extract(work, source, spans, guard):
         parts.append(f'[v{i}][a{i}]')
     filters.append(''.join(parts)+f'concat=n={len(spans)}:v=1:a=1[v][a]')
     target = work/'output'/'insert.mp4'
+    length=sum(b-a for a,b in spans)
+    rate=str(min(6000,int(36000/(length+1))-192))+'k' if preview else '6000k'
+    buffer=rate if preview else '3000k'
     checked_run([*sandbox(work),'/usr/bin/ffmpeg','-v','error','-nostdin','-protocol_whitelist','file',
         '-format_whitelist','mov,matroska','-threads','1','-i',str(source),'-filter_complex_threads','1',
         '-filter_complex',';'.join(filters),'-map','[v]','-map','[a]','-map_metadata','-1','-threads','1',
-        '-c:v','libx264','-crf','16','-maxrate','6000k','-bufsize','3000k','-pix_fmt','yuv420p',
+        '-c:v','libx264','-preset','veryfast','-crf','15','-maxrate',rate,'-bufsize',buffer,'-pix_fmt','yuv420p',
         '-c:a','aac','-b:a','192k','-movflags','+faststart','-y',str(target)],work,guard,timeout=120)
     mime,meta=inspect_video(work,target,guard)
-    if not (mime=='video/mp4' and meta.get('hasAudio') and 0<meta.get('duration',0)<=5.1
+    if not (mime=='video/mp4' and meta.get('hasAudio') and 0<meta.get('duration',0)<=(30.1 if preview else 5.1)
             and 0<target.stat().st_size<=5*1024**2):
         raise Failure('invalid_result')
     return target,meta
@@ -107,6 +119,17 @@ def find(job, work, guard, message, quotes):
                 if not meta['hasAudio'] or meta['duration']>180:
                     reasons.append('нет звука или длиннее трёх минут')
                     continue
+                interval=check_range(message) if job.get('type')=='reel_edit_chat' else None
+                if interval and interval[1]<=meta['duration']:
+                    stage='ошибка выделения участка'
+                    target,metadata=extract(sub,src,[interval],guard,preview=True)
+                    dest=work/'output'/'insert.mp4'
+                    target.replace(dest)
+                    title='Сверка '+sha256(dest)[:8]
+                    return {'provider':'Студия','title':title,'license':'Только сверка '+url+'. Права на выпуск не подтверждены.',
+                        'bytes':dest.stat().st_size,'sha256':sha256(dest),'metadata':metadata}, (
+                        f'Сохранила в исходники {title}.mp4 с {interval[0]} по {interval[1]} секунду для ручной сверки. '
+                        f'Язык и реплики пока не проверены. [Источник]({url})')
                 asset={**refs[0],'role':'video','metadata':meta}
                 atomic_json(sub/'assets.json',[asset])
                 docs=transcribe(sub,guard,[asset],require_speech=False)
