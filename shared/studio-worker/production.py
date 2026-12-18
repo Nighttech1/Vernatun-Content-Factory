@@ -85,7 +85,7 @@ def previous_jobs(root, job):
     return previous
 
 
-def stage_assets(root, job, work, guard):
+def stage_assets(root, job, work, guard, progress=None):
     collection = job["context"].get("assets", [])
     if not isinstance(collection, list) or len(collection) > 1000:
         raise Failure("invalid_job")
@@ -106,11 +106,23 @@ def stage_assets(root, job, work, guard):
             continue
         if not background_job and job["type"] not in CUTS | {"reel_reference_analysis", "reel_transcription"}:
             continue
-        hydrate_asset(root, job["cardId"], record, work / "inputs" / uid, guard)
         role = record["role"]
         if role == "footage":
             role = {"audio":"voice","image":"image"}.get(record.get("mime", "").partition("/")[0],"video")
         selected.append({**record, "path": uid, "role": role})
+    # Validate the entire selection before any network I/O. Resolve exact names
+    # against all eligible assets, including duplicates, before narrowing the list.
+    if job["type"] == "reel_rough_cut" and "chatBuild" in job["context"]:
+        from cut_sheet import exact_cut
+        sheet = exact_cut(job["context"].get("notes") or "", selected)
+        if sheet:
+            needed = {clip["assetId"] for clip in sheet["edit"]["clips"]}
+            selected = [item for item in selected if item["id"] in needed]
+    for i, item in enumerate(selected):
+        uid = item["id"]
+        if progress and job["type"] in CUTS:
+            progress("preparing", 5 + 20*i//len(selected))
+        hydrate_asset(root, job["cardId"], index[uid], work / "inputs" / uid, guard)
     atomic_json(work / "assets.json", selected)
     return selected
 
@@ -530,7 +542,7 @@ def execute(root, job, work, guard, progress):
     if job["type"] in {"reel_prototype_chat", "reel_edit_chat"}:
         from reference_chat import respond
         return respond(job, work, guard, progress, root=root)
-    assets = stage_assets(root, job, work, guard)
+    assets = stage_assets(root, job, work, guard, progress)
     previous = previous_jobs(root, job)
     kind = job["type"]
     base = revision_source(root,job,work,previous,assets,guard) if kind == "reel_revision" else None

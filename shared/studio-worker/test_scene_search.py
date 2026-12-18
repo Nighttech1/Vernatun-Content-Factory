@@ -47,3 +47,27 @@ class SceneTests(unittest.TestCase):
                              ([a],"one.mov|0|13"),([a],"one.mov|nan|5"),([a],"one.mov|0|1\nХук|0|2|Ой")]:
             with self.assertRaises(Failure):
                 exact_cut(cmd+line, assets)
+
+    def test_exact_sheet_stages_only_selected_video_once(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from production import stage_assets
+        from runtime import Failure
+        originals = [{"id":key,"role":"footage","mime":"video/mp4","name":key+".mp4",
+                      "metadata":{"duration":13.56}} for key in ("large","selected")]
+        ctx = {"assets":originals,"chatBuild":[],"notes":"Смонтируй по монтажному листу\nselected.mp4 | 0 | 4\nselected.mp4 | 6 | 7"}
+        job = {"type":"reel_rough_cut","assetIds":["large","selected"],"context":ctx,"cardId":"test"}
+        with TemporaryDirectory() as tmp, patch("production.hydrate_asset") as hydrate:
+            def stage():
+                return stage_assets(Path(tmp), job, Path(tmp), lambda:None)
+            self.assertEqual([item["id"] for item in stage()], ["selected"])
+            self.assertEqual(hydrate.call_count, 1)
+            self.assertEqual(hydrate.call_args.args[2],originals[1])
+            hydrate.reset_mock()
+            originals[0]["name"] = "selected.mp4"
+            with self.assertRaises(Failure):
+                stage()
+            hydrate.assert_not_called()
+            ctx["notes"]="Смонтируй рилс"
+            self.assertEqual(len(stage()),2)
+            self.assertEqual(hydrate.call_count, 2)
