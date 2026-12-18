@@ -56,3 +56,20 @@ must_fail_encode "$tmp/oversize" "$digest" 1024
 printf broken > "$backup/runtime-live-copy.vcdiff"
 if bash "$backup/restore-runtime.sh" --verify; then echo 'Accepted corrupt delta' >&2; exit 1; fi
 echo STUDIO_STREAM_RECOVERY_TEST_PASSED
+
+# A persistent member appearing during a read must trigger a fresh snapshot,
+# even if a transient workspace lock exists for the whole test.
+workspace="$runtime/data/local/growth-workspace"
+mkdir -p "$workspace" "$tmp/retry"
+printf lock > "$workspace/state.lock"
+tar() {
+  command tar "$@" || return $?
+  if [[ ! -e "$workspace/new.json" ]]; then printf added > "$workspace/new.json"; fi
+}
+stream_encode_runtime "$runtime" "$tmp/retry" "$here/restore-runtime.sh" "$bin" "$anchor_name" "$digest" 2097152
+unset -f tar
+bash "$tmp/retry/restore-runtime.sh" "$tmp/retry.tar.gz"
+tar -tzf "$tmp/retry.tar.gz" > "$tmp/entries"
+grep -Fxq ./data/local/growth-workspace/new.json "$tmp/entries"
+if grep -Fq 'state.lock' "$tmp/entries"; then exit 1; fi
+echo STUDIO_STREAM_RETRY_VERIFIED

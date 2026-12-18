@@ -64,6 +64,31 @@ stream_web_budget() {
   echo $((archive_budget + 2 * db + app + stream_delta_limit + stream_safety))
 }
 
+# A read of the live growth workspace creates/deletes state.lock. GNU tar
+# otherwise treats the parent directory's mtime change as a failed backup
+# during the entire multi-GiB traversal. Capture the complete member list,
+# archive each entry once, then compare membership. Preserve native order
+# for xdelta, link metadata and NUL-delimited names. SQLite is backed up
+# separately by the pinned installer. Never restore a transient PID lock.
+stream_members() (
+  set -euo pipefail
+  cd -P -- "$1" || exit 2
+  find -P . ! -path './data/local/growth-workspace/state.lock' \
+    ! -path '*/analytics/events.sqlite3' ! -path '*/analytics/events.sqlite3-wal' \
+    ! -path '*/analytics/events.sqlite3-shm' ! -path '*/analytics/events.sqlite3-journal' -print0
+)
+
+stream_runtime_tar() (
+  set -euo pipefail
+  local root=$1 tmp=$2
+  export LC_ALL=C
+  stream_members "$root" > "$tmp/members" || exit 2
+  tar -C "$root" --no-recursion --null -cf - -T "$tmp/members" || exit $?
+  sort -z "$tmp/members" > "$tmp/before" || exit 2
+  stream_members "$root" | sort -z > "$tmp/after" || exit 2
+  cmp -s "$tmp/before" "$tmp/after"
+)
+
 # The temporary directory is a sibling of the new backup so the installed
 # recovery tool can independently resolve its reference using its normal path.
 stream_encode_runtime() (
@@ -82,13 +107,25 @@ stream_encode_runtime() (
     [[ ! -e "$backup/$name" && ! -L "$backup/$name" ]]
   done
   mkfifo -m 600 "$tmp/original"
-  sha256sum < "$tmp/original" > "$tmp/sha256" &
-  local hash_pid=$!
-  tar -C "$runtime" --exclude='*/analytics/events.sqlite3' --exclude='*/analytics/events.sqlite3-wal' \
-    --exclude='*/analytics/events.sqlite3-shm' --exclude='*/analytics/events.sqlite3-journal' -cf - . |
-    tee "$tmp/original" |
-    (ulimit -f "$((limit / 1024))"; exec "$bin" -1 -e -A -D -S none -B 67108864 -W 4194304 -c -s <(gzip -dc "$anchor")) > "$tmp/runtime-live-copy.vcdiff"
-  wait "$hash_pid"
+  local attempt hash_pid
+  local -a codes
+  for attempt in 1 2 3; do
+    sha256sum < "$tmp/original" > "$tmp/sha256" &
+    hash_pid=$!
+    if stream_runtime_tar "$runtime" "$tmp" |
+      tee "$tmp/original" |
+      (ulimit -f "$((limit / 1024))"; exec "$bin" -1 -e -A -D -S none -B 67108864 -W 4194304 -c -s <(gzip -dc "$anchor")) > "$tmp/runtime-live-copy.vcdiff"; then
+      wait "$hash_pid"
+      break
+    else
+      codes=("${PIPESTATUS[@]}")
+      wait "$hash_pid"
+      # Retry changed members only. A read, hash, encoder or size failure is fatal.
+      [[ "${codes[*]}" = '1 0 0' && "$attempt" != 3 ]] || exit 1
+      echo "STUDIO_RUNTIME_CHANGED retry=$attempt" >&2
+      sleep "$attempt"
+    fi
+  done
   read -r original _ < "$tmp/sha256"
   archive_size=$(stat -c %s "$tmp/runtime-live-copy.vcdiff")
   [[ "$original" =~ ^[0-9a-f]{64}$ && "$archive_size" -gt 0 && "$archive_size" -le "$limit" ]]
