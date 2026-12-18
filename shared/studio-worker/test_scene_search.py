@@ -71,3 +71,17 @@ class SceneTests(unittest.TestCase):
             ctx["notes"]="Смонтируй рилс"
             self.assertEqual(len(stage()),2)
             self.assertEqual(hydrate.call_count, 2)
+
+class RussianTests(unittest.TestCase):
+    def test_spoken_dialogue(self):
+        from dialogue_scene import request, windows
+        msg = 'Найди отрывок из фильма на русском с репликами «Гондор зовёт на помощь!» и «И Рохан явится!»'
+        q=request(msg)
+        self.assertEqual(len(q),2)
+        seg=[dict(text='Гондор зовет на помощь.',start=1,end=3),dict(text='И Рохан явится.',start=9,end=11)]
+        self.assertEqual(windows(seg,q,14),[(.92,3.1),(8.92,11.1)])
+        self.assertFalse(windows(seg[:1],q,14))
+        self.assertFalse(windows(seg[::-1],q,14))
+        self.assertFalse(request('Если '+msg))
+        self.assertFalse(request('Найди сцену на русском «IMG_1234.mp4»'))
+        self.assertFalse(windows([dict(text='Gondor calls for aid',start=0,end=2)],q,14))

@@ -344,6 +344,16 @@ def respond(job, work, guard, progress, *, root=None):
     playhead = ctx.get("time")
     if playhead is not None and (type(playhead) not in (float, int) or not math.isfinite(playhead) or playhead < 0):
         raise Failure("invalid_job")
+    if editing:
+        from dialogue_scene import request, find
+        quotes = request(ctx["message"])
+        if quotes:
+            progress("insert", 30)
+            clip, note = find(job, work, guard, ctx["message"], quotes)
+            return {"data":{"reply":note, "evidence":"speech" if clip else "unavailable",
+                    "frameSeconds":[], "transcriptAvailable":bool(clip),
+                    **({"insertMaterial":clip} if clip else {})},
+                    "artifacts":[{"key":"insert","path":"insert.mp4"}] if clip else []}
     session = subscription_session(work, guard)
     progress("reference", 15)
     images, timestamps, transcript = [], [], []

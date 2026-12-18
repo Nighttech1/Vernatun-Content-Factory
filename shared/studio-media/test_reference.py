@@ -77,3 +77,10 @@ class ReferenceTest(unittest.TestCase):
             http.open.side_effect = [Response(html.encode(),page,"text/html",len(html)), Response(data,destination_url,mime,length)]
             with tempfile.TemporaryDirectory() as temp, self.assertRaises(ValueError):
                 read_public_video(http,"ABC",Path(temp)/"incoming")
+
+class RuTest(unittest.TestCase):
+    def test_ru(self):
+        url='https://rutube.ru/video/'+'a'*32+'/'
+        self.assertEqual(public_url(url+'?private=1'),('rutube',url))
+        with self.assertRaises(ValueError):
+            public_url(url.replace('.ru/','.ru.example.com/'))

@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 
 MAX_FILE = 64 * 1024**2
 HOSTS = {
+    "rutube": ("rutube.ru",),
     "youtube": ("youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "youtube-nocookie.com"),
     "instagram": ("instagram.com", "cdninstagram.com", "fbcdn.net"),
     "tiktok": ("tiktok.com", "tiktokcdn.com", "tiktokcdn-us.com", "tiktokv.com", "byteoversea.com"),
@@ -35,6 +36,8 @@ def public_url(url):
     if p.scheme != "https" or p.username or p.password or p.port not in (None, 443) or len(url) > 1024:
         raise ValueError("Unsupported reference URL")
     host = p.hostname or ""
+    if host == "rutube.ru" and re.fullmatch(r"/video/[a-f0-9]{32}/?",p.path):
+        return "rutube","https://rutube.ru"+p.path.rstrip("/")+"/"
     if host in {"www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"}:
         video = (parse_qs(p.query).get("v", [""])[0] if p.path == "/watch" and host != "youtu.be" else
                  p.path[1:] if host == "youtu.be" else p.path.removeprefix("/shorts/") if p.path.startswith("/shorts/") else "")
@@ -235,6 +238,8 @@ def inside(url, metadata_only=False, public_card=False):
                 "--write-info-json", "--output", "/output/original"]
         if metadata_only:
             argv += ["--skip-download", "--ignore-no-formats-error"]
+        elif public_url(url)[0] == "rutube":
+            argv += ["--format","best[ext=mp4][height<=720]", "--abort-on-unavailable-fragments"]
         else:
             argv += ["--format", "best[ext=mp4][height<=1080]/best[ext=mp4]/best[ext=webm]"]
         argv += ["--", url]
