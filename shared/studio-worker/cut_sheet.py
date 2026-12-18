@@ -10,6 +10,7 @@ def exact_cut(notes, assets):
     if not rows or rows[0].casefold() != "смонтируй по монтажному листу":
         return None
     clips, captions, hook = [], [], None
+    music = None
     total = Decimal(0)
     for row in rows[1:]:
         fields = [s.strip() for s in row.split("|")]
@@ -19,12 +20,23 @@ def exact_cut(notes, assets):
         if end <= start or end > 600:
             raise Failure("invalid_result")
         interval = {"start":float(start),"end":float(end)}
-        if len(fields) == 4:
+        mute = len(fields)==4 and fields[3].casefold()=="без звука" and fields[0].casefold() not in {"хук","титр","музыка","хук уикенд по центру"}
+        if len(fields) == 4 and not mute:
             label, text = fields[0].casefold(), fields[3]
-            if label not in ("хук","титр") or not 1 <= len(text) <= 110:
+            if label=="музыка" and music is None:
+                tracks=[a for a in assets if a["role"]=="music" and a["name"]==text and str(a.get("rights") or "").strip()]
+                if len(tracks)!=1:
+                    raise Failure("waiting_material")
+                music={**interval,"assetId":tracks[0]["id"],"gain":.42}
+                continue
+            if label not in ("хук","титр","хук уикенд по центру") or not 1 <= len(text) <= 110:
                 raise Failure("invalid_result")
             cue = {**interval, "text":text}
-            if label == "хук" and hook is None:
+            if label=="хук уикенд по центру" and hook is None:
+                hook={**cue,"center":True,"text":text.replace(r"\n","\n")}
+                if hook["text"].count("\n")>4:
+                    raise Failure("invalid_result")
+            elif label == "хук" and hook is None:
                 hook = cue
             elif label == "титр" and len(captions) < 30:
                 captions.append({**cue,"role":"body"})
@@ -36,8 +48,8 @@ def exact_cut(notes, assets):
             raise Failure("waiting_material")
         if (end-start)*24 < 1:
             raise Failure("invalid_result")
-        clips.append({**interval, "assetId":pool[0]["id"],"role":"main","zoom":1,"mute":False})
+        clips.append({**interval, "assetId":pool[0]["id"],"role":"main","zoom":1,"mute":mute})
         total += end-start
-    if not 1 <= len(clips) <= 100 or total>600 or any(c["end"] > float(total) for c in [hook,*captions] if c):
+    if not 1 <= len(clips) <= 100 or total>600 or any(c["end"] > float(total) for c in [hook,music,*captions] if c):
         raise Failure("invalid_result")
-    return {"edit":{"clips":clips, "captions":captions, "hook":hook}}
+    return {"edit":{"clips":clips, "captions":captions, "hook":hook,**({"music":music} if music else {})}}

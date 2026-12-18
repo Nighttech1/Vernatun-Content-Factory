@@ -102,7 +102,10 @@ def source(path, start=0, *, threads=2):
 
 def crop_filter(stream, width, height, fps, zoom, duration):
     filters = [f"fps={fps}", f"scale={width}:{height}:force_original_aspect_ratio=increase", f"crop={width}:{height}"]
-    if stream.get("color_transfer") in {"smpte2084", "arib-std-b67"}:
+    if stream.get("color_transfer")=="arib-std-b67" and width>=2160:
+        # Direct HLG conversion avoids two concurrent 95 MiB float RGB frames.
+        filters += ["zscale=t=bt709:p=bt709:m=bt709:r=tv:npl=575:dither=ordered"]
+    elif stream.get("color_transfer") in {"smpte2084", "arib-std-b67"}:
         filters += ["zscale=t=linear:npl=100", "format=gbrpf32le", "zscale=p=bt709",
                     "tonemap=tonemap=hable:desat=0", "zscale=t=bt709:m=bt709:r=tv"]
     if zoom != 1:
@@ -174,6 +177,12 @@ def playback_edit(edit):
         if track:
             start = num(track["start"], 0, total)
             revised[role] = {**track, "start": max(0, start-removed)}
+            if "end" in track:
+                end=num(track["end"],start,total+.002)
+                if end<=removed:
+                    revised.pop(role)
+                    continue
+                revised[role]["end"]=end-removed
             audio_seeks[role] = max(0, removed-start)
     return revised, audio_seeks
 
@@ -190,7 +199,18 @@ def render(job, out, tmp):
     width, height, fps = (edit.get("width", 1080), edit.get("height", 1920), edit.get("fps", 30))
     if (width, height) not in {(360, 640), (540, 960), (720, 1280), (1080, 1920), (2160, 3840)} or fps not in (24, 25, 30, 50, 60):
         raise ValueError("Unsupported portrait output")
-    threads = 1 if width <= 540 else 2
+    uhd = width==2160
+    threads = 1 if width <= 540 or uhd else 2
+    bounds = ":rc-lookahead=0:sync-lookahead=0:ref=1:bframes=0:vbv-maxrate=75000:vbv-bufsize=37500" if uhd else ""
+    encode = ["-c:v","libx264","-threads",threads,"-preset","veryfast",
+              "-x264-params","colorprim=bt709:transfer=bt709:colormatrix=bt709"+bounds]
+    # Bake ASS in the original decode pass on UHD, then remux the H.264
+    # elementary stream. This saves one lossy generation and a second 4K encode.
+    single = uhd and ("design" in edit or not edit.get("hook"))
+    styled = None
+    if single and "design" in edit:
+        length=sum(c["end"]-c["start"] for c in edit["clips"])
+        styled=overlay_filter(edit,tmp,width,height,length)
     parts = []
     footage_has_audio = False
     duration = 0
@@ -213,6 +233,8 @@ def render(job, out, tmp):
         video = crop_filter(vstream, width, height, fps, zoom, seconds)
         if still:
             video=f"trim=end_frame=1,tpad=stop_mode=clone:stop_duration={seconds},"+video
+        if styled:
+            video+=f",setpts=PTS-STARTPTS+{duration}/TB,{styled},setpts=PTS-STARTPTS"
         cmd = source(asset["file"], start, threads=threads)
         audio = "0:a:0"
         mute = clip.get("mute", False)
@@ -226,13 +248,13 @@ def render(job, out, tmp):
         part = tmp / f"clip-{index:03}.mp4"
         ffmpeg(*cmd, "-t", seconds, "-map", "0:v:0", "-map", audio, "-map_metadata", "-1",
                "-vf", video, "-af", "aresample=48000,apad", "-ar", "48000", "-ac", "2",
-               "-c:v", "libx264", "-threads", threads, "-preset", "veryfast", "-crf", "16",
+               *encode, "-crf", "14" if uhd else "16",
                "-color_primaries", "bt709", "-colorspace", "bt709", "-color_trc", "bt709",
-               "-c:a", "aac", "-b:a", "192k", part, threads=threads)
+               "-c:a", "aac", "-b:a", "192k", part, cwd=tmp, threads=threads)
         duration += seconds
         parts.append(part)
-    (tmp / "clips.txt").write_text("\n".join(f"file '{p.name}'" for p in parts), encoding="utf-8")
-    cmd = ["-f", "concat", "-safe", "1", "-protocol_whitelist", "file,pipe", "-i", "clips.txt"]
+    (tmp / "clips.txt").write_text("\n".join(f"file '{p.name}'\nduration {round((c['end']-c['start'])*fps)/fps:.8f}" for p,c in zip(parts,edit["clips"])), encoding="utf-8")
+    cmd = ["-threads",threads,"-f", "concat", "-safe", "1", "-protocol_whitelist", "file,pipe", "-i", "clips.txt"]
     streams = []
     for role in ("voice", "music"):
         track = edit.get(role)
@@ -247,7 +269,11 @@ def render(job, out, tmp):
         gain = num(track.get("gain", .15 if role == "music" else 1), .001, .5 if role == "music" else 2)
         cmd += source(asset["file"], audio_seeks.get(role, 0))
         idx = len(streams) + 1
-        streams.append(f"[{idx}:a]volume={gain},adelay={offset}:all=1[a{idx}]")
+        trim = ""
+        if "end" in track:
+            length=num(track["end"],track["start"]+.01,duration+.002)-track["start"]
+            trim=f"atrim=duration={length},asetpts=PTS-STARTPTS,afade=t=out:st={max(0,length-.12)}:d={min(.12,length)},"
+        streams.append(f"[{idx}:a]{trim}volume={gain},adelay={offset}:all=1[a{idx}]")
     if streams:
         audio = "[0:a]" + "".join(f"[a{i+1}]" for i in range(len(streams)))
         audio += f"amix=inputs={len(streams)+1}:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[mix]"
@@ -258,7 +284,9 @@ def render(job, out, tmp):
             cmd += ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
     cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
     hook = edit.get("hook")
-    if "design" in edit:
+    if single:
+        pass
+    elif "design" in edit:
         overlay = overlay_filter(edit, tmp, width, height, duration)
         if overlay:
             cmd += ["-vf", overlay]
@@ -281,8 +309,8 @@ def render(job, out, tmp):
         top = max(round(height * .16), margins["top"] + border)
         overlay = f"drawtext=fontfile=hook-font:textfile=hook.txt:expansion=none:fontcolor=white:fontsize={size}:text_align=center:box=1:boxcolor=black@0.55:boxborderw={border}:shadowcolor=black@0.35:shadowy=1:line_spacing={max(2,size//8)}:x={center_x}-text_w/2:y={top}:enable='between(t,{start},{end})'"
         cmd += ["-vf", overlay]
-    cmd += ["-c:v", "libx264", "-threads", threads, "-preset", "veryfast", "-crf", "17",
-            "-r", str(fps), "-fps_mode", "cfr", "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709",
+    cmd += ["-c:v","copy"] if single else [*encode, "-crf", "15" if uhd else "17",
+            "-r", str(fps), "-fps_mode", "cfr",
             "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1", "-color_primaries", "bt709", "-colorspace", "bt709", "-color_trc", "bt709"]
     dst = tmp / "master.mp4"
     ffmpeg(*cmd, "-map_metadata", "-1", "-movflags", "+faststart", dst, cwd=tmp, threads=threads)
@@ -306,7 +334,7 @@ def transcribe(file, kit, scratch):
 
 def signal_evidence(file):
     scan = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-v", "info", "-xerror",
-                           *source(file), "-map", "0:v:0", "-map", "0:a:0",
+                           *source(file, threads=1), "-map", "0:v:0", "-map", "0:a:0",
                            "-vf", "blackdetect=d=0.5:pix_th=0.10,freezedetect=n=-60dB:d=2",
                            "-af", "silencedetect=n=-45dB:d=1,volumedetect", "-f", "null", "-"],
                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -332,7 +360,7 @@ def quality(out, tmp, kit):
     frames = []
     for i, time in enumerate([min(.4, duration / 8), duration / 2, max(0, duration - .3)]):
         frame = f"frame-{i}.jpg"
-        ffmpeg(*source(file, time), "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=360:640",
+        ffmpeg(*source(file, time, threads=1), "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=360:640",
                "-threads", "1", tmp / frame)
         if not (tmp / frame).stat().st_size:
             raise ValueError("Missing review frame")

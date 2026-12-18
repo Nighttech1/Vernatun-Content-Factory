@@ -85,3 +85,17 @@ class RussianTests(unittest.TestCase):
         self.assertFalse(request('Если '+msg))
         self.assertFalse(request('Найди сцену на русском «IMG_1234.mp4»'))
         self.assertFalse(windows([dict(text='Gondor calls for aid',start=0,end=2)],q,14))
+
+    def test_audio_and_center(self):
+        from cut_sheet import exact_cut
+        from runtime import Failure
+        cmd="Смонтируй по монтажному листу\na.mov|0|3|без звука\nМузыка|0|2|b.wav\nХук Уикенд по центру|0|2|👩: Это\\nпример"
+        assets=[dict(role='video',name='a.mov',id='a',metadata={'duration':4}),dict(role='music',name='b.wav',id='b',rights='draft')]
+        edit=exact_cut(cmd,assets)['edit']
+        self.assertTrue(edit['clips'][0]['mute'])
+        self.assertEqual(edit['music']['end'],2)
+        self.assertTrue(edit['hook']['center'])
+        self.assertEqual(edit['hook']['text'],'👩: Это\nпример')
+        for bad in [cmd+'\nМузыка|1|3|b.wav',cmd.replace('|2|b.wav','|4|b.wav'),cmd.replace('b.wav','missing')]:
+            with self.assertRaises(Failure):
+                exact_cut(bad,assets)

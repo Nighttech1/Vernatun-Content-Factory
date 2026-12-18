@@ -132,6 +132,28 @@ def typed_text(text, primary, seconds):
     return "".join(out)
 
 
+def woman_icon(lines,start,end,width,height,size,colon=False):
+    # The private title font has no emoji. Draw a compact, font-independent
+    # bust as the speaker marker on the line above the dialogue.
+    x,y=width//2,round(height/2-size*2.22)
+    if colon:
+        x-=round(size*.12)
+        tags=rf"\an5\pos({x+round(size*.65)},{y})\bord{max(1,round(size*.043))}"
+        lines.append(f"Dialogue: 1,{clock(start)},{clock(end)},title,,0,0,0,,{{{tags}}}:")
+    k=size/80
+    for layer,(color,path) in enumerate((
+        ("201719","m 2 68 l 3 28 b 4 -8 76 -8 77 28 l 78 68 b 62 79 18 79 2 68"),
+        ("784DD5","m 8 79 b 12 56 68 56 72 79"),
+        ("FFD055","m 14 30 b 25 31 42 24 48 14 b 52 24 59 27 66 29 l 66 41 b 63 74 17 74 14 41"),
+        ("332120","m 25 36 b 25 30 32 30 32 36 b 32 42 25 42 25 36 m 48 36 b 48 30 55 30 55 36 b 55 42 48 42 48 36"),
+        ("863C26","m 30 48 b 38 52 42 52 50 48 b 46 59 34 59 30 48"),
+    ),1):
+        path=re.sub(r'-?\d+',lambda m:str(round(int(m[0])*k)),path)
+        bgr=color[4:]+color[2:4]+color[:2]
+        tags=rf"\an7\pos({x-round(40*k)},{y-round(40*k)})\p1\bord0\shad0\1c&H{bgr}&"
+        lines.append(f"Dialogue: {layer},{clock(start)},{clock(end)},title,,0,0,0,,{{{tags}}}{path}")
+
+
 def overlay_filter(edit, tmp, width, height, duration):
     design = edit["design"]
     captions = edit.get("captions", [])
@@ -184,6 +206,19 @@ def overlay_filter(edit, tmp, width, height, duration):
         animation = hook_style["animation"] if is_hook and hook_style["animation"] != "inherit" else design[role]["animation"]
         seconds = hook_style["duration"] if is_hook else min(.3, (end-start)/2)
         primary = FAMILIES[design[role]["font"]]
+        if is_hook and hook.get("center") is True:
+            size=round(width*design[role]["size"]/1080)
+            icon=text.startswith("👩")
+            if icon:
+                text=text.removeprefix("👩").lstrip("️ ")
+                woman_icon(lines,start,end,width,height,size,text.startswith(":"))
+                text=text.removeprefix(":").strip()
+            if not text:
+                raise ValueError("Empty title")
+            text=cue_text(text,FAMILIES["armenian"],primary)
+            tags=rf"\an5\pos({width//2},{height//2+(round(size*.42) if icon else 0)})\bord{max(2,round(width*.004))}\shad{round(width*.002)}"
+            lines.append(f"Dialogue: 0,{clock(start)},{clock(end)},{role},,0,0,0,,{{{tags}}}{text}")
+            continue
         if animation == "typewriter":
             if not is_hook:
                 seconds = min(len(text) * .075, (end - start) * .75)

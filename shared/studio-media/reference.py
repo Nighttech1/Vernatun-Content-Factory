@@ -266,14 +266,14 @@ def fetch(url, output, *, metadata_only=False, public_card=False):
         raise ValueError("Reference downloader unavailable; upload the original file")
     if output.exists() or output.is_symlink():
         raise ValueError("Destination exists")
-    with tempfile.TemporaryDirectory(prefix=".reference-", dir=output.parent) as scratch:
+    with tempfile.TemporaryDirectory(prefix=".ref-", dir=output.parent) as scratch:
         stage = Path(scratch)
         gateway = stage / "gateway"
         gateway.mkdir()
         results = stage / "files"
         results.mkdir()
         argv = [bwrap, "--die-with-parent", "--new-session", "--unshare-all", "--clearenv",
-                "--ro-bind", "/usr", "/usr", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
+                "--ro-bind", "/usr", "/usr", "--dev", "/dev", "--dir", "/proc", "--tmpfs", "/tmp"]
         for name in ("bin", "sbin", "lib", "lib64"):
             path = Path("/") / name
             if path.is_symlink():
@@ -298,7 +298,7 @@ def fetch(url, output, *, metadata_only=False, public_card=False):
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 subprocess.run(argv, timeout=125, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, check=True)
+                               stderr=subprocess.PIPE, check=True)
             finally:
                 server.shutdown()
         if metadata_only:
@@ -340,6 +340,16 @@ if __name__ == "__main__":
             sys.exit(0)
         stats = fetch(args.url, args.output, public_card=args.public_card)
         print(json.dumps({"status": "downloaded", "bytes": args.output.stat().st_size, "verifiedStats": stats}))
-    except (OSError, ValueError, subprocess.SubprocessError):
-        print(json.dumps({"status": "waiting_material", "reason": "public_reference_unavailable", "action": "upload_original"}))
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        # Only a closed set of statuses may cross the media boundary. Never return logs or signed URLs.
+        reason="public_reference_unavailable"
+        detail=(str(exc)+str(getattr(exc,"stderr",b""))).lower()
+        for token,label in (("downloader unavailable","no_tool"), ("bwrap:","isolated_process"),
+                            ("timed out","time_limit"), ("forbidden","origin_denied"),
+                            ("sign in","login_required"), ("too long","path_length"),
+                            ("format is not available","format_unavailable"), ("max-filesize","size_limit")):
+            if token in detail:
+                reason=label
+                break
+        print(json.dumps({"status": "waiting_material", "reason": reason, "action": "upload_original"}))
         sys.exit(2)

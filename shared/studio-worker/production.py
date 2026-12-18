@@ -117,6 +117,8 @@ def stage_assets(root, job, work, guard, progress=None):
         sheet = exact_cut(job["context"].get("notes") or "", selected)
         if sheet:
             needed = {clip["assetId"] for clip in sheet["edit"]["clips"]}
+            if sheet["edit"].get("music"):
+                needed.add(sheet["edit"]["music"]["assetId"])
             selected = [item for item in selected if item["id"] in needed]
     for i, item in enumerate(selected):
         uid = item["id"]
@@ -273,7 +275,7 @@ def archive_asset(root, job, work, guard):
     return {"data": {"driveVideo": receipt, "asset": asset}, "artifacts": artifacts}
 
 
-def download_references(job, work, guard):
+def download_references(job, work, guard, *, diagnostics=None):
     """Fetch only through the trusted provider adapter; private/inaccessible posts need an upload."""
     links = job["context"].get("links", [])
     if not isinstance(links, list) or len(links) > 20:
@@ -290,6 +292,11 @@ def download_references(job, work, guard):
         name = work / "inputs" / uid
         command = ["/usr/bin/python3", str(MEDIA / "reference.py"), "--url", url, "--output", str(name)]
         rc, out, _ = run(command, work, guard, timeout=150)
+        if diagnostics is not None and rc:
+            try:
+                diagnostics.append(json.loads(out).get("reason"))
+            except (ValueError,AttributeError):
+                pass
         meta = json.loads(out) if not rc else {}
         if meta.get("status") != "downloaded":
             if not re.fullmatch(r"https://(?:www\.)?instagram\.com/(?:reel|reels)/[A-Za-z0-9_-]{3,64}/?", url):
@@ -493,6 +500,32 @@ def revision_source(root, job, work, previous, assets, guard):
             "edit":{"clips":[{"assetId":source_id,"start":0,"end":metadata["duration"]}]}}
 
 
+def chat_quality(edit, assets, work, guard):
+    # Probe the actual selected camera originals. Drive metadata may omit rotation and FPS.
+    from fractions import Fraction
+    used = {c["assetId"] for c in edit["clips"]}
+    profiles = []
+    for item in assets:
+        if item["id"] not in used or item["role"]!="video":
+            continue
+        raw = checked_run([*sandbox(work), "/usr/bin/ffprobe", "-v","error","-protocol_whitelist","file",
+            "-format_whitelist","mov,matroska,avi","-select_streams","V:0","-show_entries",
+            "stream=width,height,avg_frame_rate","-of","json",str(work/"inputs"/item["id"])],work,guard)
+        v=json.loads(raw)["streams"][0]
+        try:
+            rate = float(Fraction(v.get("avg_frame_rate","0/0")))
+        except (ValueError,ZeroDivisionError):
+            rate = 30
+        profiles.append((min(v["width"],v["height"]), rate))
+    side,rate=max(profiles,default=(1080,30))
+    width=max([360]+[w for w in (540,720,1080,2160) if w<=side])
+    fps=min((24,25,30,50,60),key=lambda f:abs(f-rate))
+    edit.update(width=width,height=width*16//9,fps=fps)
+    if width==2160:
+        length=sum(c["end"]-c["start"] for c in edit["clips"])
+        disk_check(work,int(length*24*1024**2))
+
+
 def execute(root, job, work, guard, progress):
     (work / "inputs").mkdir()
     (work / "output").mkdir()
@@ -666,6 +699,13 @@ def execute(root, job, work, guard, progress):
                 edit_instructions += " The master already includes the original soundtrack and graphics. Use its provided assetId as source."
         if chat_build:
             progress("edit_decisions", 48)
+            from dialogue_scene import request, find
+            message=job["context"].get("notes") or ""
+            lines=request(message) if not sheet else []
+            if lines:
+                edit_instructions += (" The director separately verifies the quoted Russian movie dialogue. "
+                                      "Do not include any other film fragment or foreign-language substitute. "
+                                      "The matched dialogue will be appended to your cut. Stop music at that transition.")
             proposal = sheet or inference(edit_instructions +
                                  " Return edit and missingScene. Always produce a playable cut from available media. Use null for missingScene unless the CURRENT card.notes explicitly asks to find an external film scene that is missing. Only then set missingScene to a public movie title or quote copied verbatim from card.notes, never private information or file names. Exclude the missing scene from edit. "
                                  "Set mute=true only on takes whose camera audio should be removed. Voice and music stay independent. "
@@ -675,12 +715,29 @@ def execute(root, job, work, guard, progress):
             edit = proposal.get("edit")
             if not isinstance(edit, dict) or not edit.get("clips"):
                 raise Failure("invalid_result")
+            if lines:
+                material,note=find(job,work,guard,message,lines)
+                trusted_metadata["sceneNote"]=note
+                if material:
+                    uid=str(uuid5(UUIDValue(job["jobId"]),material["sha256"]))
+                    if uid in job["assetIds"]:
+                        raise Failure("invalid_result")
+                    (work/"output"/"insert.mp4").rename(work/"inputs"/uid)
+                    assets.append({"id":uid,"path":uid,"role":"video","mime":"video/mp4","name":material["title"]+".mp4",
+                                   "metadata":material["metadata"],"sha256":material["sha256"]})
+                    atomic_json(work/"assets.json",assets)
+                    job={**job,"assetIds":[*job["assetIds"],uid]}
+                    if edit.get("music"):
+                        edit["music"]["end"]=sum(c["end"]-c["start"] for c in edit["clips"])
+                    edit["clips"].append({"assetId":uid,"start":0,"end":material["metadata"]["duration"],"role":"main","mute":False,"zoom":1})
+                    trusted_metadata["sceneNote"]="Русские реплики проверены по звуку и добавлены в конец черновика. "+material["license"]
+                    trusted_metadata["sceneSource"]=material
             result = {"data":{"edit":{key:value for key,value in edit.items() if value is not None}},
                       "artifacts":[]}
         else:
             result = inference(edit_instructions,previews)
         if chat_build:
-            result["data"]["edit"].update(width=540, height=960, fps=24)
+            chat_quality(result["data"]["edit"],assets,work,guard)
         elif kind in {"reel_render", "reel_revision"}:
             result["data"]["edit"].update(width=2160, height=3840, fps=60)
         # Font paths and animation parameters are never selected by the model.
@@ -688,6 +745,14 @@ def execute(root, job, work, guard, progress):
         edit.pop("design", None)
         if job["context"].get("design"):
             edit["design"] = job["context"]["design"]
+        if chat_build and edit.get("hook"):
+            notes=job["context"].get("notes","").casefold()
+            if edit["hook"].get("center") or re.search(r"по центру|посередине",notes):
+                edit["hook"]["center"]=True
+            if (sheet and edit["hook"].get("center")) or re.search("уикенд|weekend",notes):
+                design=edit.get("design") or {r:{"font":"mv-weekend","animation":"none"} for r in ("title","heading","body")}
+                edit["design"]={**design,"title":{"font":"mv-weekend","animation":"none","size":82,"color":"#FFFFFF"},
+                                "hook":{**design.get("hook",{}),"animation":"none"}}
         atomic_json(work / "edit.json", edit)
         progress("render", 55)
         media(work, guard, "render")
@@ -695,7 +760,7 @@ def execute(root, job, work, guard, progress):
         media(work, guard, "qa")
         result["data"]["masterSha256"] = sha256(checked_file(work, "output", "master.mp4"))
         result["artifacts"] = [artifact("master", "master.mp4")]
-        if chat_build and proposal.get("missingScene"):
+        if chat_build and proposal.get("missingScene") and not trusted_metadata.get("sceneNote"):
             from scene_search import scene_note
             trusted_metadata["sceneNote"] = scene_note(proposal["missingScene"], job["context"].get("notes",""), guard)
         if kind in {"reel_render", "reel_revision"}:

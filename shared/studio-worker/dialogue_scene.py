@@ -23,7 +23,7 @@ def request(text):
     # Use only quoted public dialogue after an explicit cue when a movie is also named.
     anchor = re.search(r'\b(?:реплик\w*|фраз\w*)\s*[:—-]?\s*[«"]',text,re.I)
     if anchor:
-        return request('Найди сцену на русском '+text[anchor.end()-1:]) if anchor.start() else []
+        quotes = re.findall(r'(?:«|")([а-яёА-ЯЁ ,.!?—–-]{4,84})(?:»|")',text[anchor.end()-1:])
     return quotes if 1<=len(quotes)<=2 and all(len(words(q))>=2 for q in quotes) else []
 
 
@@ -83,6 +83,7 @@ def find(job, work, guard, message, quotes):
     reasons=[]
     for url in links[:2]:
         guard()
+        diagnostics=[]
         stage='видео недоступно'
         try:
             with tempfile.TemporaryDirectory(dir=work.parent) as folder:
@@ -90,7 +91,7 @@ def find(job, work, guard, message, quotes):
                 disk_check(sub,150*1024**2)
                 (sub/'inputs').mkdir()
                 (sub/'output').mkdir()
-                refs,_=download_references({**job,'context':{'links':[{'url':url}]}},sub,guard)
+                refs,_=download_references({**job,'context':{'links':[{'url':url}]}},sub,guard,diagnostics=diagnostics)
                 src=sub/'inputs'/refs[0]['id']
                 stage='не удалось проверить дорожку'
                 if url.startswith("https://rutube.ru/"):
@@ -125,9 +126,14 @@ def find(job, work, guard, message, quotes):
         except Failure as e:
             if e.code not in {'engine_unavailable','waiting_material','invalid_result','drive_source_invalid','timeout'}:
                 raise
-            reasons.append(stage)
+            causes={"no_tool":"загрузчик не установлен","isolated_process":"не запустилась изолированная загрузка",
+                    "time_limit":"истекло время ожидания","origin_denied":"источник отклонил запрос",
+                    "login_required":"источник требует входа","path_length":"ошибка пути",
+                    "format_unavailable":"нет подходящей дорожки","size_limit":"превышен размер"}
+            reasons.append(causes.get(diagnostics[0],stage) if diagnostics else stage)
         except (ValueError, KeyError, IndexError, TypeError, OSError):
             reasons.append(stage)
     guard()
+    fallback=fallback or 'Укажи реплики в кавычках или ссылку на короткую сцену.'
     return None, ('Вставка не добавлена. '+'. '.join(f'Клип {i+1} — {r}' for i,r in enumerate(reasons))+
                   '. Можно добавить файл с русским звуком в «Исходники».' if reasons else fallback)
