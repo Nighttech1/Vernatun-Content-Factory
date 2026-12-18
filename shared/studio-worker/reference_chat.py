@@ -370,6 +370,9 @@ def respond(job, work, guard, progress, *, root=None):
             packet["sourceInventory"] = source_inventory(job, root, work, guard, images, groups)
         packet.update(design=ctx.get("design"), brief=ctx.get("brief"), sourceName=ctx.get("sourceName"), time=playhead, activeSource=active,
                       currentShootingPlan=ctx.get("shootingPlan"), evidenceByVideo=groups, sourceKind=assets[0].get("role") if assets else ("reference" if link else None))
+    if editing and ctx.get("sourceScan"):
+        packet["folderImport"] = ctx.get("sourceScanStatus")
+        packet["folderInstruction"] = "Состояние импорта показывает Студия. Не утверждай, что прочитала файлы без evidence. Не ищи папку самостоятельно."
     guidance = "\n"+GUIDANCE+"""
 Для нового сценария нужен хотя бы один дубль, максимум 100. Суммарно до 40000 байт UTF-8.
 Крупность, ракурс и движение вместе до 250 символов. Действия с репликами и таймкодами до 1000 символов на дубль.

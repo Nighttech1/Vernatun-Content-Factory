@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
+import unicodedata
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, Request
@@ -250,6 +251,50 @@ class Drive:
                 return False
             parents = meta.get("parents")
         return False
+
+    def find_source_folder(self, name):
+        """Match direct project folders only. Never place user text in a Drive query."""
+        def norm(value):
+            return " ".join(unicodedata.normalize("NFC", value).casefold().split())
+        if not isinstance(name, str) or not 1 <= len(name) <= 200 or not norm(name):
+            raise Failure("invalid_job")
+        matches = set()
+        kind = "application/vnd.google-apps.folder"
+        for root in sorted(self.source_folders):
+            if root in (self.folder, self.output_folder) or not ID.fullmatch(root):
+                raise Failure("drive_source_invalid")
+            try:
+                parent = self._meta(root)
+            except MissingRemoteFile:
+                raise Failure("drive_source_invalid") from None
+            if parent.get("trashed") is not False or parent.get("mimeType") != kind:
+                raise Failure("drive_source_invalid")
+            token = None
+            for _ in range(16):
+                data = self._json("", q=f"'{root}' in parents and trashed = false and mimeType = '{kind}'",
+                                  fields="nextPageToken,incompleteSearch,files(id,name,parents,mimeType,trashed)",
+                                  pageSize="100", includeItemsFromAllDrives="true",
+                                  **({"pageToken":token} if token else {}))
+                if data.get("incompleteSearch"):
+                    raise Failure("drive_unavailable")
+                for row in data.get("files", []):
+                    fid = row.get("id")
+                    if (not isinstance(fid, str) or not ID.fullmatch(fid) or row.get("parents") != [root]
+                            or row.get("trashed") is not False or row.get("mimeType") != kind
+                            or not isinstance(row.get("name"), str)):
+                        raise Failure("drive_source_invalid")
+                    if fid not in (self.folder, self.output_folder) and norm(row["name"]) == norm(name):
+                        matches.add(fid)
+                token = data.get("nextPageToken")
+                if not token:
+                    break
+            else:
+                raise Failure("drive_folder_ambiguous")
+        if not matches:
+            raise Failure("drive_folder_missing")
+        if len(matches) != 1:
+            raise Failure("drive_folder_ambiguous")
+        return matches.pop()
 
     def list_source_folder(self, fid):
         try:

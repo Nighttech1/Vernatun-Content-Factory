@@ -14,6 +14,7 @@ type Turn = {
   id: string; createdAt: string; message: string; reply: string | null; status: string;
   sourceName?: string | null; resultName?: string | null; time?: number | null; assetId?: string; referenceId?: string; jobId?: string; activeSource?: Mode;
   error?: string; errorCode?: string; evidence?: string; montage?: boolean;
+  sourceImport?: {id:string; url?:string; status:string; message?:string};
   planStatus?: "applied" | "conflict" | "unchanged" | "invalid";
   contextEvidence?: Partial<Record<Mode, "frames" | "speech" | "unavailable" | "missing">>;
 };
@@ -85,7 +86,7 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
   useEffect(() => {
     const list = history.current;
     if (list && followLatest.current) list.scrollTop = list.scrollHeight;
-  }, [last?.id, last?.status, last?.reply]);
+  }, [last?.id, last?.status, last?.reply, last?.sourceImport?.message]);
   useEffect(() => {
     const list = history.current;
     if (!list) return;
@@ -99,6 +100,15 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
     if (last?.status === "succeeded") onReplyReady(last.id);
   }, [last?.status, last?.id, onReplyReady]);
   const busy = turns.some(active);
+  const imports = turns.filter(t=>t.sourceImport);
+  const importing = imports.some(t=>["queued","running","importing"].includes(t.sourceImport!.status));
+  const retrying = imports.some(t=>t.sourceImport!.status === "retrying");
+  const importState = imports.map(t=>[t.sourceImport!.id,t.sourceImport!.message].join("/")).join("|");
+  const previousImports = useRef("");
+  useEffect(() => {
+    if (importState && previousImports.current !== importState && last) onReplyReady(last.id);
+    previousImports.current = importState;
+  }, [importState,last,onReplyReady]);
   const applyLatest = useCallback((page:Page) => {
     setReview(page.review);
     if (!expanded.current) {
@@ -139,10 +149,10 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
     return () => { ++sequence.current; };
   }, [refresh, latestBuildId]);
   useEffect(() => {
-    if (!busy || sending) return;
-    const timer = setInterval(() => { if (!document.hidden) void refresh(); }, 4000);
+    if ((!busy && !importing && !retrying) || sending) return;
+    const timer = setInterval(() => { if (!document.hidden) void refresh(); }, busy || importing ? 4000 : 30000);
     return () => clearInterval(timer);
-  }, [busy, sending, refresh]);
+  }, [busy, importing, retrying, sending, refresh]);
 
   async function cancelCut(id:string) {
     setSending(true);
@@ -215,6 +225,10 @@ function Conversation({ latestBuildId, cardId, csrfToken, onReplyReady, sourceCo
           {turn.montage && active(turn) && <button type="button" disabled={sending || !csrfToken}
             onClick={() => void cancelCut(turn.id)}>Отменить монтаж</button>}
           {turn.error && !active(turn) && <button type="button" disabled={disabled} onClick={() => void send(turn.message, turn)}>Повторить</button>}
+        </div>}
+        {turn.sourceImport && <div className={styles.status} role="status">
+          {turn.sourceImport.url && <a href={turn.sourceImport.url} target="_blank" rel="noopener noreferrer">Папка на Диске</a>}
+          <span>{turn.sourceImport.message}</span>
         </div>}
       </li>)}
     </ol>

@@ -489,8 +489,20 @@ def execute(root, job, work, guard, progress):
         if job["assetIds"]:
             raise Failure("invalid_job")
         progress("drive", 25)
-        files = source_reader(guard).list_source_folder(job["context"].get("folderId"))
-        return {"data":{"files":files}, "artifacts":[]}
+        ctx = job["context"]
+        fid = ctx.get("folderId")
+        if fid:
+            reader = source_reader(guard)
+        else:
+            reader = Drive.from_config(guard)
+            fid = reader.find_source_folder(ctx.get("folderName"))
+        try:
+            files = reader.list_source_folder(fid)
+        except Failure as exc:
+            if ctx.get("fromChat") and isinstance(reader, PublicDrive) and exc.code in ("drive_public_access","drive_folder_empty"):
+                raise Failure("drive_not_connected") from exc
+            raise
+        return {"data":{"files":files, "folderId":fid}, "artifacts":[]}
     if job["type"] == "reel_dictation":
         progress("transcribing",25)
         return transcribe_dictation(job,work,guard)

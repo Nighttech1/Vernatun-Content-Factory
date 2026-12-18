@@ -24,6 +24,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import studio_reel_story as story
+import studio_chat_folder
 
 
 ROOT = Path(os.environ.get("STUDIO_PRODUCTION_ROOT", "/var/lib/vernatun-content")).resolve()
@@ -367,7 +368,7 @@ def status(job):
         base["parentJobId"] = job["parent"]
     if job["type"] == "full":
         return {**base, **json.loads(job["state"])}
-    if job["type"] == "reel_rough_cut" and job["state"]:
+    if job["type"] in ("reel_rough_cut","reel_edit_chat") and job["state"]:
         waiting = json.loads(job["state"]).get("importStatus")
         if waiting:
             return {**base, **waiting}
@@ -502,6 +503,47 @@ def has_picture(assets):
     return any(a["role"] == "footage" and a["mime"].startswith(("video/","image/")) for a in assets)
 
 
+def scan_view(db, card, scan):
+    views = folder_views(db, card, scan)
+    return views[0] if views else {"status":"failed","message":"Привязка папки не найдена."}
+
+
+def scan_members(db, card, scan):
+    row = db.execute("SELECT state FROM jobs WHERE id=? AND card=? AND type='drive_folder_scan'",(scan,card)).fetchone()
+    return set(json.loads(row["state"] or "{}").get("folder",{}).get("assetIds",[])) if row else set()
+
+
+def resume_folder_chats(db, card):
+    # Only the existing outbox writes to the queue. Do not replay the user turn or overwrite the plan snapshot.
+    sql = """SELECT * FROM jobs WHERE type='reel_edit_chat' AND json_extract(state,'$.awaitingSources')=1"""
+    for row in db.execute(sql + (" AND card=?" if card else ""), (card,) if card else ()).fetchall():
+        payload = json.loads(row["payload"])
+        ctx = payload["context"]
+        view = scan_view(db,row["card"],ctx["sourceScan"])
+        if view["status"] in ("queued","running","importing"):
+            continue
+        ctx["sourceScanStatus"] = view["status"]
+        members = scan_members(db,row["card"],ctx["sourceScan"]) if view["status"] == "succeeded" else set()
+        assets = [a for a in ctx["assets"] if a["role"] != "footage" and a["id"] not in members]
+        if ctx.get("assetId") not in {a["id"] for a in assets}:
+            ctx["assetId"] = None
+            if not ctx["links"]:
+                ctx["sourceName"] = None
+        if members:
+            selected = [asset_view(item) for item in db.execute("SELECT * FROM assets WHERE card=? AND digest IS NOT NULL ORDER BY rowid",(row["card"],)) if item["id"] in members]
+            assets = [{k:v for k,v in item.items() if k != "url"} for item in selected] + assets
+            if selected and not ctx["links"] and not ctx.get("assetId"):
+                ctx.update(assetId=assets[0]["id"],sourceName=assets[0]["name"])
+        ctx["assets"] = assets
+        payload["assetIds"] = [a["id"] for a in assets]
+        body = encoded(payload)
+        if len(body.encode()) > 1_800_000:
+            state = {"importStatus":{"status":"failed","message":"Слишком много данных исходников для одного сообщения."}}
+            db.execute("UPDATE jobs SET state=? WHERE id=?",(encoded(state),row["id"]))
+        else:
+            db.execute("UPDATE jobs SET payload=?,state=NULL WHERE id=?",(body,row["id"]))
+
+
 def resume_montages(db, card):
     # A durable job exists from the moment the message is accepted. Only the
     # ready snapshot is released to the normal outbox, under the same job ID.
@@ -511,8 +553,20 @@ def resume_montages(db, card):
         if (ROOT/"cancel"/(jid+".json")).exists():
             state = {"status":"cancelled"}
         else:
-            pending, folders = drive_dependencies(db,cid,["footage","voice","music"])
+            scan = json.loads(row["payload"])["context"].get("sourceScan")
+            if scan:
+                view = scan_view(db,cid,scan)
+                if view["status"] in ("queued","running","importing"):
+                    continue
+                if view["status"] != "succeeded":
+                    state = {"status":"waiting_material","message":view["message"]}
+                    db.execute("UPDATE jobs SET state=? WHERE id=?",(encoded({"importStatus":state}),jid))
+                    continue
+            pending, folders = drive_dependencies(db,cid,["voice","music"] if scan else ["footage","voice","music"])
             assets = [asset_view(r) for r in db.execute("SELECT * FROM assets WHERE card=? AND digest IS NOT NULL ORDER BY rowid",(cid,))]
+            if scan:
+                members = scan_members(db,cid,scan)
+                assets = [a for a in assets if a["role"]!="footage" or a["id"] in members]
             local = any(a["role"]=="footage" and not a.get("driveVideo") and not a.get("sourceDriveId") for a in assets)
             if any(not local or status(j).get("errorCode") != "drive_not_connected" for j in [*pending,*folders]):
                 continue
@@ -532,7 +586,7 @@ def resume_montages(db, card):
         db.execute("UPDATE jobs SET state=? WHERE id=?",(encoded({"importStatus":state}),jid))
 
 
-def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None, chat_build=None):
+def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None, chat_build=None, source_scan=None):
     managed = story.source(db,c["id"])
     if managed and chat_build is None:
         signing = story.approved_version(db,c["id"])
@@ -569,6 +623,7 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None, ch
             can_use_local = any(a["role"] == expected_role and not a.get("driveVideo") and not a.get("sourceDriveId") for a in assets)
             waiting = any(not can_use_local or status(job).get("errorCode") != "drive_not_connected"
                           for job in [*pending, *folders])
+            waiting = waiting or bool(source_scan)
             require(not waiting or chat_build is not None, "drive_import_pending",409)
             if chat_build is not None and not waiting and not has_picture(assets) and c["format"] == "custom-reels":
                 waiting = bool(import_default_reel_folder(db,c["id"]))
@@ -595,6 +650,8 @@ def create_job(db, c, kind, notes, parent=None, snapshot=None, base_job=None, ch
     if chat_build is not None:
         require(kind == "reel_rough_cut" and (waiting or has_picture(assets)), "waiting_material",409)
         ctx["chatBuild"] = chat_build
+        if source_scan:
+            ctx["sourceScan"] = source_scan
     if managed and chat_build is None:
         require(ctx.get("storyRevision",signing) == signing,"job_not_ready",409)
         ctx["storyRevision"] = signing
@@ -735,7 +792,13 @@ def import_default_reel_folder(db, card_id, request_id=None):
 
 def import_folder(db, card, p):
     uid = p["requestId"]
-    context = {"folderId":p["sourceDriveId"], "role":p["role"], "comment":p["comment"]}
+    context = {"role":p["role"], "comment":p["comment"]}
+    if p.get("fromChat"):
+        context["fromChat"] = True
+    if p.get("folderName"):
+        context["folderName"] = p["folderName"]
+    else:
+        context["folderId"] = p["sourceDriveId"]
     if p["role"] == "music":
         require(bool(p.get("rights","").strip()), "music_rights_required",422)
         context["rights"] = p["rights"].strip()
@@ -781,6 +844,9 @@ def sync_drive_folders(db, card):
                         imported.add(import_video(db,row["card"],{"requestId":request,"sourceDriveId":f["id"],
                             "role":context["role"],"comment":context["comment"],"rights":context.get("rights"),"name":f["name"]}))
                     summary = {"status":"succeeded","assetIds":sorted(imported),"count":len(imported)}
+                    resolved = review_data(view).get("folderId")
+                    if isinstance(resolved,str) and DRIVE_ID.fullmatch(resolved):
+                        summary["folderId"] = resolved
                 except Problem as exc:
                     db.execute("ROLLBACK TO folder_files")
                     if exc.code == "limit_reached":
@@ -790,15 +856,16 @@ def sync_drive_folders(db, card):
         db.execute("UPDATE jobs SET state=? WHERE id=?", (encoded({"folder":summary}),row["id"]))
 
 
-def folder_views(db, card):
-    rows = db.execute("SELECT * FROM jobs WHERE type='drive_folder_scan' AND card=? ORDER BY created DESC LIMIT 8",(card,))
+def folder_views(db, card, scan=None):
+    rows = db.execute("SELECT * FROM jobs WHERE type='drive_folder_scan' AND card=? AND (? IS NULL OR id=?) ORDER BY created DESC,rowid DESC LIMIT 8",(card,scan,scan))
     views = []
     for row in rows:
         summary = json.loads(row["state"] or "{}").get("folder")
         context = json.loads(row["payload"])["context"]
+        fid = context.get("folderId") or (summary or {}).get("folderId")
         if not summary:
             view = status(row)
-            summary = {"status":view["status"], "message":view.get("message") or ("Импорт папки в очереди." if view["status"]=="queued" else "Получаем список файлов с Google Диска…"), "retryAfter":view.get("retryAfter")}
+            summary = {"status":view["status"], "errorCode":view.get("errorCode"), "message":view.get("message") or ("Импорт папки в очереди." if view["status"]=="queued" else "Получаем список файлов с Google Диска…"), "retryAfter":view.get("retryAfter")}
         elif summary["status"] == "succeeded":
             ids = summary.get("assetIds")
             if ids is None:
@@ -820,8 +887,10 @@ def folder_views(db, card):
                            "message":message + (" " + blocked["driveMessage"] if blocked else ""),"retryAfter":blocked.get("driveRetryAfter")}
             else:
                 summary = {"status":"failed","count":summary["count"],"message":"Список исходников папки недоступен. Проверьте импортированные материалы карточки."}
+        if context.get("folderName"):
+            summary["message"] = "«" + context["folderName"] + "». " + summary["message"]
         views.append({"id":row["id"], "role":context["role"],
-                      "url":"https://drive.google.com/drive/folders/" + context["folderId"], **summary})
+                      **({"url":"https://drive.google.com/drive/folders/" + fid} if fid else {}), **summary})
     return views
 
 
@@ -967,6 +1036,7 @@ def pump(db, card_id=None):
     sync_chat_plans(db,card_id)
     sync_drive_folders(db,card_id)
     sync_video_transfers(db,card_id)
+    resume_folder_chats(db,card_id)
     resume_montages(db,card_id)
     # Reconcile after process restart: committed job payload is the outbox. Never recreate an acknowledged job.
     query = "SELECT * FROM jobs WHERE type='full' AND json_extract(state,'$.status') IN ('running','waiting_approval')"
@@ -1157,6 +1227,10 @@ def chat_turns(rows):
                        "status":view["status"], "error":view.get("message"), "errorCode":view.get("errorCode"),
                        "reply":answer.get("reply"), "evidence":answer.get("evidence"),
                        "model":answer.get("model"), "reasoning":answer.get("reasoning")})
+        if row["type"] in ("reel_rough_cut","reel_edit_chat"):
+            scan = json.loads(row["payload"]).get("context",{}).get("sourceScan")
+            if scan:
+                result[-1]["sourceScan"] = scan
         if row["type"] == "reel_rough_cut":
             result[-1]["montage"] = True
             if view["status"] == "succeeded" and (view.get("playbackUrl") or view.get("driveVideo")):
@@ -1459,7 +1533,15 @@ def edit_chat(db, c, p):
                 break
             size += next_size
             start -= 1
-        return {"turns":history[start:end],"hasOlder":start > 0,"review":review}
+        visible = history[start:end]
+        scans = {}
+        for turn in visible:
+            scan = turn.get("sourceScan")
+            if scan:
+                if scan not in scans:
+                    scans[scan] = scan_view(db,c["id"],scan)
+                turn["sourceImport"] = scans[scan]
+        return {"turns":visible,"hasOlder":start > 0,"review":review}
 
     history = turns()
     if p["op"] == "readEditChat":
@@ -1472,8 +1554,26 @@ def edit_chat(db, c, p):
     else:
         require(all(t["status"] in TERMINAL for t in history), "chat_busy", 409)
         require(db.execute("SELECT COUNT(*) FROM jobs WHERE card=? AND type='reel_edit_chat'", (c["id"],)).fetchone()[0] < 180, "chat_limit", 409)
+        ref = studio_chat_folder.requested(p["message"],history,c["title"]) if c["format"]=="custom-reels" else None
+        scan = None
+        if ref and not ref.get("ambiguous"):
+            scan = import_folder(db,c["id"],{"requestId":str(uuid4()),"sourceDriveId":ref.get("folderId"),
+                "folderName":ref.get("folderName"),"fromChat":True,"role":"footage","comment":""})
+        if ref and (ref.get("ambiguous") or (ref.get("only") and p.get("intent") != "render")):
+            # A folder instruction is not a generation request. Report its live status on the same turn.
+            jid = str(uuid4())
+            reply = ("Папка указана для этой карточки. Статус импорта показан ниже." if scan else
+                     "Укажите одну папку с исходниками. Пришлите точное название или ссылку на Google Диск.")
+            payload = {"jobId":jid,"type":"reel_edit_chat","cardId":c["id"],"assetIds":[],
+                       "context":{"message":p["message"],"sourceScan":scan}}
+            state = {"importStatus":{"status":"succeeded","result":{"data":{"reply":reply}}}}
+            db.execute("INSERT INTO jobs(id,card,type,notes,created,payload,state) VALUES(?,?,?,?,?,?,?)",
+                       (jid,c["id"],"reel_edit_chat",p["message"],stamp(),encoded(payload),encoded(state)))
+            db.execute("INSERT INTO requests VALUES(?,?,?,?)",(c["id"],p["requestId"],signature,jid))
+            pump(db,c["id"])
+            return page(turns())
         if p.get("intent") == "render" or requests_rough_cut(p["message"]):
-            jid = create_job(db,c,"reel_rough_cut",p["message"],chat_build=montage_history(history))
+            jid = create_job(db,c,"reel_rough_cut",p["message"],chat_build=montage_history(history),source_scan=scan)
             db.execute("INSERT INTO requests VALUES(?,?,?,?)", (c["id"],p["requestId"],signature,jid))
             pump(db,c["id"])
             return page(turns())
@@ -1539,12 +1639,15 @@ def edit_chat(db, c, p):
             ctx["approvedStoryRevision"] = story.approved_version(db,c["id"])
         if review:
             ctx["metrics"] = review
+        if scan:
+            ctx["sourceScan"] = scan
         ctx["applyShootingPlan"] = True
         ctx["shootingPlan"] = get_shoot_plan(db,c["id"])
         payload = {"jobId":jid, "type":"reel_edit_chat", "cardId":c["id"],
                    "assetIds":[a["id"] for a in assets], "context":ctx}
-        db.execute("INSERT INTO jobs(id,card,type,notes,created,payload) VALUES(?,?,?,?,?,?)",
-                   (jid,c["id"],payload["type"],p["message"],stamp(),encoded(payload)))
+        waiting = {"awaitingSources":True,"importStatus":{"status":"queued"}} if scan else None
+        db.execute("INSERT INTO jobs(id,card,type,notes,created,payload,state) VALUES(?,?,?,?,?,?,?)",
+                   (jid,c["id"],payload["type"],p["message"],stamp(),encoded(payload),encoded(waiting) if waiting else None))
         db.execute("INSERT INTO requests VALUES(?,?,?,?)", (c["id"],p["requestId"],signature,jid))
     pump(db, c["id"])
     return page(turns())
@@ -1885,6 +1988,9 @@ def run(p):
         if op in {"readDictation","sendDictation"}:
             return dictation(db,c,p)
         if op in {"readEditChat","sendEditChat"}:
+            if db.execute("SELECT 1 FROM jobs WHERE card=? AND type='drive_folder_scan' AND json_extract(payload,'$.context.fromChat')=1 LIMIT 1",(c["id"],)).fetchone():
+                pump(db,c["id"])
+                db.execute("BEGIN IMMEDIATE")
             result = edit_chat(db, card_row(db, p["cardId"]), p)
             db.commit()
             return result

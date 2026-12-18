@@ -206,7 +206,7 @@ function nextDriveCheck(epoch?: number) {
 
 export function DriveImports({card,role}: {card: Card; role?: Role}) {
   return <>
-    {card.driveFolders?.filter(f => !role || f.role === role).map(f => <p key={f.id} role="status">{f.message || "Импорт папки в очереди."}{nextDriveCheck(f.retryAfter)}</p>)}
+    {card.driveFolders?.filter(f => !role || f.role === role).map(f => <p key={f.id} role="status">{f.url && <a href={f.url} target="_blank" rel="noopener noreferrer" className="underline">Папка на Диске</a>} {f.message || "Импорт папки в очереди."}{nextDriveCheck(f.retryAfter)}</p>)}
     {card.uploads.filter(a => a.sourceDriveId && (!role || a.role === role)).map(a => <p key={a.id} role="status">{a.name} · {a.driveMessage || (
       ["verification_failed","failed","cancelled"].includes(a.driveStatus || "") ? "Не удалось импортировать файл. Проверьте ссылку и доступ." :
       a.driveStatus === "running" ? "Загружаем оригинал." : "Файл в очереди на загрузку.")}{nextDriveCheck(a.driveRetryAfter)}</p>)}
