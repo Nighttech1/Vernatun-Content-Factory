@@ -19,14 +19,20 @@
       "source": "Public Instagram embed",
       "snapshot": {
         "measuredAtByField": {
-          "likesCount": "2026-12-20T07:18:30.831Z",
-          "commentsCount": "2026-12-20T07:18:30.831Z",
-          "publicViews": "2026-12-20T07:18:44.401Z"
+          "likesCount": "2026-12-20T17:22:33.851Z",
+          "commentsCount": "2026-12-20T17:22:33.851Z",
+          "publicViews": "2026-12-20T17:22:14.630Z"
         },
-        "likesCount": 100,
-        "at": "2026-12-20T07:18:44.401Z",
+        "likesCount": 104,
+        "at": "2026-12-20T17:22:33.851Z",
         "commentsCount": 0,
-        "publicViews": 1611
+        "publicViews": 3061,
+        "reelsGrid": {
+          "label": "3,061",
+          "rounded": false,
+          "at": "2026-12-20T17:22:14.630Z",
+          "url": "https://www.instagram.com/mosarmclub.vibe/reels/"
+        }
       }
     },
     {
@@ -47,14 +53,20 @@
       ],
       "source": "Публичный профиль @mosarmclub.vibe и встраиваемая публикация, 14.12.2026.",
       "snapshot": {
-        "at": "2026-12-20T07:18:34.197Z",
-        "likesCount": 1593,
+        "at": "2026-12-20T17:22:33.851Z",
+        "likesCount": 1607,
         "commentsCount": 97,
-        "publicViews": 66427,
+        "publicViews": 119000,
         "measuredAtByField": {
-          "publicViews": "2026-12-20T07:18:34.197Z",
-          "likesCount": "2026-12-20T07:18:30.831Z",
-          "commentsCount": "2026-12-20T07:18:30.831Z"
+          "publicViews": "2026-12-20T17:22:14.630Z",
+          "likesCount": "2026-12-20T17:22:33.851Z",
+          "commentsCount": "2026-12-20T17:22:33.851Z"
+        },
+        "reelsGrid": {
+          "label": "119K",
+          "rounded": true,
+          "at": "2026-12-20T17:22:14.630Z",
+          "url": "https://www.instagram.com/mosarmclub.vibe/reels/"
         }
       }
     },
@@ -93,14 +105,20 @@
         "Как понять, что нравишься армянину"
       ],
       "snapshot": {
-        "at": "2026-12-20T07:18:40.701Z",
-        "likesCount": 34,
+        "at": "2026-12-20T17:22:33.851Z",
+        "likesCount": 35,
         "commentsCount": 1,
-        "publicViews": 1250,
+        "publicViews": 2699,
         "measuredAtByField": {
-          "publicViews": "2026-12-20T07:18:40.701Z",
-          "likesCount": "2026-12-20T07:18:30.831Z",
-          "commentsCount": "2026-12-20T07:18:30.831Z"
+          "publicViews": "2026-12-20T17:22:14.630Z",
+          "likesCount": "2026-12-20T17:22:33.851Z",
+          "commentsCount": "2026-12-20T17:22:33.851Z"
+        },
+        "reelsGrid": {
+          "label": "2,699",
+          "rounded": false,
+          "at": "2026-12-20T17:22:14.630Z",
+          "url": "https://www.instagram.com/mosarmclub.vibe/reels/"
         }
       }
     },
@@ -362,9 +380,9 @@
     }
   ],
   "vibeProfile": {
-    "measuredAt": "2026-12-20T07:18:30.831Z",
+    "measuredAt": "2026-12-20T17:22:33.851Z",
     "account": "mosarmclub.vibe",
-    "followers": 71,
+    "followers": 74,
     "postCount": 3
   }
 }
