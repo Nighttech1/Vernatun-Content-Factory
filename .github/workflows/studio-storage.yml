@@ -1,6 +1,19 @@
 name: Studio storage preview
 on:
   workflow_dispatch:
+  workflow_call:
+    outputs:
+      live:
+        value: ${{ jobs.inventory.outputs.live }}
+    secrets:
+      INFINITYS_DOOR_VPS_SSH_KEY:
+        required: true
+      INFINITYS_DOOR_VPS_USER:
+        required: true
+      INFINITYS_DOOR_VPS_PORT:
+        required: false
+      INFINITYS_DOOR_VPS_KNOWN_HOSTS:
+        required: false
   push:
     branches: [main]
     paths: [scripts/studio/storage-preview.sh, scripts/studio/retention.py, scripts/studio/test-retention.py, scripts/studio/transfer-release.sh, scripts/studio/storage-guard.sh, .github/workflows/studio-storage.yml]
@@ -12,6 +25,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   inventory:
+    outputs:
+      live: ${{ steps.snapshot.outputs.live }}
     if: github.ref == 'refs/heads/main'
     env:
       HAS_HOST_KEYS: ${{ secrets.INFINITYS_DOOR_VPS_KNOWN_HOSTS != '' }}
@@ -33,16 +48,15 @@ jobs:
           npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/journal" "tsx@$(node -p 'require("./package-lock.json").packages["node_modules/tsx"].version')" "zod@$(node -p 'require("./package-lock.json").packages["node_modules/zod"].version')"
           ln -s "$RUNNER_TEMP/journal/node_modules" node_modules
           node --import tsx scripts/test-team-journal.ts
-      - name: Read pinned host trust from the previous verified release
+      - name: Verify the public server identity pinned by release 45185721979
         if: env.HAS_HOST_KEYS != 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          artifact-ids: '14822864752'
-          run-id: '45185721979'
-          github-token: ${{ github.token }}
-          path: previous-trust
-          merge-multiple: true
+        run: |
+          set -euo pipefail
+          install -d -m 700 previous-trust
+          install -m 600 .github/known_hosts_studio previous-trust/known_hosts
+          ssh-keygen -F content.vernatunspeakclub.com -f previous-trust/known_hosts >/dev/null
       - name: Check existing release, resources and media executables
+        id: snapshot
         env:
           STUDIO_SSH_KEY: ${{ secrets.INFINITYS_DOOR_VPS_SSH_KEY }}
           STUDIO_SSH_USER: ${{ secrets.INFINITYS_DOOR_VPS_USER }}
@@ -60,6 +74,9 @@ jobs:
           [[ "$port" =~ ^[0-9]+$ ]]
           ssh_args=(-i "$d/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/hosts" -o ConnectTimeout=12 -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
           host="$STUDIO_SSH_USER@content.vernatunspeakclub.com"
+          live="$(ssh "${ssh_args[@]}" "$host" 'readlink -f /opt/content-factory/current')"
+          [[ "$live" =~ ^/opt/content-factory/releases/([0-9a-f]{40})$ ]]
+          printf 'live=%s\n' "${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           {
             cat scripts/studio/storage-preview.sh
             echo "python3 -I -B -u - preview <<'STUDIO_PYTHON'"
