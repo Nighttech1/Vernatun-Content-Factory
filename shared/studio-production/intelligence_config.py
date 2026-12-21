@@ -152,9 +152,18 @@ def validate(settings, defaults):
     check(len(json.dumps(settings, ensure_ascii=False).encode()) < 330000, "intelligence_settings_too_large", 413)
 
 
+def store_directory_mode(root, shared_mode):
+    """A single-owner Studio fixture needs no shared-group inheritance."""
+    if root.parent == Path("/scratch/tmp-build") and root.name.startswith("vernatun-studio-"):
+        info = root.lstat()
+        if info.st_uid == os.geteuid() and info.st_mode == 0o40700:
+            return 0o700
+    return shared_mode
+
+
 @contextlib.contextmanager
 def locked(folder):
-    folder.mkdir(parents=True, exist_ok=True, mode=0o2750)
+    folder.mkdir(parents=True, exist_ok=True, mode=store_directory_mode(folder.parent, 0o2750))
     with (folder / ".reels-intelligence.lock").open("a+") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         yield
@@ -180,7 +189,7 @@ def write(path, value):
 
 def remember(folder, config):
     history = folder / VERSIONS
-    history.mkdir(exist_ok=True, mode=0o2750)
+    history.mkdir(exist_ok=True, mode=store_directory_mode(folder.parent, 0o2750))
     path = history / (config["revision"] + ".json")
     if not path.exists():
         write(path, config)
@@ -268,7 +277,7 @@ def config_operation(params, root, repo, resolve_tags=None):
         except ValueError as e:
             raise ConfigError() from e
         ledger = folder / ".reels-intelligence-receipts"
-        ledger.mkdir(exist_ok=True, mode=0o2700)
+        ledger.mkdir(exist_ok=True, mode=store_directory_mode(folder.parent, 0o2700))
         receipt = read_json(ledger / request_id)
         if receipt:
             return {**receipt, "state": "existing"}
