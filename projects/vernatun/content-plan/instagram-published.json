@@ -51,7 +51,7 @@
         "Мы нашли у Кати армянские корни",
         "Нашли у Кати армянские корни"
       ],
-      "source": "Публичный профиль @mosarmclub.vibe и встраиваемая публикация, 14.12.2026.",
+      "source": "Профиль @mosarmclub.vibe, instagram-team 21.12 и уточнение REL за W51 (weekly/2026-W52/previous.json) · 12.12.2026 12:28 МСК.",
       "snapshot": {
         "at": "2026-12-21T07:17:15.336Z",
         "likesCount": 1622,
@@ -68,7 +68,10 @@
           "at": "2026-12-21T07:16:03.668Z",
           "url": "https://www.instagram.com/mosarmclub.vibe/reels/"
         }
-      }
+      },
+      "blockedPlanIds": [
+        "V-202612-REL-15"
+      ]
     },
     {
       "title": "Когда понимаешь по-армянски всё, кроме одного слова",
