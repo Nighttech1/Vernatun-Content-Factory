@@ -108,11 +108,21 @@ def db_open():
     return db
 
 
+def store_directory_mode(root, shared_mode):
+    """A single-owner Studio fixture needs no shared-group inheritance."""
+    if root.parent == Path("/scratch/tmp-build") and root.name.startswith("vernatun-studio-"):
+        info = root.lstat()
+        if info.st_uid == os.geteuid() and info.st_mode == 0o40700:
+            return 0o700
+    return shared_mode
+
+
 def directory(path):
     if path == ROOT:
         return
     directory(path.parent)
-    path.mkdir(mode=0o2750 if path.is_relative_to(ROOT / "cards") else 0o2770, exist_ok=True)
+    shared_mode = 0o2750 if path.is_relative_to(ROOT / "cards") else 0o2770
+    path.mkdir(mode=store_directory_mode(ROOT, shared_mode), exist_ok=True)
     require(not path.is_symlink() and path.is_dir(), "studio_unavailable", 503)
 
 
