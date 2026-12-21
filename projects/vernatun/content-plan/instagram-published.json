@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-20",
+  "asOf": "2026-12-21",
   "coverage": "Частичный реестр. Сверять обе страницы, Ситцентр и отчёты отделов перед каждым изменением. Пустое поле означает отсутствие данных.",
   "profiles": {
     "primary": "mosarmclub.vibe",
@@ -19,18 +19,18 @@
       "source": "Public Instagram embed",
       "snapshot": {
         "measuredAtByField": {
-          "likesCount": "2026-12-20T17:22:33.851Z",
-          "commentsCount": "2026-12-20T17:22:33.851Z",
-          "publicViews": "2026-12-20T17:22:14.630Z"
+          "likesCount": "2026-12-21T07:17:15.336Z",
+          "commentsCount": "2026-12-21T07:17:15.336Z",
+          "publicViews": "2026-12-21T07:16:03.668Z"
         },
-        "likesCount": 104,
-        "at": "2026-12-20T17:22:33.851Z",
+        "likesCount": 105,
+        "at": "2026-12-21T07:17:15.336Z",
         "commentsCount": 0,
-        "publicViews": 3061,
+        "publicViews": 3090,
         "reelsGrid": {
-          "label": "3,061",
+          "label": "3,090",
           "rounded": false,
-          "at": "2026-12-20T17:22:14.630Z",
+          "at": "2026-12-21T07:16:03.668Z",
           "url": "https://www.instagram.com/mosarmclub.vibe/reels/"
         }
       }
@@ -53,19 +53,19 @@
       ],
       "source": "Публичный профиль @mosarmclub.vibe и встраиваемая публикация, 14.12.2026.",
       "snapshot": {
-        "at": "2026-12-20T17:22:33.851Z",
-        "likesCount": 1607,
-        "commentsCount": 97,
-        "publicViews": 119000,
+        "at": "2026-12-21T07:17:15.336Z",
+        "likesCount": 1622,
+        "commentsCount": 103,
+        "publicViews": 120000,
         "measuredAtByField": {
-          "publicViews": "2026-12-20T17:22:14.630Z",
-          "likesCount": "2026-12-20T17:22:33.851Z",
-          "commentsCount": "2026-12-20T17:22:33.851Z"
+          "publicViews": "2026-12-21T07:16:03.668Z",
+          "likesCount": "2026-12-21T07:17:15.336Z",
+          "commentsCount": "2026-12-21T07:17:15.336Z"
         },
         "reelsGrid": {
-          "label": "119K",
+          "label": "120K",
           "rounded": true,
-          "at": "2026-12-20T17:22:14.630Z",
+          "at": "2026-12-21T07:16:03.668Z",
           "url": "https://www.instagram.com/mosarmclub.vibe/reels/"
         }
       }
@@ -105,19 +105,19 @@
         "Как понять, что нравишься армянину"
       ],
       "snapshot": {
-        "at": "2026-12-20T17:22:33.851Z",
+        "at": "2026-12-21T07:17:15.336Z",
         "likesCount": 35,
         "commentsCount": 1,
-        "publicViews": 2699,
+        "publicViews": 2711,
         "measuredAtByField": {
-          "publicViews": "2026-12-20T17:22:14.630Z",
-          "likesCount": "2026-12-20T17:22:33.851Z",
-          "commentsCount": "2026-12-20T17:22:33.851Z"
+          "publicViews": "2026-12-21T07:16:03.668Z",
+          "likesCount": "2026-12-21T07:17:15.336Z",
+          "commentsCount": "2026-12-21T07:17:15.336Z"
         },
         "reelsGrid": {
-          "label": "2,699",
+          "label": "2,711",
           "rounded": false,
-          "at": "2026-12-20T17:22:14.630Z",
+          "at": "2026-12-21T07:16:03.668Z",
           "url": "https://www.instagram.com/mosarmclub.vibe/reels/"
         }
       }
@@ -380,7 +380,7 @@
     }
   ],
   "vibeProfile": {
-    "measuredAt": "2026-12-20T17:22:33.851Z",
+    "measuredAt": "2026-12-21T07:17:15.336Z",
     "account": "mosarmclub.vibe",
     "followers": 74,
     "postCount": 3
