@@ -30,7 +30,7 @@ let validUntil=0, offline=false;
 let refreshing:Promise<void>|undefined;
 async function syncFacts(now:Date) {
   if (process.env.GROWTH_EDITORIAL_SYNC==="0" || process.env.NODE_ENV==="test" ||
-    process.env.GROWTH_REGISTRATION_SNAPSHOT || Date.now()<validUntil) return;
+    Date.now()<validUntil) return;
   if (!refreshing) refreshing=(async()=>{
     try {
       const response=await fetch(feed,{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(3000)});
@@ -45,7 +45,8 @@ async function syncFacts(now:Date) {
   await refreshing;
 }
 
-export async function readRegistrationMonth(month: string, now = new Date()): Promise<RegistrationMonth> {
+export async function readRegistrationMonth(month: string, timestamp?: Date): Promise<RegistrationMonth> {
+  const now=timestamp ?? new Date();
   const file = await open(process.env.GROWTH_REGISTRATION_SNAPSHOT || snapshotPath, "r");
   const bytes = Buffer.alloc(maxBytes + 1);
   let size = 0;
@@ -65,7 +66,7 @@ export async function readRegistrationMonth(month: string, now = new Date()): Pr
   const expected = new Date(now);
   expected.setUTCHours(dailyExportHourUtc, 0, 0, 0);
   if (now.getTime() < expected.getTime() + exportGraceMs) expected.setUTCDate(expected.getUTCDate() - 1);
-  await syncFacts(now);
+  if (!timestamp) await syncFacts(now); // Historical test cutoffs must never import a newer snapshot.
   const today=localDay(now);
   return {
     month,
