@@ -20,6 +20,7 @@ const entry = z.object({
   snapshot: z.object({
     at:z.string().nullish(), videoPlayCount:counter, publicViews:counter, likesCount:counter, commentsCount:counter, sharesCount:counter,
     savesCount:counter, repostsCount:counter, reach:counter, sendsCount:counter,
+    reelsGrid:z.object({rounded:z.boolean(),at:z.string()}).optional().catch(undefined),
     measuredAtByField:z.record(z.string(),z.string()).optional(),
   }).nullish(),
 });
@@ -81,6 +82,7 @@ const names = {views:"videoPlayCount", publicViews:"publicViews", likes:"likesCo
   shares:"sharesCount", reposts:"repostsCount", reach:"reach", sends:"sendsCount"} as const;
 type Field = keyof typeof names;
 type Observation = Partial<Record<Field,number|null>> & {
+  reelsGrid?:Snapshot["reelsGrid"];
   measuredAt?:string; measuredAtByField?:Record<string,string>;
 };
 
@@ -91,9 +93,14 @@ function merge(post:Post, data:Observation) {
   const times = snapshot.measuredAtByField ??= {};
   for (const field of Object.keys(names) as Field[]) {
     const key = names[field];
-    const at = data.measuredAtByField?.[field] ?? data.measuredAt;
+    const timestamp = data.measuredAtByField ? data.measuredAtByField[field] : data.measuredAt;
+    const at = timestamp && Number.isFinite(Date.parse(timestamp)) ? timestamp : undefined;
     if (data[field] == null) continue;
     if (snapshot[key]!=null && (!at || (times[key] && Date.parse(times[key])>Date.parse(at)))) continue;
+    if (field==="publicViews") {
+      if (at && data.reelsGrid?.at===at) snapshot.reelsGrid=data.reelsGrid;
+      else if (at!==times[key] || snapshot[key]!==data[field]) delete snapshot.reelsGrid;
+    }
     snapshot[key] = data[field];
     if (at) {
       times[key] = at;
@@ -118,7 +125,8 @@ export function combinePublications(posts:Post[], publicFeed:ReturnType<typeof p
     row.analyticsId ||= item.analyticsId;
     row.accounts = [...new Set([...(row.accounts ?? []),...(item.accounts ?? [])])];
     if (item.snapshot) {
-      const data:Observation = {measuredAt:item.snapshot.at ?? undefined, measuredAtByField:{}};
+      const data:Observation = {measuredAt:item.snapshot.at ?? undefined, reelsGrid:item.snapshot.reelsGrid,
+        measuredAtByField:item.snapshot.measuredAtByField ? {} : undefined};
       for (const field of Object.keys(names) as Field[]) {
         data[field] = item.snapshot[names[field]];
         const at = item.snapshot.measuredAtByField?.[names[field]];
@@ -144,7 +152,7 @@ export function combinePublications(posts:Post[], publicFeed:ReturnType<typeof p
   for (const post of publicFeed.posts) {
     const at = post.measuredAt ?? publicFeed.measuredAt;
     add(post.code,post.title,post.date,post.moduleId,{likes:post.likes,comments:post.comments,publicViews:post.views,
-      measuredAt:at,measuredAtByField:{publicViews:post.viewsAt ?? at}});
+      measuredAt:at,measuredAtByField:{publicViews:post.viewsAt ?? at,likes:at,comments:at}});
   }
   if (graph?.username===handle) for (const [code,record] of Object.entries(graph.records)) {
     if (record.publishedDay && record.observedFormat)
@@ -158,6 +166,7 @@ export function viewsInfo(snapshot?:Snapshot|null) {
   const recentPublic=snapshot?.publicViews!=null && (snapshot.videoPlayCount==null ||
     (times?.publicViews && (!times.videoPlayCount || Date.parse(times.publicViews)>Date.parse(times.videoPlayCount))));
   return {publicViews:snapshot?.publicViews ?? undefined,
+    viewsRounded:Boolean(recentPublic && snapshot?.reelsGrid?.rounded && snapshot.reelsGrid.at===times?.publicViews),
     viewsSource:recentPublic ? "public" as const : snapshot?.videoPlayCount!=null ? "insights" as const : undefined,
     viewsMeasuredAt:recentPublic ? times?.publicViews : times?.videoPlayCount};
 }
@@ -168,7 +177,10 @@ function mappedPosts(posts:Post[]) {
     const id = post.analyticsId || post.code;
     if (!moduleId || !id || !post.date || post.status !== "published") return [];
     const info=viewsInfo(post.snapshot);
-    return [{id,moduleId,...info,code:post.code ?? undefined,title:post.title,date:post.date,measuredAt:post.snapshot?.at ?? undefined,
+    const times=post.snapshot?.measuredAtByField;
+    const metricDates={views:info.viewsMeasuredAt,likes:times?.likesCount,comments:times?.commentsCount,
+      shares:times?.sharesCount,saves:times?.savesCount};
+    return [{id,moduleId,...info,metricDates,code:post.code ?? undefined,title:post.title,date:post.date,measuredAt:post.snapshot?.at ?? undefined,
       reposts:post.snapshot?.repostsCount ?? undefined,metrics:{
         views:info.viewsSource==="public" ? info.publicViews : post.snapshot?.videoPlayCount, likes:post.snapshot?.likesCount, comments:post.snapshot?.commentsCount,
         shares:post.snapshot?.sharesCount, saves:post.snapshot?.savesCount,

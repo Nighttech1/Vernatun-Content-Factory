@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { PublishedContent } from "@/lib/growth-center/analytics-model";
-import { averageMetric, displayMonth, displayValue, metricLabels, metricValue, shortDate, funnelLabels, type FunnelMetricId } from "./funnel-display";
+import { metricTime, displayMonth, displayValue, metricLabels, metricValue, shortDate, funnelLabels, type FunnelMetricId } from "./funnel-display";
 import styles from "./published-table.module.css";
 import panel from "./dynamics.module.css";
 
@@ -26,19 +26,25 @@ export function PublishedTable({rows, month, modules, loading, error}: Props) {
       <table aria-labelledby="published-title">
         <thead>
           <tr><th scope="col">Публикация</th>{columns.map(id => <th scope="col" key={id}>{labels[id]}</th>)}</tr>
-          <tr className={styles.average}><th scope="row">В среднем на публикацию</th>
-            {columns.map(id => <td key={id} data-average={id}>{displayValue(id,averageMetric(rows,id))}</td>)}
-          </tr>
         </thead>
         <tbody>{rows.map(row => <tr key={row.id} id={row.id}>
           <th scope="row"><Link href={editorLink(row)} prefetch={false}>
             <span>{shortDate(row.date)} · {modules.get(row.moduleId) ?? row.moduleId}</span>
             {row.title}
-            {row.measuredAt && <span>Замер {new Date(row.measuredAt).toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"})}{row.reposts != null && " · Репосты " + row.reposts}</span>}
-            {row.viewsSource && <span>{row.viewsSource==="public"?"Публичные просмотры":"Воспроизведения из статистики"}{row.viewsMeasuredAt && " · "+shortDate(row.viewsMeasuredAt.slice(0,10))}</span>}
+            {row.measuredAt && <span>Последнее обновление {new Date(row.measuredAt).toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"})}{row.reposts != null && " · Репосты " + row.reposts}</span>}
+            {row.viewsSource && <span>{row.viewsSource==="public"?"Публичные просмотры":"Воспроизведения из статистики"}</span>}
           </Link>
           {row.code && <a className={styles.original} href={`https://www.instagram.com/p/${row.code}/`} target="_blank" rel="noreferrer">Смотреть в Instagram ↗</a>}</th>
-          {columns.map(id => <td key={id}>{displayValue(id,metricValue(row,id))}</td>)}
+          {columns.map(id => {
+            const value=metricValue(row,id);
+            const at=metricTime(row,id);
+            return <td key={id}>
+              {id==="views" && row.viewsRounded && "≈ "}{displayValue(id,value)}
+              {value!=null && id in metricLabels && <small className={panel.observation}>
+                {at==null ? "Без даты" : new Date(at).toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"})}
+              </small>}
+            </td>;
+          })}
         </tr>)}</tbody>
       </table>
     </div> : <p className={styles.empty} role="status">{error ? "Не удалось загрузить публикации." :

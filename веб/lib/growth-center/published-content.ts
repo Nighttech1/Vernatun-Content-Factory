@@ -33,9 +33,9 @@ export function buildPublications(
     const id = linked?.id ?? post.id;
     add(id, linked?.publication?.publishedAt ?? post.date, post.moduleId, post.title, post.metrics, post.code);
     const row = rows.get(post.code || id);
-    if (row && post.measuredAt) {
+    if (row) {
       Object.assign(row,{measuredAt:post.measuredAt,reposts:post.reposts,viewsSource:post.viewsSource,
-        publicViews:post.publicViews,viewsMeasuredAt:post.viewsMeasuredAt});
+        publicViews:post.publicViews,viewsMeasuredAt:post.viewsMeasuredAt,viewsRounded:post.viewsRounded,metricDates:post.metricDates});
       // Publication rows show lifetime counters, while the funnel remains period-specific.
       for (const [name,value] of Object.entries(post.metrics))
         if (value!=null) row.metrics[name as keyof typeof row.metrics] = value;
