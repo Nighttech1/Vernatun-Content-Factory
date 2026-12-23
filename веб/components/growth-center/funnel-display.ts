@@ -1,4 +1,4 @@
-import type { MediaFunnelMetrics } from "@/lib/growth-center/analytics-model";
+import type { MediaFunnelMetrics, PublishedContent } from "@/lib/growth-center/analytics-model";
 import type { WorkspaceStageId } from "@/lib/growth-center/workspace-model";
 
 export const funnelLabels: Record<WorkspaceStageId, string> = {
@@ -108,4 +108,45 @@ export function analyticsModuleId(moduleId: string | null | undefined) {
 export function averageMetric(rows: Values[], id: FunnelMetricId) {
   const values = rows.map(row => metricValue(row,id)).filter(value => value !== null);
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+}
+
+export function moscowDay(instant: number) {
+  return new Date(instant + 3 * 3600_000).toISOString().slice(0,10);
+}
+
+export function metricTime(row: PublishedContent, id:FunnelMetricId) {
+  if (!(id in metricLabels)) return null;
+  const at = row.metricDates?.[id as PublicationMetric] ?? (id==="views" ? row.viewsMeasuredAt : undefined);
+  return at && Number.isFinite(Date.parse(at)) ? Date.parse(at) : null;
+}
+
+// Only aggregate cumulative counters. Participant counts are already de-duplicated
+// by the club report. Neither people nor watch duration may be summed across posts.
+export function publicationTotal(rows:PublishedContent[], id:FunnelMetricId, today:string) {
+  if (!(id in metricLabels) || !rows.length) return null;
+  let sum=0, known=0, fresh=0, freshSum=0, dated=0;
+  let rounded=false, freshRounded=false, oldest="", latest="";
+  for (const row of rows) {
+    const count=metricValue(row,id);
+    if (count==null || !Number.isFinite(count) || count<0) continue;
+    const at=metricTime(row,id);
+    const day=at==null ? "" : moscowDay(at);
+    if (today && day>today) continue;
+    const approximate=id==="views" && Boolean(row.viewsRounded);
+    known++;
+    sum+=count;
+    rounded ||= approximate;
+    if (!day) continue;
+    dated++;
+    if (!oldest || day<oldest) oldest=day;
+    if (day>latest) latest=day;
+    if (day===today) {
+      fresh++;
+      freshSum+=count;
+      freshRounded ||= approximate;
+    }
+  }
+  const aggregate=(value:number, n:number)=>n ? id==="averageWatchSeconds" ? value/n : value : null;
+  return {value:aggregate(sum,known), freshValue:aggregate(freshSum,fresh), rounded, freshRounded,
+    total:rows.length, known, fresh, dated, oldest, latest};
 }

@@ -19,7 +19,7 @@ import { PublishedTable } from "./PublishedTable";
 import { InstagramTeam } from "./InstagramTeam";
 import { GrowthDynamics } from "./GrowthDynamics";
 import { useGrowthAnalytics } from "./useGrowthAnalytics";
-import { averageMetric, analyticsModuleId, currentMonth, displayMonth, displayValue, funnelStages, metricValue, stageColors } from "./funnel-display";
+import { publicationTotal, moscowDay, shortDate, analyticsModuleId, currentMonth, displayMonth, displayValue, funnelStages, metricValue, stageColors } from "./funnel-display";
 import analyticsStyles from "./dynamics.module.css";
 import styles from "./workspace.module.css";
 
@@ -56,15 +56,16 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
   }
   const confirmed = usePublishedReels(moduleId==="custom-reels" || moduleId==="all");
   const latest = confirmed.slice().sort((a,b)=>b.date.localeCompare(a.date))[0];
-  const publications = (analytics.data?.publications ?? []).map(row => {
-    const reel = confirmed.find(item => item.analyticsId === row.id);
-    if (!reel) return row;
-    const metrics = {...row.metrics};
-    for (const key of ["views","likes","shares","saves","comments"] as const) {
-      if (reel[key] != null) metrics[key] = reel[key];
-    }
-    return {...row, metrics, measuredAt:reel.measuredAt, reposts:reel.reposts};
-  });
+  // dashboardReport merges confirmed observations field by field. Never overwrite
+  // them with the independently cached list used for the latest-release link.
+  const publications = analytics.data?.publications ?? [];
+  const [today, setToday] = useState("");
+  useEffect(() => {
+    const update=()=>setToday(moscowDay(Date.now()));
+    update();
+    const timer=window.setInterval(update,60_000);
+    return ()=>window.clearInterval(timer);
+  }, []);
   const stageFormat = moduleId === "all" && publications.length && !analytics.data?.reportedFact
     && analytics.data?.counts.awareness == null && analytics.data?.counts.desire == null ? "carousel-engine" : moduleId;
   const stages = useMemo(() => funnelStages(stageFormat), [stageFormat]);
@@ -91,25 +92,39 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
     </header>
     {error && <div className={styles.error} role="alert">{error}{!view && <button type="button" className={styles.textButton} onClick={() => { void workspace.refresh().then(workspace.clearError).catch(() => {}); }}>Повторить загрузку</button>}</div>}
 
+    {publications.length>0 && !analytics.data?.reportedFact && <p className={analyticsStyles.measurementNote}>
+      Публикации за {displayMonth(month)} · накопленные показатели по последним замерам.
+      {publications.some(row=>row.viewsRounded) && " Знак ≈ означает округление в Instagram."}
+      {analytics.error && " Не удалось обновить данные."}
+    </p>}
     <section className={`${styles.funnel} ${stages.length === 5 ? analyticsStyles.funnelFive : ""}`} aria-label="Этапы пути участника" data-testid="growth-center-funnel">
       {stages.map(({id, title, definition, series}) => (
         <motion.button type="button" key={id} className={styles.stage} data-testid={`growth-stage-${id}`}
-          aria-pressed={selectedStage === id} title={publications.length && !analytics.data?.reportedFact ? "Среднее по публикациям с известным показателем" : analytics.data?.reportedFact ? "Месячный итог по учёту клуба" : definition}
+          aria-pressed={selectedStage === id} title={analytics.data?.reportedFact ? "Месячный итог по учёту клуба" : definition}
           whileHover={reduce ? undefined : { y: -2 }} whileTap={reduce ? undefined : { scale: 0.98 }}
           transition={{ duration: 0.14 }} onClick={() => setSelectedStage(id)}>
           <span className={analyticsStyles.stageSwatch} style={{ background: stageColors[id] }} aria-hidden />
           <span className={styles.stageTitle}>{title}</span>
           {series.map(metric => {
-            const value = publications.length && !analytics.data?.reportedFact ? averageMetric(publications, metric.id) : metricValue(analytics.data, metric.id);
+            const summary = analytics.data?.reportedFact ? null : publicationTotal(publications,metric.id,today);
+            const value = summary ? summary.value : metricValue(analytics.data, metric.id);
             return <span key={metric.id} className={series.length > 1 ? analyticsStyles.metricPair : analyticsStyles.singleMetric}>
               {series.length > 1 && <small>{metric.label}</small>}
               <strong data-metric={metric.id} className={value === null ? styles.unknownCount : styles.stageCount}>
-                {displayValue(metric.id, value, analytics.data ? "Нет данных" : "—")}
+                {summary?.rounded && "≈ "}{displayValue(metric.id, value, analytics.data ? "Нет данных" : "—")}
               </strong>
+              {summary && <small className={analyticsStyles.coverage}>
+                {metric.id==="averageWatchSeconds" ? "Среднее" : "Сумма"} · {summary.known} из {summary.total} публикаций
+                {summary.dated>0 && <span>Замеры {shortDate(summary.oldest)}{summary.oldest!==summary.latest && "–"+shortDate(summary.latest)}</span>}
+                {summary.known>summary.dated && <span>Без даты · {summary.known-summary.dated}</span>}
+                {today && summary.known>0 && <span>Проверено сегодня · {summary.fresh} из {summary.total}
+                  {summary.fresh>0 && summary.fresh<summary.known && <> ({summary.freshRounded && "≈ "}{displayValue(metric.id,summary.freshValue)})</>}
+                </span>}
+              </small>}
             </span>;
           })}
-          {publications.length && !analytics.data?.reportedFact ? <small>В среднем на публикацию</small> : series.length === 1 && <small>{analytics.data?.reportedFact ? "По учёту клуба" : id === "awareness" && moduleId === "all" ? "Суммарный охват" :
-            moduleId !== "all" && (id === "desire" || id === "awareness") ? "За месяц" : "Человек за месяц"}</small>}
+          {series.length === 1 && <small>{analytics.data?.reportedFact ? "По учёту клуба" : id === "awareness" && moduleId === "all" ? "Суммарный охват" :
+            moduleId !== "all" && (id === "desire" || id === "awareness") ? (!publications.length && "За месяц") : "Человек за месяц"}</small>}
         </motion.button>
       ))}
     </section>

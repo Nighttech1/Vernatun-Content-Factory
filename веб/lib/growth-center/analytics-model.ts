@@ -17,6 +17,8 @@ export type PublishedContent = {
   measuredAt?: string;
   publicViews?: number;
   viewsMeasuredAt?: string;
+  viewsRounded?: boolean;
+  metricDates?: Partial<Record<keyof MediaFunnelMetrics,string>>;
   viewsSource?: "public" | "insights";
   reposts?: number;
   metrics: Partial<MediaFunnelMetrics>;

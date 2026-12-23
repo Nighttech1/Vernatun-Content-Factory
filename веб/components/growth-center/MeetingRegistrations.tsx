@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { visitStats } from "@/lib/growth-center/meeting-facts";
 import { CalendarDays } from "lucide-react";
 import type { RegistrationMonth, RegistrationRow } from "@/lib/growth-center/meeting-registrations";
 import { openDevelopmentWorkspace } from "./openDevelopmentWorkspace";
@@ -142,12 +143,20 @@ export function MeetingRegistrations() {
       {grouped.byDirection.length > 0 && <ul className={styles.directions} aria-label="Итоги по направлениям">
         {grouped.byDirection.map(row => <li key={row.direction}>{row.title} <strong>{number.format(row.registrations)}</strong></li>)}
       </ul>}
+      {report.attendanceOffline && <p role="status">Явка не обновилась. Показаны сохранённые подтверждения.</p>}
       {report.attendance?.map(fact=>{
+        const {repeat,conversion}=visitStats(fact);
         const row=report.rows.find(r=>r.date===fact.date && r.direction===fact.direction);
         return <p className={styles.fact} key={fact.date+fact.direction}>
           {dayLabel.format(new Date(fact.date))} · {fact.title}
           {row && <span>Записались {number.format(row.registrations)}</span>}
           <strong>Пришли {number.format(fact.attended)}</strong>
+          <span>Впервые {fact.newcomers??"—"} · Повторно {repeat??"—"}</span>
+          <span>Отмены {fact.cancellations??"—"}</span>
+          <span title="Пришли по списку / действующие регистрации после отмен">
+            По списку {fact.registeredAttended??"—"} из {fact.activeRegistrations??"—"} · Конверсия {conversion==null?"—":number.format(conversion)+"%"}
+          </span>
+          <small>Подтверждено {dayLabel.format(new Date(fact.reportedOn))}</small>
         </p>;
       })}
       <div className={styles.calendar} aria-label="Календарь встреч">
