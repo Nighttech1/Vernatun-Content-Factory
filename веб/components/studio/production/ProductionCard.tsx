@@ -12,6 +12,7 @@ import { CardBrief } from "./CardBrief";
 import { MasterInspection } from "./MasterInspection";
 import { fieldsOf, JobResult } from "./JobResult";
 import { activeJob, driveUrl, errorText, privateMediaUrl, ProductionError, productionRequest, statusLabel, type Card, type Format, type Job, type Role, type Stage } from "./client";
+import { FinishedReel } from "./FinishedReel";
 import styles from "./production.module.css";
 
 const jobButtons: Record<string, string> = {
@@ -132,6 +133,7 @@ export function ProductionCard({id, initialCard, format, csrf, onExpired}: Props
 
   const retryRead = <button type="button" onClick={() => refresh()}>Повторить загрузку</button>;
   if (!card) return <div role="status">{readError ? <>{readError} {retryRead}</> : usesReelEditor(format.id) ? <div className={styles.editorLoading} aria-busy="true" aria-label="Загрузка монтажной"/> : "Открываем карточку…"}</div>;
+  if (card.archiveUrl) return <FinishedReel title={card.title} url={card.archiveUrl}/>;
   preloadDesignSamples(card.design);
   const jobs = [...card.jobs].sort((a,b) => b.createdAt.localeCompare(a.createdAt));
   const stages = new Map(format.stages.map(stage => [stage.id, stage]));

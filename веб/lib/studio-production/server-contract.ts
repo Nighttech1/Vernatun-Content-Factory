@@ -23,6 +23,7 @@ export type ProductionJob = {
   playbackUrl?: string; downloadUrl?: string; driveVideo?: DriveVideo; coverUrl?: string;
 };
 export type ProductionCard = {
+  archiveUrl?: string;
   design?: CardDesign;
   driveFolders?: {id: string; url?: string; role?: ProductionRole; status: string; message?: string; count?: number; ready?: number; retryAfter?: number}[];
   tags?: string[];

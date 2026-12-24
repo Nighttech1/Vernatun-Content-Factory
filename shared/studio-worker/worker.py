@@ -317,7 +317,13 @@ class Queue:
             disk_check(self.scratch)
             disk_check(self.root)
         try:
-            migrate_master(self.root, self.scratch, uid, guard)
+            # A completed card may be moving to quarantine on the same filesystem.
+            directory = os.open(self.root / "jobs", os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(directory, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                migrate_master(self.root, self.scratch, uid, guard)
+            finally:
+                os.close(directory)
         except (Failure, OSError, ValueError, KeyError):
             # Keep the legacy original and try again on the next idle sweep.
             return False

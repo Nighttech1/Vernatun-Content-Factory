@@ -101,6 +101,7 @@ async function body<T>(request: Request, schema: z.ZodType<T>, maxBytes?: number
   return result.data;
 }
 const messages: Record<string, string> = {
+  reel_archived: "Рилс завершён. Для нового монтажа создайте отдельную карточку.",
   invalid_intelligence_settings: "Проверьте значения настроек разведки.",
   intelligence_filter_conflict: "Условия съёмки несовместимы со всеми выбранными профилями.",
   intelligence_settings_changed: "Настройки уже изменены в другой вкладке. Загрузите текущую версию.",
