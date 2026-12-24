@@ -371,6 +371,43 @@ def retire_cancelled_upload(parent):
     health()
 
 
+def direct_history(state, running, directory=Path('/var/lib/nt-direct/Vernatun-Content-Factory.web')):
+    """Reconstruct a read-only view from a verified direct web activation."""
+    prior = state['web']['history'][0]
+    if running['web'] == prior:
+        return state
+    check(state['worker']['history'][0] == running['worker'])
+    owned_directory(directory)
+    def marker(sha):
+        p = real(directory/(sha+'.json'))
+        attrs = p.stat()
+        check(stat.S_ISREG(attrs.st_mode) and attrs.st_nlink == 1 and attrs.st_uid == os.getuid()
+              and not attrs.st_mode & 0o077 and attrs.st_size < 2048)
+        return json.loads(p.read_text())
+
+    new = running['web']
+    proof = marker(new)
+    check(proof.get('worker') == running['worker'])
+    origin = proof['speech_source']
+    check(SHA.fullmatch(origin) and marker(origin) == {'worker':running['worker']})
+    releases = WEB/'releases'
+    model = real(releases/origin/'scripts/speech-ru')
+    check((model/'model').is_dir() and (model/'libvosk.so').is_file())
+    for sha in (prior,new):
+        root = real(releases/sha)
+        check((root/'server.js').is_file())
+        check((root/'scripts/speech-ru').resolve(strict=True) == model)
+        if sha != origin:
+            check(marker(sha) == {'worker':running['worker'],'speech_source':origin})
+    check(proof == {'worker':running['worker'],'speech_source':origin})
+    check(live()==running)
+    # Never turn a preview into a write or use an inferred pair for deletion.
+    result = json.loads(json.dumps(state))
+    result['web']['history'] = [new] + [v for v in state['web']['history'] if v != new]
+    print('STUDIO_DIRECT_PAIR',new,prior)
+    return result
+
+
 def check_history(state,running):
     # Report only validated release IDs. Keep the preview fail-closed.
     for key in BASES:
@@ -423,6 +460,7 @@ def main(action, new=None):
             capture(state,running)
             write_state(path,state)
         else:
+            state = direct_history(state, running)
             check_history(state,running)
         if action != 'before':
             rotate(state,running,action=='preview')
