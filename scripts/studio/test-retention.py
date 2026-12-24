@@ -209,6 +209,17 @@ class Guards(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             r.direct_history(self.state,self.running,proof)
 
+    def test_keep_linked_speech_model(self):
+        releases=self.web/'releases'
+        target=releases/B/'scripts/speech-ru'
+        target.mkdir(parents=True)
+        (releases/A/'scripts').mkdir()
+        (releases/A/'scripts/speech-ru').symlink_to(target)
+        signature=r.fingerprint(releases/B)
+        with self.assertRaises(RuntimeError):
+            r.candidate(self.web,B,signature)
+        self.assertTrue(target.is_dir())
+
     def test_disk(self):
         guard = Path(__file__).with_name('storage-guard.sh')
         for used,free,status in [(100,13,0),(100,8,3),(108,12,3)]:
