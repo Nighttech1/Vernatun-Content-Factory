@@ -1,28 +1,36 @@
 #!/usr/bin/env bash
+# Only the previously reviewed online ext4 layout. Neither format nor move a partition.
 set -euo pipefail
-[[ "$(id -u)" = 0 ]]
-exec 8>/run/lock/vernatun-studio-install.lock
-flock -n 8
-mountpoint=$(findmnt -nro TARGET --target /var/lib/vernatun-content)
-device=$(findmnt -nro SOURCE --target "$mountpoint")
-filesystem=$(findmnt -nro FSTYPE --target "$mountpoint")
-disk=$(lsblk -dnro PKNAME -- "$device")
-echo "STUDIO_MOUNT $mountpoint $device $filesystem"
-lsblk -b -o NAME,SIZE,TYPE,MOUNTPOINTS
-df -PB1 /var/lib/vernatun-content
-if [[ "$filesystem" != ext4 || ! -b "$device" ]]; then exit 0; fi
-if [[ "$(blockdev --getsize64 "$device")" -lt 59000000000 ]]; then
-  if [[ ! "$disk" =~ ^[a-zA-Z0-9]+$ ]] || [[ "$(blockdev --getsize64 "/dev/$disk")" -lt 59000000000 ]]; then
-    echo STUDIO_KERNEL_DISK_NOT_EXPANDED
-    exit 0
-  fi
-  number=$(lsblk -dnro PARTN -- "$device")
-  [[ "$number" =~ ^[1-9][0-9]*$ ]]
-  command -v growpart >/dev/null
-  growpart -N "/dev/$disk" "$number"
-  growpart "/dev/$disk" "$number"
-fi
-[[ "$(blockdev --getsize64 "$device")" -ge 59000000000 ]]
-resize2fs "$device"
-df -PB1 /var/lib/vernatun-content
-echo STUDIO_VOLUME_EXPANDED
+export LC_ALL=C
+umask 077
+[[ "$(id -u)" == 0 ]]
+exec 5</var/lib/nt-direct 6</run/nt-release-install.lock 7</var/lib/nt-release/site.lock
+exec 8>>/run/lock/vernatun-studio-transfer.lock 9>>/run/lock/vernatun-studio-install.lock 10>>/run/lock/content-factory-deploy.lock
+for fd in 5 6 7 8 9 10; do flock -n "$fd" || { echo STUDIO_BUSY; exit 1; }; done
+device=$(findmnt -nro SOURCE -T /)
+[[ "$device" == /dev/sda1 && -b "$device" && "$(findmnt -nro FSTYPE -T /)" == ext4 ]]
+for path in /opt/content-factory /var/lib/vernatun-content /opt/vernatun-media/worker; do
+  [[ "$(findmnt -nro TARGET -T "$path")" == / ]]
+done
+disk=/dev/sda
+[[ "$(lsblk -dnro PKNAME -- "$device")" == sda && "$(lsblk -dnro TYPE -- "$disk")" == disk ]]
+[[ "$(blockdev --getro "$device")" == 0 && "$(blockdev --getro "$disk")" == 0 ]]
+[[ "$(blockdev --getss "$disk")" == 512 && "$(cat /sys/class/block/sda1/partition)" == 1 ]]
+[[ "$(cat /sys/class/block/sda1/start)" == 18432 ]]
+total=$(blockdev --getsize64 "$disk")
+part=$(blockdev --getsize64 "$device")
+fs=$(df -PB1 / | awk 'NR==2{print $2}')
+echo "STUDIO_GEOMETRY $total $part $fs"
+[[ "$total" == 85899345920 && "$part" == 64415055360 && "$fs" == 63367901184 ]]
+for info in /sys/class/block/sda/sda*/partition; do
+  [[ "$(cat "$info")" == 1 ]] && continue
+  start=$(cat "$(dirname "$info")/start")
+  size=$(cat "$(dirname "$info")/size")
+  (( start > 0 && size > 0 && start + size <= 18432 ))
+done
+for tool in growpart sfdisk resize2fs; do command -v "$tool" >/dev/null; done
+systemctl is-active --quiet content-factory
+systemctl is-active --quiet vernatun-content-worker
+proposal=$(growpart -N "$disk" 1 2>&1) || { echo STUDIO_PLAN_UNAVAILABLE; exit 1; }
+printf '%s\n' "$proposal" | grep -E '^CHANGE: partition=1 start=[0-9]+ old: size=[0-9]+ end=[0-9]+ new: size=[0-9]+ end=[0-9]+$'
+echo STUDIO_PLAN_ONLY
