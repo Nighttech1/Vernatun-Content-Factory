@@ -22,7 +22,9 @@ def reconcile():
             file = real(Path('/var/lib/nt-direct/Vernatun-Content-Factory.json'))
             st = file.stat()
             check(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode & 0o077 and st.st_size<65536)
-            receipt = json.loads(file.read_bytes())['record']
+            entry = json.loads(file.read_bytes())
+            check(entry['phase']=='deployed' and entry['pending'] is False)
+            receipt = entry['record']
             check(receipt['project']=='Vernatun-Content-Factory' and receipt['mode']=='deploy'
                   and receipt['status']=='deployed' and receipt['reason']=='none'
                   and receipt['sha']==running['web']==receipt['current'] and receipt['previous']==last)
