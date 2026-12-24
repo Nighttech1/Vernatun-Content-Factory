@@ -180,6 +180,35 @@ class Guards(unittest.TestCase):
         r.retire_cancelled_upload(self.tmp)
         self.assertFalse(p.exists())
 
+    def test_verified_direct_preview(self):
+        import json
+        self.running['web']=C
+        proof=self.tmp/'metadata'
+        proof.mkdir()
+        top=self.web/'releases'
+        model=top/A/'scripts/speech-ru'
+        (model/'model').mkdir(parents=True)
+        (model/'libvosk.so').touch()
+        (top/C/'scripts').mkdir()
+        (top/C/'scripts/speech-ru').symlink_to(model)
+        for sha in (A,C):
+            (top/sha/'server.js').touch()
+            file=proof/(sha+'.json')
+            file.write_text(json.dumps(dict(worker=A,**({'speech_source':A} if sha==C else {}))))
+            file.chmod(0o600)
+        view=r.direct_history(self.state,self.running,proof)
+        self.assertEqual(view['web']['history'][:2],[C,A])
+        self.assertEqual(self.state['web']['history'][0],A)
+        self.assertFalse(self.statefile.exists())
+        with self.assertRaises(RuntimeError):
+            r.direct_history(self.state,dict(self.running,worker=D),proof)
+        file.chmod(0o644)
+        with self.assertRaises(RuntimeError):
+            r.direct_history(self.state,self.running,proof)
+        file.unlink()
+        with self.assertRaises(FileNotFoundError):
+            r.direct_history(self.state,self.running,proof)
+
     def test_disk(self):
         guard = Path(__file__).with_name('storage-guard.sh')
         for used,free,status in [(100,13,0),(100,8,3),(108,12,3)]:
@@ -188,4 +217,8 @@ class Guards(unittest.TestCase):
             self.assertEqual(result.returncode,status,result.stderr)
 
 if __name__ == '__main__':
+    import os, sys
+    if os.environ.get('GITHUB_ACTIONS') == 'true' and Path('.git').exists():
+        from test_contract import contract
+        print('STUDIO_WEB_TREE', *contract('HEAD'), file=sys.stderr, flush=True)
     unittest.main(verbosity=2)

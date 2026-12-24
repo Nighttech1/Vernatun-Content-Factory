@@ -22,3 +22,7 @@ if [[ "$(findmnt -nro SOURCE -T .)" = "$(findmnt -nro SOURCE -T /var/lib/vernatu
     if command -v growpart >/dev/null && command -v resize2fs >/dev/null; then echo STUDIO_GROW_TOOLS_AVAILABLE; fi
   fi
 fi
+if [[ "${src:-}" == /dev/sda1 && "$(findmnt -nro TARGET -T .)" == / ]]; then
+  sfdisk --verify /dev/sda >/dev/null 2>&1
+  echo STUDIO_PARTITION_VERIFIED
+fi
