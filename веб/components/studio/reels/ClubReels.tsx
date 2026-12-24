@@ -56,13 +56,13 @@ export function ClubReels({ preview, paused, create, posts, drafts, loading, lim
     return { ...feed, id:"ig-ours-"+(r.code || r.analyticsId), source:"ours", sourceMode:"live", title:r.title,
       username:feed?.username ?? "mosarmclub.vibe", metrics:feed?.metrics ?? {views:0,likes:0},
       permalink:r.url ?? feed?.permalink, topicTags:own?.tags ?? feed?.topicTags,
-      thumbUrl:(r.code && Object.hasOwn(preview?.posters ?? {},r.code) ? preview?.posters[r.code] : undefined) ?? own?.coverUrl ?? feed?.thumbUrl,
-      mediaUrl:own?.previewUrl ?? feed?.mediaUrl,
+      thumbUrl:own?.archiveUrl ? undefined : (r.code && Object.hasOwn(preview?.posters ?? {},r.code) ? preview?.posters[r.code] : undefined) ?? own?.coverUrl ?? feed?.thumbUrl,
+      mediaUrl:own?.archiveUrl ? undefined : own?.previewUrl ?? feed?.mediaUrl,
       reelMetrics:{shares:r.shares ?? feed?.reelMetrics?.shares,views:r.views ?? feed?.reelMetrics?.views,likes:r.likes ?? feed?.reelMetrics?.likes,sends:r.sends ?? feed?.reelMetrics?.sends},
       originalId:feed?.id, publication:r.analyticsId,
     } satisfies FeedPost & {originalId?:string;publication:string};
   }),[releases,posts,drafts,preview]);
-  const published = tab ? tab === "published" : loading || confirmed.length > 0 || posts.length > 0 || drafts.length === 0;
+  const published = tab ? tab === "published" : loading || confirmed.length > 0 || posts.length > 0 || !drafts.some(card => !card.archiveUrl);
   const lane = useRef<HTMLElement>(null);
   const positions = useRef({published:0, drafts:0});
   function changeTab(next: "published" | "drafts") {
@@ -85,7 +85,7 @@ export function ClubReels({ preview, paused, create, posts, drafts, loading, lim
         tags:edited[post.id] ?? gallery.posts[post.id] ?? (post.sourceMode==="live" ? reelTags(post.topicTags,post.title,post.description) : []),
         post, card:undefined,
       })),
-    drafts: drafts.filter(card => !card.id.startsWith("pub-") && !releases.some(r=>r.analyticsId===card.id) && !removed.has("draft/" + card.id)).map(card => ({
+    drafts: drafts.filter(card => !card.archiveUrl && !card.id.startsWith("pub-") && !releases.some(r=>r.analyticsId===card.id) && !removed.has("draft/" + card.id)).map(card => ({
       title:card.title, description:card.brief, author:undefined, counts:undefined,
       tags:edited[card.id] ?? reelTags(card.tags,card.title,card.brief), post:undefined, card,
     })),
@@ -144,6 +144,8 @@ export function ClubReels({ preview, paused, create, posts, drafts, loading, lim
   }
   const visible = published ? filtered.slice(0,Math.max(limit,confirmed.length)) : filtered;
   if (paused) return null;
+  const delivered = drafts.filter(card => card.archiveUrl && !releases.some(r => r.analyticsId === card.id)
+    && matchesReel(query,activeTag,card.tags ?? [],card.title,card.brief));
   return <section ref={lane} onScroll={event=>{positions.current[published ? "published" : "drafts"]=event.currentTarget.scrollTop;}} aria-label={shorts ? "Наши Shorts" : "Наши рилсы"} data-testid="carousel-ours" tabIndex={0} className={styles.club}>
     <div data-reel-toolbar><header className={styles.heading}>
       <h2>Наши</h2>{create}
@@ -160,6 +162,9 @@ export function ClubReels({ preview, paused, create, posts, drafts, loading, lim
     {removeError && <p role="alert">{removeError}</p>}
     <div className={styles.list} data-testid="carousel-ours-scroll">
 
+      {published && delivered.map(card =>
+        <ReelGalleryCard key={card.id} title={card.title} byline="Готово" tags={card.tags}
+          href={"?edit=" + encodeURIComponent(card.id)}/>)}
       {visible.map(({post,card,tags:cardTags}) => {
         if (card) return <ReelGalleryCard draft key={card.id} editor={editor("draft",card.id)} video={card.previewUrl} permalink={card.previewPermalink} onRemove={csrf && !shorts ? () => remove("draft",card.id) : undefined} title={card.title} description={card.brief} tags={cardTags} cover={card.coverUrl} href={"?edit=" + encodeURIComponent(card.id)}/>;
         if (!post) return null;
@@ -176,7 +181,7 @@ export function ClubReels({ preview, paused, create, posts, drafts, loading, lim
           title={post.title} description={post.description} cover={post.thumbUrl} video={post.mediaUrl}
           permalink={csrf ? post.permalink : undefined} href={"?"+params} counts={post.reelMetrics || {}}/>;
       })}
-      {!visible.length && <p role="status" className={styles.empty}>{(query.trim() || activeTag) && items.length ? "По этому фильтру рилсов нет." : published ? loading ? "Загружаем рилсы…" : shorts ? "В ленте пока нет опубликованных Shorts." : "В ленте пока нет опубликованных рилсов." : "Черновиков пока нет."}</p>}
+      {!visible.length && !(published && delivered.length) && <p role="status" className={styles.empty}>{(query.trim() || activeTag) && items.length ? "По этому фильтру рилсов нет." : published ? loading ? "Загружаем рилсы…" : shorts ? "В ленте пока нет опубликованных Shorts." : "В ленте пока нет опубликованных рилсов." : "Черновиков пока нет."}</p>}
     </div>
   </section>;
 }

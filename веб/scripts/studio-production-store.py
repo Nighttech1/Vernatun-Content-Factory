@@ -87,6 +87,9 @@ def db_open():
     CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, token TEXT NOT NULL, expires TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS playback(review TEXT PRIMARY KEY, render TEXT NOT NULL, sha TEXT NOT NULL, recorded TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, format TEXT NOT NULL, title TEXT NOT NULL, brief TEXT NOT NULL, links TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS reel_archives(
+        card TEXT PRIMARY KEY REFERENCES cards(id), url TEXT NOT NULL, phase TEXT NOT NULL,
+        fingerprint TEXT NOT NULL, manifest TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, card TEXT NOT NULL, info TEXT NOT NULL, size INTEGER NOT NULL, uploaded INTEGER NOT NULL DEFAULT 0, digest TEXT, metadata TEXT, touched REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS reel_input_folder(singleton INTEGER PRIMARY KEY CHECK(singleton=1), folder TEXT, revision INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS drive_transfers(asset TEXT PRIMARY KEY, receipt TEXT, cleaned INTEGER NOT NULL DEFAULT 0);
@@ -275,7 +278,7 @@ def create_upload(db, c, p):
                     continue
         db.execute("DELETE FROM upload_chunks WHERE asset=?", (row["id"],))
         db.execute("DELETE FROM assets WHERE id=? AND digest IS NULL", (row["id"],))
-    total, pending = db.execute("SELECT COALESCE(SUM(size),0),COALESCE(SUM(size-uploaded),0) FROM assets WHERE json_extract(info,'$.driveVideo') IS NULL").fetchone()
+    total, pending = db.execute("SELECT COALESCE(SUM(size),0),COALESCE(SUM(size-uploaded),0) FROM assets WHERE json_extract(info,'$.driveVideo') IS NULL AND card NOT IN (SELECT card FROM reel_archives)").fetchone()
     require(total + size <= QUOTA, "limit_reached", 507)
     require(shutil.disk_usage(ROOT).free >= pending + size + RESERVE, "disk_space", 507)
     require(db.execute("SELECT COUNT(*) FROM assets WHERE card=?", (c["id"],)).fetchone()[0] < 256, "limit_reached", 409)
@@ -1193,7 +1196,18 @@ def linked_prototype(db, c):
     return dict(saved) if saved else None
 
 
+def archived_link(db, card):
+    row = db.execute("SELECT url FROM reel_archives WHERE card=?", (card,)).fetchone()
+    return row["url"] if row else None
+
+
 def card_view(db,c):
+    url = archived_link(db, c["id"])
+    if url:
+        return {"id":c["id"], "title":c["title"], "format":c["format"], "archiveUrl":url,
+                "brief":"", "links":[], "jobs":[], "assets":[], "uploads":[],
+                "approvedScriptJobId":None, "approvedFinalJobId":None}
+
     rows = jobs_for(db,c["id"])
     jobs = [with_signoff(db,status(row)) for row in rows]
     for j in jobs:
@@ -1756,6 +1770,10 @@ def gallery_summary(db, row):
     del summary["links"]
     if row["format"] not in REEL_EDITOR_FORMATS:
         return summary
+    url = archived_link(db, row["id"])
+    if url:
+        summary.pop("coverUrl", None)
+        return {**summary, "archiveUrl":url}
     # Resolve only the latest successful render, not every job or chat transcript.
     renders = db.execute("""SELECT id, card, type, created, approved, parent, state, '' AS notes FROM jobs
         WHERE card=? AND type IN ('reel_rough_cut','reel_motion','reel_revision','reel_render')
@@ -1987,6 +2005,9 @@ def run(p):
                     db.execute("INSERT INTO cards VALUES(?,?,?,?,?)",(id,fmt,p["title"],p["brief"],encoded(p["links"])))
             return card_view(db,card_row(db,id))
         c = card_row(db,p["cardId"])
+        if archived_link(db, c["id"]):
+            require(op == "card", "reel_archived", 409)
+            return card_view(db,c)
         if op in {"append","uploadStatus"}:
             return update_file(db,c["id"],p["id"],p)
         if op == "file":
@@ -2008,6 +2029,10 @@ def run(p):
                         "master_not_approved",403)
             return {"relative":str(Path("jobs")/id/"output"/art["name"]), "name":art["name"],"mime":art["mimeType"]}
         db.execute("BEGIN IMMEDIATE")
+        # A maintenance run could have committed between the first lookup and BEGIN.
+        if archived_link(db, c["id"]):
+            require(op == "card", "reel_archived", 409)
+            return card_view(db,c)
         if op in {"readStory","changeStory","readShootPlan","readShootPlanMarkdown","saveShootPlan","checkShot","readEditChat","sendEditChat","job","action"} and c["format"] in REEL_EDITOR_FORMATS:
             sync_chat_plans(db,c["id"])
             if story.source(db,c["id"]):
