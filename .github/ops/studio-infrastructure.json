@@ -1,5 +1,4 @@
 {
-  "operation": "grow-studio-volume",
-  "attempt": 2,
-  "phase": "apply"
+  "operation": "sync-web-history",
+  "attempt": 1
 }
