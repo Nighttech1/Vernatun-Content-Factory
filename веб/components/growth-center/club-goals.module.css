@@ -1,0 +1,43 @@
+.panel{--ice:var(--accent-blue-bright,#85cdfd);--edge:var(--border-glass,#334457);border:1px solid var(--edge);border-radius:16px;background:var(--bg-card,#101923);padding:clamp(12px,2vw,24px);margin:14px 0 22px;min-width:0;overflow-wrap:anywhere;color:var(--text-primary,#f2f6ff);font-size:14px}
+.panel h2,.panel h3,.panel p{margin:0;font-weight:500}
+.panel h2{font-size:21px;letter-spacing:-.025em}
+.panel h3{font-size:16px}
+.panel p,.sync,.panel time{color:var(--text-secondary,#b7c4d2);font-size:13px}
+.panel p{margin-block:10px;white-space:pre-wrap}
+.top,.row,.login,.period{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.top h2,.row h3,.row .title{margin-right:auto}
+.top{margin-bottom:10px}
+.panel button,.panel input,.panel textarea{border:1px solid var(--edge);border-radius:8px;background:var(--bg-hover,#162433);color:inherit;padding:6px 11px;min-height:40px;max-width:100%;min-width:0;font:inherit;overflow-wrap:anywhere}
+.panel button:hover:not(:disabled),.panel button[aria-pressed=true]{border-color:var(--ice);color:var(--ice)}
+.panel button:disabled{opacity:.6}
+.panel .title,.panel .day button{background:transparent;text-align:left;border:none;padding:3px 0}
+.panel .title{font-weight:600;font-size:15px}
+.period{margin-block:12px;padding-block:12px;border-block:1px solid var(--edge)}
+.period strong{min-width:150px;text-align:center;text-transform:capitalize}
+.period button{min-width:40px}
+.layout{display:grid;grid-template-columns:minmax(210px,25%) minmax(0,1fr);gap:24px}
+.layout aside{display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.annual{text-align:left}
+.meter{display:flex;align-items:center;gap:10px;font-variant-numeric:tabular-nums;font-size:13px;color:var(--ice)}
+.meter progress{flex:1;min-width:0;height:6px;accent-color:var(--ice)}
+.columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px;margin-top:10px}
+.columns article{border:1px solid var(--edge);border-radius:12px;padding:12px;min-width:0}
+.week,.panel details{border-top:1px solid var(--edge);padding-block:10px;margin-top:12px}
+.day{display:flex;align-items:center;gap:10px}
+.day input{flex:none;width:20px;height:20px;min-height:20px;accent-color:var(--ice)}
+.day input:checked+button{text-decoration:line-through;color:var(--text-muted,#9eb3c6)}
+.panel summary{cursor:pointer;padding-block:8px}
+.panel dialog{width:min(410px,92vw);border-radius:16px;background:#142031;color:#f1f6ff;border:1px solid var(--edge);padding:22px}
+.panel dialog::backdrop{background:rgb(3 9 15 / 65%)}
+.panel dialog label,.panel dialog input,.panel textarea{display:block;width:100%;margin-block:10px}
+.panel dialog .row{justify-content:flex-end}
+.panel button[type=submit],.panel dialog button:last-child{color:var(--ice)}
+@media(max-width:740px){
+.layout{grid-template-columns:minmax(0,1fr);gap:16px}
+.period{justify-content:center;gap:5px}
+.period strong{min-width:0;order:-1;width:100%}
+.period button{padding:4px 6px;min-width:34px;min-height:44px}
+.panel button,.login input{min-height:44px}
+.login input{width:100%}
+.top h2{width:100%}
+}

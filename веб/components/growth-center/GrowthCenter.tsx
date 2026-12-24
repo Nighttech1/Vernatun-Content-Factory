@@ -8,6 +8,7 @@ import { noProductionModules, useStudioCatalog } from "../studio/useStudioCatalo
 import type { StudioModule } from "../studio/modules";
 import { useEffect, useMemo, useState } from "react";
 import { ClubReviews } from "./ClubReviews";
+import { ClubGoals } from "./ClubGoals";
 import { isAnalyticsMonth, type GrowthAnalytics } from "@/lib/growth-center/analytics-model";
 import type { WorkspaceStageId } from "@/lib/growth-center/workspace-model";
 import { useGrowthWorkspace } from "./useGrowthWorkspace";
@@ -90,6 +91,7 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
         <MonthSelector disabled={!hydrated} month={month} onChange={period => choose(moduleId,period)} />
       </div>
     </header>
+    <ClubGoals loaded={!!view} csrf={view?.capabilities.csrfToken ?? null} unlock={workspace.unlock} lock={workspace.lock} />
     {error && <div className={styles.error} role="alert">{error}{!view && <button type="button" className={styles.textButton} onClick={() => { void workspace.refresh().then(workspace.clearError).catch(() => {}); }}>Повторить загрузку</button>}</div>}
 
     {publications.length>0 && !analytics.data?.reportedFact && <p className={analyticsStyles.measurementNote}>
