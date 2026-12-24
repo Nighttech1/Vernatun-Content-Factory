@@ -371,6 +371,16 @@ def retire_cancelled_upload(parent):
     health()
 
 
+def check_history(state,running):
+    # Report only validated release IDs. Keep the preview fail-closed.
+    for key in BASES:
+        ids = state[key]['history']
+        print('STUDIO_VERSION',key,'live',running[key],'history',ids[0],
+              'prior',ids[1] if len(ids)>1 else 'none',
+              'match',int(ids[0]==running[key]),flush=True)
+    check(all(state[k]['history'][0] == running[k] for k in BASES))
+
+
 def main(action, new=None):
     check(os.getuid()==0 and action in ('preview','before','full','worker','retire-49389220982'))
     with contextlib.ExitStack() as stack:
@@ -413,7 +423,7 @@ def main(action, new=None):
             capture(state,running)
             write_state(path,state)
         else:
-            check(all(part['history'][0] == running[k] for k,part in state.items()))
+            check_history(state,running)
         if action != 'before':
             rotate(state,running,action=='preview')
         if action in ('full','worker'):

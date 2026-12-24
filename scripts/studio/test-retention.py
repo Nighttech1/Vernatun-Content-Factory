@@ -74,6 +74,18 @@ class Guards(unittest.TestCase):
             self.sweep()
         self.assertTrue(self.old.exists() and self.archive.exists())
 
+    def test_report_both_heads_without_repair(self):
+        with contextlib.redirect_stdout(io.StringIO()) as stream:
+            r.check_history(self.state,self.running)
+            with self.assertRaises(RuntimeError):
+                r.check_history(self.state,dict(self.running,web=C))
+            with self.assertRaises(RuntimeError):
+                r.check_history(self.state,dict(self.running,worker=D))
+        self.assertEqual(stream.getvalue().count('match 0'),2)
+        self.assertEqual(stream.getvalue().count('match 1'),4)
+        self.assertFalse(self.statefile.exists())
+        self.assertEqual(self.state['web']['history'][0], A)
+
     def test_independent_worker(self):
         self.activate(C,('worker',))
         self.sweep()
