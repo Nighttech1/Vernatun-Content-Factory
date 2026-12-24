@@ -21,7 +21,8 @@ total=$(blockdev --getsize64 "$disk")
 part=$(blockdev --getsize64 "$device")
 fs=$(df -PB1 / | awk 'NR==2{print $2}')
 echo "STUDIO_GEOMETRY $total $part $fs"
-[[ "$total" == 85899345920 && "$part" == 64415055360 && "$fs" == 63367901184 ]]
+[[ "$total" == 85899345920 ]]
+[[ "$(findmnt -nro OPTIONS -T /)" =~ (^|,)rw(,|$) ]]
 for info in /sys/class/block/sda/sda*/partition; do
   [[ "$(cat "$info")" == 1 ]] && continue
   start=$(cat "$(dirname "$info")/start")
@@ -31,6 +32,36 @@ done
 for tool in growpart sfdisk resize2fs; do command -v "$tool" >/dev/null; done
 systemctl is-active --quiet content-factory
 systemctl is-active --quiet vernatun-content-worker
-proposal=$(growpart -N "$disk" 1 2>&1) || { echo STUDIO_PLAN_UNAVAILABLE; exit 1; }
-printf '%s\n' "$proposal" | grep -E '^CHANGE: partition=1 start=[0-9]+ old: size=[0-9]+ end=[0-9]+ new: size=[0-9]+ end=[0-9]+$'
-echo STUDIO_PLAN_ONLY
+# Pin this request to the reviewed dry run, including the exact inclusive end.
+old=64415055360
+target=$((167753695 * 512))
+expected='CHANGE: partition=1 start=18432 old: size=125810655 end=125829086 new: size=167753695 end=167772126'
+[[ "$(lsblk -dnro PTTYPE -- "$disk")" == gpt ]]
+(( $(df -Pm / | awk 'NR==2{print $4}') >= 8192 ))
+(( $(awk '/^MemAvailable:/{print $2}' /proc/meminfo) >= 524288 ))
+if (( part == old )); then
+  [[ "$fs" == 63367901184 ]]
+  proposal=$(growpart -N "$disk" 1 2>&1) || { echo STUDIO_PLAN_UNAVAILABLE; exit 1; }
+  [[ "$(printf '%s\n' "$proposal" | grep '^CHANGE:')" == "$expected" ]]
+  backup=$(mktemp -d /root/studio-geometry.XXXXXXXX)
+  sfdisk --dump "$disk" > "$backup/partition-table"
+  test -s "$backup/partition-table"
+  sync -f "$backup/partition-table"
+  echo STUDIO_GEOMETRY_SAVED
+  [[ "$(blockdev --getsize64 "$device")" == "$old" && "$(blockdev --getsize64 "$disk")" == "$total" ]]
+  growpart "$disk" 1
+  udevadm settle --timeout=20
+else
+  # Permit resuming after a successful partition update only.
+  (( part == target ))
+fi
+[[ "$(blockdev --getsize64 "$device")" == "$target" && "$(cat /sys/class/block/sda1/start)" == 18432 ]]
+[[ "$(findmnt -nro SOURCE -T /)" == "$device" && "$(findmnt -nro FSTYPE -T /)" == ext4 ]]
+if [[ "$fs" == 63367901184 ]]; then
+  resize2fs "$device"
+fi
+read -r capacity available < <(df -PB1 / | awk 'NR==2{print $2,$4}')
+(( capacity >= 77*1024*1024*1024 && capacity < target && available >= 11*1024*1024*1024 ))
+systemctl is-active --quiet content-factory
+systemctl is-active --quiet vernatun-content-worker
+echo "STUDIO_VOLUME_EXPANDED fs_bytes=$capacity free_bytes=$available"
