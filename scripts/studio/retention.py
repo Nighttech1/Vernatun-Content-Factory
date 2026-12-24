@@ -178,6 +178,16 @@ def candidate(base, version, expected):
     root = owned_directory(base/'releases')
     check(SHA.fullmatch(version))
     src = root/version
+    if base == WEB:
+        # A direct roll-out links to the original speech model, even after
+        # multiple releases. Keep the model source outside rotation forever.
+        check(version != '81ba5ce977ff69d8ec5e3f0b01f989760e093902')
+        for release in root.iterdir():
+            if not SHA.fullmatch(release.name):
+                continue
+            model = release/'scripts/speech-ru'
+            if model.is_symlink():
+                check(src not in model.resolve(strict=True).parents)
     quarantine = root/('.retiring-'+version)
     check(not (os.path.lexists(src) and os.path.lexists(quarantine)))
     path = quarantine if os.path.lexists(quarantine) else src
