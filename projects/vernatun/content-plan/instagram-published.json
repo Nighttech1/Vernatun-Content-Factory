@@ -1,11 +1,50 @@
 {
-  "asOf": "2026-12-24",
+  "asOf": "2026-12-26",
   "coverage": "Частичный реестр. Сверять обе страницы, Ситцентр и отчёты отделов перед каждым изменением. Пустое поле означает отсутствие данных.",
   "profiles": {
     "primary": "mosarmclub.vibe",
     "partner": "mosarmclub"
   },
   "posts": [
+    {
+      "code": "DhaHEeRJ_Y5",
+      "accounts": [
+        "mosarmclub.vibe"
+      ],
+      "title": "Общие интересы · Когда друг говорит, что ему нужна жена из хорошей семьи 😂🇦🇲",
+      "aliases": [
+        "Женись на ней! У её отца асфальтовый завод",
+        "Что для тебя самое главное при выборе жены?",
+        "Общие интересы",
+        "ООО «Тесть и зять»"
+      ],
+      "url": "https://www.instagram.com/mosarmclub.vibe/reel/DhaHEeRJ_Y5/",
+      "format": "REL",
+      "date": "2026-12-26",
+      "publishedAt": "2026-12-26T13:25:15+03:00",
+      "status": "published",
+      "source": "Открытая сетка Reels и страница публикации @mosarmclub.vibe, 26.12.2026 около 19:54 МСК",
+      "blockedPlanIds": [
+        "3e878524-81b3-440a-b6e0-23e233ce86e3"
+      ],
+      "snapshot": {
+        "at": "2026-12-26T16:54:05.000Z",
+        "measuredAtByField": {
+          "publicViews": "2026-12-26T16:54:05.000Z",
+          "likesCount": "2026-12-26T16:53:55.000Z",
+          "commentsCount": "2026-12-26T16:53:55.000Z"
+        },
+        "likesCount": 14,
+        "commentsCount": 0,
+        "publicViews": 669,
+        "reelsGrid": {
+          "label": "669",
+          "rounded": false,
+          "at": "2026-12-26T16:54:05.000Z",
+          "url": "https://www.instagram.com/mosarmclub.vibe/reels/"
+        }
+      }
+    },
     {
       "code": "DhVWthmpfPw",
       "accounts": [
@@ -412,9 +451,9 @@
     }
   ],
   "vibeProfile": {
-    "measuredAt": "2026-12-24T20:10:00.000Z",
+    "measuredAt": "2026-12-26T16:52:00.000Z",
     "account": "mosarmclub.vibe",
-    "followers": 76,
-    "postCount": 4
+    "followers": 82,
+    "postCount": null
   }
 }
