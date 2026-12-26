@@ -1,5 +1,8 @@
 # Content Factory — инструкции для Codex
 
+Для Reels «Вернатуна» обязательна [методика оценки перед выходом](projects/vernatun/departments/reel/EVALUATION.md). При оценке виральности рилса отделяй балл монтажа от прогноза просмотров. Всегда заканчивай ответ конкретными правками без пересъёмки и сравнением оценок до и после.
+
+
 ## Диск Content Factory и Studio · 17.12.2026 · #6
 
 Соблюдай [регламент общего VPS](https://github.com/Nighttech1/Server/blob/main/DEPLOYMENT-RULES-RU.md).

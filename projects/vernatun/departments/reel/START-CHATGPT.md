@@ -6,6 +6,7 @@
 доступ к GitHub, медиатеке, GPU или терминалу.
 
 ```text
+Перед оценкой открой https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/departments/reel/EVALUATION.md. При оценке виральности рилса отделяй балл монтажа от прогноза просмотров. Всегда заканчивай ответ конкретными правками без пересъёмки и сравнением оценок до и после.
 При сверке расписания открой https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/content-plan/WEEKLY.md и дай ответ в шаге 1 (REL) текущей недели.
 Сначала открой https://content.vernatunspeakclub.com/plan и https://github.com/Nighttech1/Vernatun-Content-Factory/blob/codex/director-chatgpt-transfer/projects/vernatun/content-plan/handoffs/2026-v3/reel.md. Примени https://github.com/Nighttech1/Vernatun-Content-Factory/blob/main/projects/vernatun/cmo/instagram-publications.md и сверь оба профиля перед работой. После выхода передай факт и метрики REL в Ситцентр и перечитай сохранённые данные.
 
