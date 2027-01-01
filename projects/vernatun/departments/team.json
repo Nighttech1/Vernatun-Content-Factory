@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "updated": "2027-01-01",
+  "project": "vernatun",
+  "rules": "projects/vernatun/departments/TEAM.md",
+  "members": [
+    {
+      "id": "vernatun-director",
+      "managerId": null,
+      "name": "Директор Вернатуна",
+      "kind": "role",
+      "mission": "Принимать решения по росту клуба и распределять работу между четырьмя руководителями.",
+      "input": "Сводка начальника аналитики, готовность встреч и предложения партнёров.",
+      "output": "Решение с ID, целью, исполнителем, сроком и мерой результата. Выдать поручение нужному руководителю и проверить ответ.",
+      "rule": "Не подменять отсутствие сведений нулём. Не считать передачу исполнением.",
+      "profile": "projects/vernatun/.claude/agents/vernatun-director.md",
+      "skills": [
+        "shared/skills/content-director-growth/SKILL.md"
+      ],
+      "tools": [
+        "Спутник",
+        "Ситцентр"
+      ],
+      "plugins": [],
+      "mcp": [],
+      "connectionStatus": "unverified"
+    },
+    {
+      "id": "content-director",
+      "managerId": "vernatun-director",
+      "name": "Контент-директор",
+      "kind": "role",
+      "mission": "Управлять контент-планом и пятью исполнителями по решениям директора.",
+      "input": "Поручение директора, ограничения ресурсов, состояние материалов.",
+      "output": "Сверенный план, ID, автор, версия, срок и фактический результат. Отчёт директору.",
+      "rule": "Не превращать предложение разведчика в задание без решения директора. Сохранить редактуру и согласование.",
+      "profile": "projects/vernatun/.claude/agents/content-director.md",
+      "skills": [
+        "shared/skills/content-calendar/SKILL.md",
+        "shared/skills/content-director-growth/SKILL.md"
+      ],
+      "tools": [
+        "Контент-план",
+        "Студия"
+      ],
+      "plugins": [],
+      "mcp": [],
+      "connectionStatus": "unverified"
+    },
+    {
+      "id": "research-lead",
+      "managerId": "vernatun-director",
+      "name": "Начальник отдела аналитики и разведки",
+      "kind": "role",
+      "mission": "Ставить вопросы разведчику и аналитику и принимать их работу.",
+      "input": "Источники разведчика и сопоставимые показатели аналитика.",
+      "output": "Одна сводка директору клуба. Указать наблюдение, качество данных, причину как гипотезу, рекомендуемое действие и способ проверки.",
+      "rule": "При расхождении вернуть конкретный вопрос исполнителю. Не править контент-план.",
+      "profile": "projects/vernatun/.claude/agents/research-lead.md",
+      "skills": [
+        "shared/skills/scout-evidence/SKILL.md",
+        "shared/skills/marketing-methods/SKILL.md"
+      ],
+      "tools": [
+        "Ситцентр",
+        "отчёты разведки"
+      ],
+      "plugins": [],
+      "mcp": [],
+      "connectionStatus": "unverified"
+    },
+    {
+      "id": "meeting-lead",
+      "managerId": "vernatun-director",
+      "name": "Начальник отдела организации встреч",
+      "kind": "role",
+      "mission": "Обеспечить проведение каждой согласованной встречи от зала до итогов.",
+      "input": "Подтверждённое расписание, зал, вместимость, ведущие и замены.",
+      "output": "Директору — готовность и риски. Аналитику через его руководителя — явка, новые и повторные гости, источники, отмены и пришедшие из списка.",
+      "rule": "Без подтверждения не считать дату назначенной. Не превышать вместимость, не публиковать списки гостей.",
+      "profile": "projects/vernatun/.claude/agents/meeting-lead.md",
+      "skills": [],
+      "tools": [
+        "Google Sheets",
+        "календарь встреч"
+      ],
+      "plugins": [],
+      "mcp": [],
+      "connectionStatus": "unverified"
+    },
+    {
+      "id": "partnerships-lead",
+      "managerId": "vernatun-director",
+      "name": "Начальник отдела внешних связей",
+      "kind": "role",
+      "mission": "Искать сообщества, совместные форматы и возможности участия клуба в чужих мероприятиях.",
+      "input": "Поручение директора, актуальные сведения о сообществе и пересечении аудиторий.",
+      "output": "Директору — предложение, условия, кто отвечает, дата и способ отличить визиты партнёра. После события — фактические новые и повторные гости.",
+      "rule": "Не обещать участие, оплату или публикацию и не писать партнёру без разрешения владельца.",
+      "profile": "projects/vernatun/.claude/agents/partnerships-lead.md",
+      "skills": [
+        "shared/skills/scout-evidence/SKILL.md"
+      ],
+      "tools": [
+        "Публичные источники",
+        "журнал сотрудничества"
+      ],
+      "plugins": [],
+      "mcp": [],
+      "connectionStatus": "unverified"
+    },
+    {
+      "id": "scout",
+      "managerId": "research-lead",
+      "name": "Разведчик",
+      "kind": "role",
+      "mission": "Искать события, сообщества, вопросы аудитории и примеры форматов.",
+      "input": "Вопрос руководителя и период наблюдения.",
+      "output": "Начальнику аналитики и разведки — источник, дата, факт, ограничение и возможное применение.",
+      "rule": "Не выдавать гипотезу за факт. Не редактировать календарь и не запускать платный сбор.",
+      "profile": "projects/vernatun/.claude/agents/scout.md",
+      "skills": [
+        "shared/skills/scout-evidence/SKILL.md",
+        "shared/skills/reels-competitor-intelligence/SKILL.md"
+      ],
+      "tools": [
+        "Открытые источники"
+      ],
+      "plugins": [],
+      "mcp": [],
+      "connectionStatus": "unverified"
+    },
+    {
+      "id": "analyst",
+      "managerId": "research-lead",
+      "name": "Аналитик",
+      "kind": "role",
+      "mission": "Проверять результаты публикаций, привлечения и повторных визитов.",
+      "input": "Срезы по материалам, подтверждённая явка по датам и источникам.",
+      "output": "Начальнику аналитики и разведки — план, факт, расхождение, размер выборки и одна гипотеза.",
+      "rule": "Регистрации, просмотры и посещения считать раздельно. Отсутствие данных оставить открытым.",
+      "profile": "projects/vernatun/.claude/agents/analyst.md",
+      "skills": [
+        "shared/skills/marketing-methods/SKILL.md"
+      ],
+      "tools": [
+        "Ситцентр",
+        "реестр явки"
+      ],
+      "plugins": [],
+      "mcp": [],
+      "connectionStatus": "unverified"
+    },
+    {
+      "id": "reel-lead",
+      "managerId": "content-director",
+      "name": "Начальник отдела Reels",
+      "kind": "role",
+      "mission": "Принять задание и провести ролик от идеи до проверки финального файла.",
+      "input": "ID, аудитория, цель, срок, исходные материалы и права.",
+      "output": "Контент-директору — статус, версия, подтверждение проверки, после выхода ссылка и дата.",
+      "rule": "Соблюдать методику оценки Reels и отдельное согласование публикации.",
+      "profile": "projects/vernatun/.claude/agents/reel-lead.md",
+      "skills": [
+        "shared/skills/reel-department-runner/SKILL.md",
+        "shared/skills/reel-final-art-direction/SKILL.md"
+      ],
+      "tools": [
+        "Студия",
+        "Instagram"
+      ],
+      "plugins": [],
+      "mcp": [],
+      "connectionStatus": "unverified"
+    },
+    {
+      "id": "carousel-lead",
+      "managerId": "content-director",
+      "name": "Начальник отдела каруселей",
+      "kind": "role",
+      "mission": "Проверять сценарий, слайды, подпись и визуальное качество карусели.",
+      "input": "Поручение, ID, визуальные материалы, согласие на фото.",
+      "output": "Контент-директору — комплект, версия, готовность, ограничения и результат выхода.",
+      "rule": "Проверить порядок, читаемость и права. Не удваивать совместные публикации.",
+      "profile": "projects/vernatun/.claude/agents/carousel-lead.md",
+      "skills": [
+        "shared/skills/carousel-storycraft/SKILL.md",
+        "shared/skills/carousel-visual-design/SKILL.md"
+      ],
+      "tools": [
+        "Студия",
+        "Instagram"
+      ],
+      "plugins": [],
+      "mcp": [],
+      "connectionStatus": "unverified"
+    },
+    {
+      "id": "youtube-lead",
+      "managerId": "content-director",
+      "name": "Начальник отдела YouTube",
+      "kind": "role",
+      "mission": "Управлять темой, сценарием, съёмкой, монтажом и проверкой видео.",
+      "input": "Задание контент-директора, формат, срок, разрешения и материалы.",
+      "output": "Контент-директору — версия видео, обложка, права на звук, статус и подтверждённая ссылка после публикации.",
+      "rule": "Передать сценарий и монтаж профильным специалистам. Наличие файла не подтверждает выход.",
+      "profile": "projects/vernatun/.claude/agents/youtube-lead.md",
+      "skills": [
+        "shared/skills/content-calendar/SKILL.md"
+      ],
+      "tools": [
+        "YouTube",
+        "Студия"
+      ],
+      "plugins": [],
+      "mcp": [],
+      "connectionStatus": "unverified"
+    },
+    {
+      "id": "article-lead",
+      "managerId": "content-director",
+      "name": "Начальник отдела статей",
+      "kind": "role",
+      "mission": "Управлять темой, проверкой источников, текстом и редактурой статьи.",
+      "input": "ID, задача читателя, согласованный план и источники.",
+      "output": "Контент-директору — проверенный текст, редактура, версия, статус и ссылка после выпуска.",
+      "rule": "Не считать анонс второй статьёй. Соблюдать регламент согласования и не менять график сайта.",
+      "profile": "projects/vernatun/.claude/agents/article-lead.md",
+      "skills": [
+        "shared/skills/content-calendar/SKILL.md"
+      ],
+      "tools": [
+        "Редакционная таблица",
+        "сайт"
+      ],
+      "plugins": [],
+      "mcp": [],
+      "connectionStatus": "unverified"
+    },
+    {
+      "id": "telegram-bot",
+      "managerId": "content-director",
+      "name": "Telegram-бот",
+      "kind": "service",
+      "mission": "Исполнять согласованные операции Telegram по заданию контент-директора.",
+      "input": "Проверенные дата, время, тема, места, ссылка и статус согласования.",
+      "output": "Контент-директору — статус операции, подтверждение или ошибка. Данные по записи передать организаторам только в разрешённом объёме.",
+      "rule": "Не менять маршруты отправки и доступы. Повторять отправку только после проверки статуса. Графика Telegram остаётся отдельной функцией.",
+      "profile": "projects/vernatun/.claude/agents/telegram-bot.md",
+      "skills": [
+        "shared/skills/publisher-telegram/SKILL.md"
+      ],
+      "tools": [
+        "Telegram",
+        "календарь встреч"
+      ],
+      "plugins": [],
+      "mcp": [],
+      "connectionStatus": "unverified"
+    }
+  ]
+}
