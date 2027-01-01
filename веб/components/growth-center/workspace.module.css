@@ -136,3 +136,17 @@
 .planFilter select{min-height:44px;max-width:100%;padding:6px 12px;background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border-glass);border-radius:7px}
 
 .dialogHeader button[aria-label="Закрыть окно"] {color:#ff969c;min-width:44px;min-height:44px;flex-shrink:0}
+
+.teamLink {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  width: fit-content;
+  padding: 8px 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: inherit;
+}
+.teamLink span { font-weight: 500; font-size: 13px; color: #f3b65d; }
+.teamLink:hover span, .teamLink:focus-visible span { text-decoration: underline; }

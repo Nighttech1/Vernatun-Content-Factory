@@ -41,3 +41,20 @@
 .login input{width:100%}
 .top h2{width:100%}
 }
+.overview{display:flex;gap:18px;align-items:center;margin:20px 0 24px}
+.overview h3{font-size:clamp(17px,1.6vw,22px);line-height:1.35;margin:4px 0}
+.ring{display:grid;flex:none;place-items:stretch;background:var(--edge);width:clamp(76px,8vw,98px);aspect-ratio:1;padding:6px;border-radius:50%;font-weight:600;text-align:center}
+.ring span{display:grid;place-items:center;border-radius:50%;background:var(--bg-card,#101923);font-variant-numeric:tabular-nums}
+.trend{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;align-items:end;height:78px;margin:12px 0 8px}
+.trend span{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-height:0;gap:4px;font-size:12px;color:var(--text-secondary,#b7c4d2);font-variant-numeric:tabular-nums}
+.trend i{min-height:3px;max-height:54px;width:80%;border-radius:4px 4px 0 0;background:var(--ice);opacity:.7}
+.trend span[data-selected=true]{background:color-mix(in srgb,var(--ice) 9%,transparent);color:var(--ice);border-radius:6px}
+.timeline{display:grid;position:relative;grid-auto-flow:column;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;padding:4px 2px 12px;scrollbar-color:var(--ice) transparent;scrollbar-width:thin}
+.timeline button{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px;text-align:left;line-height:1.4;scroll-snap-align:center}
+.timeline b{margin-left:auto;color:var(--ice)}
+.panel a{color:var(--ice);text-decoration:underline;text-underline-offset:3px}
+@media(max-width:480px){
+.overview{align-items:flex-start;gap:10px}
+.ring{font-size:12px}
+.overview h3{font-size:16px}
+}
