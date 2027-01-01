@@ -111,6 +111,12 @@ function select(data:Snapshot) {
 }
 
 export async function syncClub(input?:unknown, transport=fetch, env:Record<string,string|undefined>=process.env): Promise<ClubPlan> {
+  // The legacy editor creates a standalone board. A scoped project must
+  // never fall back to that editor, even with only a partial configuration.
+  if (env.GROWTH_CLUB_SPHERE_ID || env.GROWTH_CLUB_YEAR_ID || env.GROWTH_CLUB_YEAR ||
+      env.GROWTH_CLUB_SUMMARY_URL || env.GROWTH_CLUB_SUMMARY_TOKEN) {
+    throw new PlanError(403, 'scoped')
+  }
   const password = env.GROWTH_SPUTNIK_API_PASSWORD
   if (!password) throw new PlanError(503,'configuration')
   const writable = env.GROWTH_SPUTNIK_WRITE === '1'

@@ -13,7 +13,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isStudio = pathname === "/" || pathname === "/studio" || pathname.startsWith("/studio/");
   const workspaceSection = isStudio ? "/studio" : pathname === "/settings" ? "/settings" : null;
-  const currentSection = workspaceSection || (pathname === "/growth" || pathname === "/plan" ? pathname : null);
+  const currentSection = workspaceSection || (pathname === "/growth/team" ? "/growth" : pathname === "/growth" || pathname === "/plan" ? pathname : null);
   const useMobileNav = currentSection || pathname === "/marketing";
 
   return (

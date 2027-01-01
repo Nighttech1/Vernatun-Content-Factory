@@ -91,6 +91,7 @@ export function GrowthCenter({productionModules=noProductionModules, initialModu
         <MonthSelector disabled={!hydrated} month={month} onChange={period => choose(moduleId,period)} />
       </div>
     </header>
+    <Link href="/growth/team" className={styles.teamLink}>Команда <span>Структура и журнал поручений →</span></Link>
     <ClubGoals loaded={!!view} csrf={view?.capabilities.csrfToken ?? null} unlock={workspace.unlock} lock={workspace.lock} />
     {error && <div className={styles.error} role="alert">{error}{!view && <button type="button" className={styles.textButton} onClick={() => { void workspace.refresh().then(workspace.clearError).catch(() => {}); }}>Повторить загрузку</button>}</div>}
 

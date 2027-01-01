@@ -1,7 +1,12 @@
-import { getWorkspaceStore } from "./workspace-store";
+import { runTeam, startAgentDay } from "./team-runner";
+import { moscowDay } from "./team-work";
+import { readRegistrationMonth } from "./meeting-registrations-server";
+import { teamRegister } from "./publication-register";
+import { teamPlan } from "./team-plan";
+import { getWorkspaceStore, workspaceView } from "./workspace-store";
 let timer: ReturnType<typeof setInterval> | undefined;
 let running = false;
-/** Long-lived standalone VPS: data refresh only, never runs content agents or publishes. */
+/** Refresh, internal checks and explicitly enabled private drafts. Never publish. */
 export function startEditorialScheduler() {
   if (timer) return;
   const tick = async () => {
@@ -10,7 +15,19 @@ export function startEditorialScheduler() {
     try {
       const store = getWorkspaceStore();
       if (process.env.GROWTH_EDITORIAL_SYNC === "0") await store.refreshRuleSchedule();
-      else await store.read();
+      else {
+        const state = await store.read();
+        const now = new Date();
+        await runTeam(now, async () => ({
+          cards: teamPlan(workspaceView(state, {
+            authConfigured:false, authenticated:false, writeEnabled:false, gitConfigured:false,
+            schedulerEnabled:false, csrfToken:null,
+          }, now)),
+          calendar: await readRegistrationMonth(moscowDay(now).slice(0,7)).catch(() => null),
+          publications: teamRegister(),
+        }));
+        startAgentDay(now);
+      }
     } catch { /* Persistent last-good/error is read by API; never reset runtime state. */ }
     finally { running = false; }
   };
